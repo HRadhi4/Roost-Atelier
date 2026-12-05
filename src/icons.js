@@ -198,6 +198,7 @@ const STAIRS = {
 // ---------------------------------------------------------------- the app's own buttons (mdi:… names kept)
 const UI = {
   magnify: O(10, 10, 6) + P("M14.5 14.5L21 21"),
+  "magnify-plus-outline": O(10, 10, 6) + P("M14.5 14.5L21 21M10 7v6M7 10h6"),
   "help-circle-outline": O(12, 12, 9.5) + P("M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.6v.6") + D(12, 17, 1),
   "tape-measure": O(9, 12, 6) + O(9, 12, 2) + P("M9 18h12v-3h-2M17 18v-1.5M14 18v-1.5"),
   "note-text-outline": P("M5 3h11l4 4v14H5z") + P("M15 3v5h5M8 11h8M8 14.5h8M8 18h5"),

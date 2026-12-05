@@ -38,7 +38,7 @@ const TOOLS = [
   ["select", "mdi:cursor-default-outline", "Select"], ["room", "mdi:vector-square-plus", "Rooms"], ["door", "mdi:door", "Door"], ["window", "mdi:window-closed-variant", "Window"],
   ["slider", "mdi:door-sliding", "Slider"], ["arch", "mdi:gate-arrow-right", "Arch"], ["stairs", "mdi:stairs-up", "Stairs"], ["furniture", "mdi:sofa-outline", "Furniture"], ["devices", "mdi:lightbulb-group-outline", "Devices"],
   ["measure", "mdi:tape-measure", "Measure"], ["note", "mdi:note-text-outline", "Note"],
-  ["import", "mdi:file-image-plus-outline", "Import"], ["check", "mdi:check-decagram-outline", "Check the home"],
+  ["import", "mdi:file-image-plus-outline", "Import"], ["check", "mdi:check-decagram-outline", "Check the home", "Check"],
 ];
 // pieces that stand with their back to a wall, which can be made to fit it exactly
 const BACKED = new Set(["fitted_wardrobe", "tv_wall", "wardrobe", "kitchen_base", "kitchen_sink", "tall_cabinet", "tv_unit", "sideboard", "bookshelf", "console", "shoe_cabinet", "dresser", "desk", "cube_shelf", "display_cabinet", "vanity"]);
@@ -48,7 +48,7 @@ function floorThumb(name) { if (String(name).startsWith("own:")) return ""; if (
 const CSS = `
 :host{display:block;height:100vh;height:100dvh;position:relative}
 .ed{--bg:#0B0D17;--panel:rgba(20,24,49,.92);--border:#242A4D;--text:#EEF0FF;--muted:#9AA3D9;--inset:#1D2244;--track:#262C52;--grid:rgba(154,163,217,.08);--wall:#C9CEF0;--acc1:#6D4BFF;--acc2:#8B6CFF;
-  position:absolute;inset:0;display:grid;grid-template-columns:64px 1fr 300px;grid-template-rows:56px 1fr;background:var(--bg);color:var(--text);font:500 13px/1.35 Inter,var(--paper-font-body1_-_font-family,system-ui,sans-serif);overflow:hidden;-webkit-tap-highlight-color:transparent;user-select:none}
+  position:absolute;inset:0;display:grid;grid-template-columns:76px 1fr 300px;grid-template-rows:56px 1fr;background:var(--bg);color:var(--text);font:500 13px/1.35 Inter,var(--paper-font-body1_-_font-family,system-ui,sans-serif);overflow:hidden;-webkit-tap-highlight-color:transparent;user-select:none}
 .ed.light{--bg:#EEF1FA;--panel:rgba(255,255,255,.95);--border:#E2E5F2;--text:#161936;--muted:#5E668F;--inset:#EEF0FA;--track:#DDE1F0;--grid:rgba(94,102,143,.10);--wall:#2A2F45}
 .ed[data-layout=plan] .three,.ed[data-layout=three] .plan{display:none}
 .ed[data-layout=plan] main,.ed[data-layout=three] main{grid-template-columns:1fr}
@@ -72,12 +72,20 @@ aside button:not(.on):not(.primary):not(.danger):not(.x):not([data-close]):not(.
 aside button.danger{background:color-mix(in srgb,#FF7A7A 14%,var(--inset))}
 .status{color:var(--muted);font-size:12px;min-width:64px;text-align:center}
 nav{grid-row:2;display:flex;flex-direction:column;gap:6px;padding:10px 8px;border-inline-end:1px solid var(--border);background:var(--panel);overflow:auto;z-index:2}
-nav button{width:48px;height:48px;border-radius:14px}
+nav button{width:60px;min-height:52px;height:auto;padding:6px 2px 5px;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;flex:none}
+nav button span{font-size:10px;line-height:1.1;font-weight:600;text-align:center;overflow-wrap:anywhere;max-width:100%;color:var(--muted)}
+nav button.on span{color:inherit}
 nav .sep{height:1px;background:var(--border);margin:4px 6px}
 main{grid-row:2;display:grid;grid-template-columns:1.2fr 1fr;min-width:0;min-height:0}
 .plan{position:relative;overflow:hidden;touch-action:none;background:var(--bg)}
 .plan>svg{position:absolute;inset:0;width:100%;height:100%}
 .plan .devs{position:absolute;inset:0;pointer-events:none}
+.plan .lbls{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.plan .lbl{position:absolute;transform:translate(-50%,-50%);box-sizing:border-box;padding:3px 9px;border-radius:10px;background:color-mix(in srgb,var(--bg) 78%,transparent);border:1px solid color-mix(in srgb,var(--border) 70%,transparent);display:flex;flex-direction:column;align-items:center;line-height:1.2;text-align:center;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+.plan .lbl b{font:600 12px Space Grotesk,Inter,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--text);overflow-wrap:normal;word-break:normal;unicode-bidi:plaintext}
+.plan .lbl span{font-size:10px;color:var(--muted);unicode-bidi:plaintext}
+.plan .lbl.sm{padding:2px 6px;border-radius:8px}.plan .lbl.sm b{font-size:10px}
+.ed.ceilmode .plan .lbl{opacity:.55}
 .plan .dv{position:absolute;transform:translate(-50%,-50%);width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:#fff;background:var(--c);box-shadow:0 0 12px color-mix(in srgb,var(--c) 60%,transparent);pointer-events:auto;cursor:grab;border:2px solid transparent}
 .plan .dv.sel{border-color:#fff;box-shadow:0 0 0 3px var(--acc1)}
 .plan .dv ra-icon{--mdc-icon-size:16px}
@@ -160,6 +168,7 @@ h3.sub{margin:8px 0 0;font-size:12px;color:var(--muted);text-transform:uppercase
 .plan svg text,aside b,.lib .tile,.guide small{unicode-bidi:plaintext}
 .guide{position:absolute;z-index:25;inset-inline-start:50%;bottom:20px;transform:translateX(-50%);width:min(440px,calc(100% - 24px));display:flex;gap:14px;padding:16px;border-radius:20px;background:var(--panel);border:1px solid var(--border);box-shadow:0 18px 50px rgba(0,0,0,.35)}
 .ed[dir=rtl] .guide{transform:translateX(50%)}
+.guide.at,.ed[dir=rtl] .guide.at{inset-inline-start:auto;bottom:auto;transform:none}
 .guide .gi{flex:none;width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:linear-gradient(135deg,var(--acc1),var(--acc2));color:#fff;--mdc-icon-size:24px}
 .guide .gt{display:flex;flex-direction:column;gap:6px;min-width:0}
 .guide small{color:var(--muted)}
@@ -167,28 +176,46 @@ h3.sub{margin:8px 0 0;font-size:12px;color:var(--muted);text-transform:uppercase
 .guide p{margin:0;color:var(--muted);overflow-wrap:anywhere}
 .guide .row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:4px}
 .pulse{outline:2px solid var(--acc2);outline-offset:2px;border-radius:12px;box-shadow:0 0 0 6px rgba(139,108,255,.25)}
+aside details.more{border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:12px}
+aside details.more>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:12px;background:var(--inset);font-weight:600}
+aside details.more>summary::-webkit-details-marker{display:none}
+aside details.more>summary::after{content:"";margin-inline-start:auto;width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);transition:transform .12s}
+aside details.more[open]>summary::after{transform:rotate(-135deg)}
+aside details.more[open]{gap:14px}
+aside details.more>*:not(summary){margin-top:12px}
 .dialog{position:fixed;inset:0;background:rgba(5,6,14,.55);display:grid;place-items:center;z-index:30}
 .dialog>div{width:min(360px,90vw);padding:18px;border-radius:20px;background:var(--panel);border:1px solid var(--border);display:flex;flex-direction:column;gap:12px}
 @media (max-width:900px){
- .ed{grid-template-columns:minmax(0,1fr);grid-template-rows:56px minmax(0,1fr) auto 64px}
+ .ed{grid-template-columns:minmax(0,1fr);grid-template-rows:56px minmax(0,1fr) auto 72px}
  header{gap:4px;padding:0 6px;overflow-x:auto;scrollbar-width:none}
  header h1{white-space:nowrap;font-size:14px}
  header .title{flex:none}
- .guide{bottom:76px}
+ .guide{bottom:84px}
  header .status{display:none}
  main{min-width:0}
  .ed:not(.sheet) aside{display:none}
- nav{grid-row:4;flex-direction:row;border:0;border-top:1px solid var(--border);padding:8px;overflow-x:auto}
+ nav{grid-row:4;flex-direction:row;border:0;border-top:1px solid var(--border);padding:6px 8px;overflow-x:auto;gap:4px}
+ nav button{min-height:58px}
  nav .sep{width:1px;height:auto;margin:6px 4px}
  main{grid-row:2;grid-template-columns:1fr}
  .ed[data-layout=split] main{grid-template-columns:1fr;grid-template-rows:1fr 1fr}
  .ed[data-layout=split] .three{border:0;border-top:1px solid var(--border)}
  aside{grid-row:3;max-height:38vh;border:0;border-top:1px solid var(--border);border-radius:20px 20px 0 0;min-width:0}
  aside:empty{display:none}
- .studio{bottom:76px;inset-inline-start:10px;max-width:calc(100% - 20px)}
+ .zoom [data-z=in],.zoom [data-z=out],.zoom [data-print]{display:none}
+ .plan .zoom{flex-direction:row}
+ .studio{bottom:84px;inset-inline-start:10px;max-width:calc(100% - 20px)}
 }
-/* small phones: the home's name is shown in the Homes menu instead of squeezed into the bar */
-@media (max-width:600px){header h1{display:none}header .title{flex:none}}
+header .compact{display:none;align-items:center;gap:2px;padding:0 8px;font-weight:700}
+header .compact ra-icon{--mdc-icon-size:16px}
+header [data-a="layoutpick"] ra-icon{--mdc-icon-size:22px}
+/* small phones: the home's name is shown in the Homes menu instead of squeezed into the bar, the levels and the
+   plan / 3D choice become one button each, and Try it shows its icon only, so every button fits on the screen */
+@media (max-width:600px){header h1{display:none}header .title{flex:none}
+ header .seg.floors,header .seg.layout{display:none}header .compact{display:flex}
+ header .test span{display:none}header .test{padding:0 10px}header{justify-content:space-between}
+ header .title .homes>ra-icon:last-child{display:none}}
+.ed.guiding .plan .hint{display:none}
 ${VIEW_CSS}
 `;
 
@@ -201,8 +228,8 @@ export class AtelierEditor {
     root.innerHTML = `<style>${CSS}</style><div class="ed" dir="${rtl ? "rtl" : "ltr"}" data-layout="split">
       <header><div class="title"><button class="homes" title="${t("Homes")}"><ra-icon icon="mdi:home-outline"></ra-icon><h1></h1><ra-icon icon="mdi:chevron-down"></ra-icon></button></div>
         <button data-a="undo" title="${t("Undo")}"><ra-icon icon="mdi:undo"></ra-icon></button><button data-a="redo" title="${t("Redo")}"><ra-icon icon="mdi:redo"></ra-icon></button>
-        <div class="seg floors"></div><span class="status"></span>
-        <div class="seg layout"><button data-l="plan" title="Plan"><ra-icon icon="mdi:floor-plan"></ra-icon></button><button data-l="split" title="Split"><ra-icon icon="mdi:view-split-vertical"></ra-icon></button><button data-l="three" title="${t("3D")}"><ra-icon icon="mdi:cube-outline"></ra-icon></button></div>
+        <div class="seg floors"></div><button data-a="floorpick" class="compact" title="${t("Level")}"><span></span><ra-icon icon="mdi:chevron-down"></ra-icon></button><span class="status"></span>
+        <div class="seg layout"><button data-l="plan" title="${t("Plan")}"><ra-icon icon="mdi:floor-plan"></ra-icon></button><button data-l="split" title="${t("Plan and 3D")}"><ra-icon icon="mdi:view-split-vertical"></ra-icon></button><button data-l="three" title="${t("3D")}"><ra-icon icon="mdi:cube-outline"></ra-icon></button></div><button data-a="layoutpick" class="compact" title="${t("Plan")} / ${t("3D")}"><ra-icon icon="mdi:view-split-vertical"></ra-icon></button>
         <button data-a="test" class="test" title="${t("Try it: tap devices to switch them, without editing")}"><ra-icon icon="mdi:gesture-tap-button"></ra-icon><span>${t("Try it")}</span></button>
         <button data-a="help" title="${t("How it works")}"><ra-icon icon="mdi:help-circle-outline"></ra-icon></button>
         <button data-a="settings" title="${t("Settings")}"><ra-icon icon="mdi:tune-variant"></ra-icon></button></header>
@@ -218,6 +245,9 @@ export class AtelierEditor {
     root.querySelector('[data-a="redo"]').onclick = () => this.redo();
     root.querySelector('[data-a="test"]').onclick = () => this.setTesting(!this.testing);
     root.querySelector('[data-a="help"]').onclick = () => this.tour(0);
+    // small screens: one button for the level (a short list opens) and one that steps plan and 3D → plan → 3D
+    root.querySelector('[data-a="floorpick"]').onclick = () => this.ask(t("Level"), [...this.plan.floors.map((f, i) => [`${i === 0 ? "G" : i} · ${f.name || ""}`, () => this.useFloor(i)]), [t("Add level"), () => this.addFloor()], [t("Cancel"), () => {}]]);
+    root.querySelector('[data-a="layoutpick"]').onclick = () => this.setLayout({ split: "plan", plan: "three", three: "split" }[this.layout] || "split");
     root.querySelector('[data-a="settings"]').onclick = () => { this.sel = null; this.tool = "select"; this.drawNav(); this.inspector("settings"); this.draw(); };
     // ceiling mode: furniture fades, only the lights stay, ready to place and line up
     const cb = root.querySelector("[data-ceiling]"); cb.querySelector("span").textContent = t("Ceiling");
@@ -309,14 +339,24 @@ export class AtelierEditor {
       ['[data-a="test"]', "mdi:gesture-tap-button", "Try it", "Tap Try it, then tap your devices to switch them and see the light change."],
       ['[data-a="settings"]', "mdi:tune-variant", "Make the dashboard pictures", "Open Settings and make the dashboard pictures for the Roost Home Tour card."],
     ];
-    this.root.querySelector(".guide")?.remove(); this.root.querySelectorAll(".pulse").forEach((b) => b.classList.remove("pulse"));
+    this.root.querySelector(".guide")?.remove(); this.ed.classList.remove("guiding"); this.root.querySelectorAll(".pulse").forEach((b) => b.classList.remove("pulse"));
     if (i < 0 || i >= steps.length) { try { localStorage.setItem("roost-atelier-guided", "1"); } catch { /* fine */ } return; }
     const [sel, icon, title, text] = steps[i], target = this.root.querySelector(sel);
     target?.classList.add("pulse");
     const d = document.createElement("div"); d.className = "guide"; d.setAttribute("role", "dialog");
     d.innerHTML = `<div class="gi"><ra-icon icon="${icon}"></ra-icon></div><div class="gt"><small><bdi dir="ltr">${i + 1} / ${steps.length}</bdi></small><b>${esc(t(title))}</b><p>${esc(t(text))}</p>
       <div class="row"><button data-skip>${t(i === steps.length - 1 ? "Close" : "Skip")}</button>${i ? `<button data-back>${t("Back")}</button>` : ""}<button class="primary" data-next>${t(i === steps.length - 1 ? "Done" : "Next")}</button></div></div>`;
-    this.ed.appendChild(d);
+    this.ed.appendChild(d); this.ed.classList.add("guiding");
+    // the card sits next to the button it talks about, never over the plan's or the 3D view's own buttons
+    const er = this.ed.getBoundingClientRect(), tr = target?.getBoundingClientRect(), small = er.width <= 900;
+    if (tr && tr.width) {
+      const w = d.offsetWidth, h = d.offsetHeight, rtl = this.ed.dir === "rtl", hdr = this.root.querySelector("header").getBoundingClientRect();
+      let x, y;
+      if (small) { x = (er.width - w) / 2; y = hdr.bottom - er.top + 10; }
+      else if (target.closest("nav")) { x = rtl ? tr.left - er.left - w - 14 : tr.right - er.left + 14; y = tr.top - er.top + tr.height / 2 - 40; }
+      else { x = (rtl ? tr.left - er.left : tr.right - er.left - w); y = hdr.bottom - er.top + 10; }
+      d.classList.add("at"); d.style.left = `${Math.max(8, Math.min(er.width - w - 8, x))}px`; d.style.top = `${Math.max(8, Math.min(er.height - h - 8, y))}px`;
+    }
     d.querySelector("[data-skip]").onclick = () => this.tour(-1);
     d.querySelector("[data-back]")?.addEventListener("click", () => this.tour(i - 1));
     d.querySelector("[data-next]").onclick = () => this.tour(i + 1);
@@ -449,7 +489,7 @@ export class AtelierEditor {
     const keep = { sel: this.sel, ceiling: this.ceiling, z: this.z, px: this.px, py: this.py, sizes: this.sizes };
     this.sel = null; this.ceiling = false; this.sizes = true;
     const b = planBounds(this.floor), W = 1000, m = 1.2, z = W / (b.x1 - b.x0 + 2 * m);
-    this.z = z; this.px = 0; this.py = 0; this.draw();
+    this.z = z; this.px = 0; this.py = 0; this._printing = true; this.draw(); this._printing = false;
     const body = this.g.innerHTML;
     Object.assign(this, keep); this.draw();
     const H = (b.y1 - b.y0 + 2 * m) * z, today = new Date().toLocaleDateString();
@@ -527,6 +567,7 @@ export class AtelierEditor {
     const el = this.root.querySelector(".floors"), fl = this.plan.floors;
     el.innerHTML = fl.map((f, i) => `<button data-fl="${i}" class="${i === this.fi ? "on" : ""}" title="${esc(f.name)}">${i === 0 ? "G" : i}</button>`).join("") + `<button data-fl="add" title="${t("Add level")}"><ra-icon icon="mdi:plus"></ra-icon></button>`;
     el.querySelectorAll("[data-fl]").forEach((b) => (b.onclick = () => (b.dataset.fl === "add" ? this.addFloor() : this.useFloor(+b.dataset.fl))));
+    const fp = this.root.querySelector('[data-a="floorpick"] span'); if (fp) fp.textContent = this.fi === 0 ? "G" : String(this.fi);
   }
   useFloor(i) { this.fi = i; this.floor = this.plan.floors[i]; this.sel = null; this.view.setPlan(this.plan, i); this._userView = false; this.fit(); this.drawFloors(); this.inspector(); }
   addFloor() {
@@ -545,7 +586,8 @@ export class AtelierEditor {
   // ------------------------------------------------------------ the left rail
   drawNav() {
     const nav = this.root.querySelector("nav");
-    nav.innerHTML = TOOLS.map(([k, i, l], n) => `${n === 7 || n === 9 || n === 11 ? '<div class="sep"></div>' : ""}<button data-t="${k}" class="${this.tool === k ? "on" : ""}" title="${t(l)}"><ra-icon icon="${i}"></ra-icon></button>`).join("");
+    // each tool shows its name under the icon, so it can be found on a phone or tablet too (no pointer to rest on it)
+    nav.innerHTML = TOOLS.map(([k, i, l, short], n) => `${n === 7 || n === 9 || n === 11 ? '<div class="sep"></div>' : ""}<button data-t="${k}" class="${this.tool === k ? "on" : ""}" title="${t(l)}"><ra-icon icon="${i}"></ra-icon><span>${t(short || l)}</span></button>`).join("");
     nav.querySelectorAll("button").forEach((b) => (b.onclick = () => this.setTool(b.dataset.t)));
   }
   setTool(k) { if (k !== "room") { this.line = null; this.refMode = ""; this.refCal = []; } this.tool = k; if (k !== "select") this.sel = null; if (k !== "stairs") this.stairPick = null; else this.stairPick ||= { step: 0, from: this.fi }; this.drawNav(); this.draw(); this.inspector(); }
@@ -555,7 +597,7 @@ export class AtelierEditor {
   setTesting(on) {
     this.testing = on; this.ed.classList.toggle("testing", on);
     this.root.querySelector('[data-a="test"]').classList.toggle("on", on);
-    this.view.testing = on;
+    this.view.testing = on; this.view.engine.liveTime = on; this.view.engine.fitSun(); this.view.engine.request(true);
     if (on) { this.tool = "select"; this.stairPick = null; this.sel = null; this.drawNav(); }
     this.draw(); this.inspector();
   }
@@ -599,16 +641,17 @@ export class AtelierEditor {
     a.querySelectorAll("[data-stair]").forEach((el) => (el.onclick = () => this.startStairs(el.dataset.stair, sp.edit)));
     a.querySelector("[data-cancel]").onclick = () => { const back = sp.from; this.stairPick = null; this.tool = "select"; if (back !== this.fi && this.plan.floors[back]) this.useFloor(back); this.drawNav(); this.draw(); this.inspector(); };
   }
-  setLayout(l) { this.layout = l; this.ed.dataset.layout = l; this.root.querySelectorAll("[data-l]").forEach((b) => b.classList.toggle("on", b.dataset.l === l)); requestAnimationFrame(() => { this.view.engine.resize(); this.view.engine.frame(this.view.engine.view || "3d"); if (l !== "three") this.fit(); this.draw(); }); }
+  setLayout(l) { this.layout = l; this.ed.dataset.layout = l; this.root.querySelector('[data-a="layoutpick"] ra-icon')?.setAttribute("icon", { plan: "mdi:floor-plan", split: "mdi:view-split-vertical", three: "mdi:cube-outline" }[l]); this.root.querySelectorAll("[data-l]").forEach((b) => b.classList.toggle("on", b.dataset.l === l)); requestAnimationFrame(() => { this.view.engine.resize(); this.view.engine.frame(this.view.engine.view || "3d"); if (l !== "three") this.fit(); this.draw(); }); }
 
   // ------------------------------------------------------------ the 2D plan
   toPlan(cx, cy) { const r = this.svg.getBoundingClientRect(); return [(cx - r.left - this.px) / this.z, (cy - r.top - this.py) / this.z]; }
   toScreen(x, y) { return [x * this.z + this.px, y * this.z + this.py]; }
   fit() {
     const w = this.planEl.clientWidth, h = this.planEl.clientHeight; if (!w || !this.floor) return;
-    const b = planBounds(this.floor), pad = Math.min(48, w * 0.06);
-    this.z = Math.min((w - pad * 2) / Math.max(1, b.x1 - b.x0), (h - pad * 2) / Math.max(1, b.y1 - b.y0));
-    this.px = (w - (b.x1 - b.x0) * this.z) / 2 - b.x0 * this.z; this.py = (h - (b.y1 - b.y0) * this.z) / 2 - b.y0 * this.z;
+    // on a phone the plan's buttons sit in a row along the bottom, so the plan is fitted above them
+    const b = planBounds(this.floor), pad = Math.min(48, w * 0.06), below = this.ed.clientWidth <= 900 ? 58 : 0;
+    this.z = Math.min((w - pad * 2) / Math.max(1, b.x1 - b.x0), (h - pad * 2 - below) / Math.max(1, b.y1 - b.y0));
+    this.px = (w - (b.x1 - b.x0) * this.z) / 2 - b.x0 * this.z; this.py = (h - below - (b.y1 - b.y0) * this.z) / 2 - b.y0 * this.z;
     this._fitted = true; this.draw();
   }
   zoomAt(sx, sy, k) { this._userView = true; const z = Math.max(8, Math.min(400, this.z * k)); k = z / this.z; this.px = sx - (sx - this.px) * k; this.py = sy - (sy - this.py) * k; this.z = z; this.draw(); }
@@ -741,7 +784,9 @@ export class AtelierEditor {
     // the wall of the picked room whose finish is being set
     if (s?.t === "room" && this.edgePick != null) { const r = this.find(s), p = r?.pts[this.edgePick], q = r?.pts[(this.edgePick + 1) % (r?.pts.length || 1)]; if (p && q) out += `<line x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}" stroke="#F5B041" stroke-width="${7 * px}" stroke-linecap="round" opacity=".8" pointer-events="none"/>`; }
     // room labels
-    for (const r of f.rooms) {
+    // on screen the names sit on small cards above everything (placed where no device covers them, see placeLabels);
+    // printed, they are written into the drawing itself
+    if (this._printing) for (const r of f.rooms) {
       const [cx, cy] = centroid(r.pts), b = bounds(r.pts); if ((b.x1 - b.x0) * z < 60) continue;
       out += `<text x="${cx}" y="${cy}" font-size="${12 * px}" font-weight="600" text-anchor="middle" fill="var(--text)" pointer-events="none" font-family="Space Grotesk,Inter,-apple-system,'Segoe UI',Roboto,sans-serif">${esc(r.name || t(ROOM_TYPES[r.type]?.name || "Room"))}</text><text x="${cx}" y="${cy + 15 * px}" font-size="${10 * px}" text-anchor="middle" fill="var(--muted)" pointer-events="none">${round(Math.abs(area(r.pts)), 1)} m²</text>`;
     }
@@ -802,11 +847,59 @@ export class AtelierEditor {
       el.title = d.name || "";
     }
     this.devsEl.querySelectorAll(".dv").forEach((el) => { if (!seen.has(el.dataset.dev)) el.remove(); });
-    const hints = { select: "Drag a piece to move it. Drag on an empty spot to pick several. Right-drag or Space + drag moves the plan.", room: "Tap and drag on the plan to draw a room.", door: "Tap a wall to add it.", window: "Tap a wall to add it.", slider: "Tap a wall to add it.", arch: "Tap a wall to add it.", furniture: "Drag a piece onto the plan.", devices: "Drag a piece onto the plan." };
-    const hint = this.root.querySelector(".hint"); hint.textContent = t(hints[this.tool] || ""); hint.style.display = hints[this.tool] && !(this.tool === "select" && s) ? "" : "none";
+    const touch = matchMedia?.("(pointer: coarse)")?.matches;
+    const hints = { select: touch ? "Drag a piece to move it. Drag with two fingers to move the plan, pinch to zoom." : "Drag a piece to move it. Drag on an empty spot to pick several. Right-drag or Space + drag moves the plan.", room: "Tap and drag on the plan to draw a room.", door: "Tap a wall to add it.", window: "Tap a wall to add it.", slider: "Tap a wall to add it.", arch: "Tap a wall to add it.", furniture: "Drag a piece onto the plan.", devices: "Drag a piece onto the plan." };
+    const hint = this.root.querySelector(".hint"); hint.textContent = t(hints[this.tool] || "");
+    // on touch screens the tip for a tool shows for a few seconds after picking it, then gets out of the way
+    if (this._hintTool !== this.tool) { this._hintTool = this.tool; this._hintAt = performance.now(); clearTimeout(this._hintT); if (touch) this._hintT = setTimeout(() => this.draw(), 6100); }
+    const tipGone = touch && performance.now() - this._hintAt > 6000;
+    hint.style.display = hints[this.tool] && !(this.tool === "select" && s) && !tipGone ? "" : "none";
+    this.placeLabels(f, z, [...f.devices.map((d) => spot.get(d.id))]);
   }
 
   // ------------------------------------------------------------ touching the plan
+  // room names and sizes: a small card per room, at the spot inside the room that the fewest device icons cover,
+  // then any wall length that would sit under a name, a device or another length is left out (it shows when you zoom in)
+  placeLabels(f, z, devSpots) {
+    let host = this.planEl.querySelector(".lbls");
+    if (!host) { host = document.createElement("div"); host.className = "lbls"; this.devsEl.after(host); }
+    const boxes = [], devR = 17;
+    const pr0 = this.planEl.getBoundingClientRect();
+    // the plan's own buttons (zoom, ceiling) and the tip at the top count as taken space too
+    const blocks = [...this.planEl.querySelectorAll(".zoom,.ceil,.hint")].filter((e) => e.offsetParent).map((e) => { const q = e.getBoundingClientRect(); return [q.left - pr0.left, q.top - pr0.top, q.right - pr0.left, q.bottom - pr0.top]; });
+    const hitDev = (x0, y0, x1, y1) => devSpots.filter(Boolean).reduce((n, [sx, sy]) => n + (sx > x0 - devR && sx < x1 + devR && sy > y0 - devR && sy < y1 + devR ? 1 : 0), 0) + blocks.filter((o) => x0 < o[2] && x1 > o[0] && y0 < o[3] && y1 > o[1]).length * 3;
+    // first every card is drawn where nobody sees it, to know its real size, then each is moved to its best spot
+    const rooms = f.rooms.map((r) => { const b = bounds(r.pts); return { r, b, rw: (b.x1 - b.x0) * z, rh: (b.y1 - b.y0) * z }; }).filter((o) => o.rw >= 40 && o.rh >= 22);
+    host.innerHTML = rooms.map(({ r, rw, rh }) => {
+      const name = r.name || t(ROOM_TYPES[r.type]?.name || "Room"), small = rw < 76 || rh < 44;
+      return `<div class="lbl${small ? " sm" : ""}" style="left:-999px;top:-999px;max-width:${Math.max(60, rw - 8)}px"><b>${esc(name)}</b>${small ? "" : `<span>${round(Math.abs(area(r.pts)), 1)} m²</span>`}</div>`;
+    }).join("");
+    const els = [...host.children];
+    rooms.forEach(({ r, b }, n) => {
+      const el = els[n], w = el.offsetWidth, h = el.offsetHeight;
+      const [cx, cy] = centroid(r.pts), fits = (sx, sy) => [[sx - w / 2, sy - h / 2], [sx + w / 2, sy - h / 2], [sx - w / 2, sy + h / 2], [sx + w / 2, sy + h / 2]].every(([qx, qy]) => inside([(qx - this.px) / z, (qy - this.py) / z], r.pts));
+      let best = null;
+      const step = Math.max(0.15, 12 / z), cands = [[cx, cy]];
+      for (let x = b.x0 + step / 2; x < b.x1; x += step) for (let y = b.y0 + step / 2; y < b.y1; y += step) cands.push([x, y]);
+      for (const [px_, py_] of cands) {
+        const [sx, sy] = this.toScreen(px_, py_); if (!fits(sx, sy)) continue;
+        const score = hitDev(sx - w / 2, sy - h / 2, sx + w / 2, sy + h / 2) * 1000 + boxes.filter((o) => sx - w / 2 < o[2] && sx + w / 2 > o[0] && sy - h / 2 < o[3] && sy + h / 2 > o[1]).length * 500 + Math.hypot(px_ - cx, py_ - cy) * z * 0.6;
+        if (!best || score < best.score) best = { sx, sy, score };
+      }
+      if (!best) { const [sx, sy] = this.toScreen(cx, cy); best = { sx, sy }; }
+      boxes.push([best.sx - w / 2, best.sy - h / 2, best.sx + w / 2, best.sy + h / 2]);
+      el.style.left = `${best.sx}px`; el.style.top = `${best.sy}px`;
+    });
+
+    // wall lengths under a name card, a device or another length are left out
+    const pr = this.planEl.getBoundingClientRect(), taken = boxes.map(([x0, y0, x1, y1]) => [x0 + pr.left, y0 + pr.top, x1 + pr.left, y1 + pr.top]);
+    for (const s of devSpots) if (s) taken.push([s[0] - 15 + pr.left, s[1] - 15 + pr.top, s[0] + 15 + pr.left, s[1] + 15 + pr.top]);
+    for (const tx of this.g.querySelectorAll("text.dim")) {
+      const q = tx.getBoundingClientRect(); if (!q.width) continue;
+      if (taken.some((o) => q.left < o[2] && q.right > o[0] && q.top < o[3] && q.bottom > o[1])) { tx.setAttribute("display", "none"); continue; }
+      taken.push([q.left - 2, q.top - 2, q.right + 2, q.bottom + 2]);
+    }
+  }
   bindPlan() {
     const el = this.planEl, ptrs = new Map();
     el.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -1409,8 +1502,12 @@ export class AtelierEditor {
     const total = f.rooms.filter((r) => !ROOM_TYPES[r.type]?.outdoor).reduce((s, r) => s + Math.abs(area(r.pts)), 0);
     a.innerHTML = `<h2><ra-icon icon="mdi:home-outline"></ra-icon>${esc(p.name)}</h2>
       <div class="card"><div class="row between"><span class="tip">${t("Rooms")}</span><b>${f.rooms.length}</b></div><div class="row between"><span class="tip">m²</span><b>${round(total, 1)}</b></div><div class="row between"><span class="tip">${t("Furniture")}</span><b>${f.items.length}</b></div><div class="row between"><span class="tip">${t("Devices")}</span><b>${f.devices.length}</b></div></div>
+      <div class="field"><h3>${t("Dashboard pictures")}</h3><p class="tip">${t("Pictures of the whole floor and every room in 360°, for the Roost Home Tour card in Roost Cards. Make them again after changing the home. Made on this computer; it takes a few minutes per room.")}</p><div class="row"><button class="primary" data-publish ${this.view.engine.baked ? "" : "disabled"}><ra-icon icon="mdi:image-multiple-outline"></ra-icon>${t("Make dashboard pictures")}</button><button data-preview><ra-icon icon="mdi:eye-outline"></ra-icon>${t("Preview")}</button></div>${this.view.engine.baked ? "" : `<span class="tip">${t("Waiting for the light to be ready")}</span>`}<div class="shots" data-panos></div></div>
       <div class="field"><h3>${t("Name")}</h3><input type="text" data-name value="${esc(p.name)}"></div>
       <div class="field"><h3>${t("Walls")}</h3><div class="seg"><button data-walls="cut" class="${st.walls !== "full" ? "on" : ""}">${t("Cut walls")}</button><button data-walls="full" class="${st.walls === "full" ? "on" : ""}">${t("Full walls")}</button></div></div>
+      <div class="field"><h3>${t("Time of day")}</h3><div class="chips">${[["", "Now"], ["morning", "Morning"], ["noon", "Noon"], ["golden", "Golden hour"], ["night", "Night"]].map(([k, l]) => `<button data-time="${k}" class="${(st.time || "") === k ? "on" : ""}">${t(l)}</button>`).join("")}</div><p class="tip">${t("While you design, the 3D view shows the home by day. Try it, the dashboard and the pictures follow this choice.")}</p></div>
+      <div class="field"><h3>${t("Devices from Home Assistant")}</h3><p class="tip">${t("Each device goes into the room with the same name as its area in Home Assistant. New ones are placed by themselves.")}</p><div class="row"><button class="primary" data-ha-place><ra-icon icon="mdi:home-import-outline"></ra-icon>${t("Place them now")}</button></div><div data-ha-areas></div></div>
+      <details class="more" ${this._moreOpen ? "open" : ""}><summary><ra-icon icon="mdi:tune-variant"></ra-icon>${t("More settings")}</summary>
       ${p.floors.length > 1 ? `<div class="row"><button data-levels class="${st.levels ? "on" : ""}"><ra-icon icon="mdi:layers-outline"></ra-icon>${t("Show the levels below in 3D")}</button></div>` : ""}
       <label class="sl"><span>${t("Height")}</span><b data-out="fh">${f.height} m</b><input type="range" data-fh min="2.4" max="4.5" step="0.05" value="${f.height}"></label>
       <label class="sl"><span>${t("North")}</span><b data-out="north">${p.north || 0}°</b><input type="range" data-north min="0" max="359" step="1" value="${p.north || 0}"></label>
@@ -1418,16 +1515,15 @@ export class AtelierEditor {
       <label class="sl"><span>${t("Lamp glow")}</span><b data-out="mood">${round(st.mood || 1, 2)}×</b><input type="range" data-mood min="0.5" max="2" step="0.05" value="${st.mood || 1}"></label>
       <div class="row between"><span>${t("Real sun")}</span><button data-sun class="${st.sun !== false ? "on" : ""}"><ra-icon icon="mdi:white-balance-sunny"></ra-icon></button></div>
       <div class="row between"><span>${t("Real sky")}</span><button data-hdr class="${st.hdr !== false ? "on" : ""}"><ra-icon icon="mdi:weather-partly-cloudy"></ra-icon></button></div>
-      <div class="field"><h3>${t("Time of day")}</h3><div class="chips">${[["", "Now"], ["morning", "Morning"], ["noon", "Noon"], ["golden", "Golden hour"], ["night", "Night"]].map(([k, l]) => `<button data-time="${k}" class="${(st.time || "") === k ? "on" : ""}">${t(l)}</button>`).join("")}</div></div>
       <div class="field"><h3>${t("Quality")}</h3><div class="seg">${["auto", "low", "medium", "high"].map((q) => `<button data-q="${q}" class="${(st.quality || "auto") === q ? "on" : ""}">${t(q[0].toUpperCase() + q.slice(1))}</button>`).join("")}</div></div>
-      <div class="field"><h3>${t("Language")}</h3><select data-lang>${LANGS.map(([k, l]) => `<option value="${k}" ${savedLang() === k ? "selected" : ""}>${k === "auto" ? t("Auto") : l}</option>`).join("")}</select></div>
       <div class="field"><h3>${t("Level")}</h3><input type="text" data-fname value="${esc(f.name)}">${p.floors.length > 1 ? `<div class="row"><button class="danger" data-delfloor><ra-icon icon="mdi:delete-outline"></ra-icon>${t("Delete")}</button></div>` : ""}</div>
-      <div class="field"><h3>${t("Devices from Home Assistant")}</h3><p class="tip">${t("Each device goes into the room with the same name as its area in Home Assistant. New ones are placed by themselves.")}</p><div class="row"><button class="primary" data-ha-place><ra-icon icon="mdi:home-import-outline"></ra-icon>${t("Place them now")}</button></div><div data-ha-areas></div></div>
+      <div class="field"><h3>${t("Language")}</h3><select data-lang>${LANGS.map(([k, l]) => `<option value="${k}" ${savedLang() === k ? "selected" : ""}>${k === "auto" ? t("Auto") : l}</option>`).join("")}</select></div>
       <div class="field"><h3>${t("Outside the windows")}</h3><div data-outside></div></div>
       <div class="field"><h3>${t("Your materials")}</h3><div data-own></div></div>
       <div class="field"><h3>${t("Room photos")}</h3><div class="shots" data-shots><span class="tip">${t("Made when you press Make dashboard pictures")}</span></div></div>
-      <div class="field"><h3>${t("Dashboard pictures")}</h3><p class="tip">${t("Pictures of the whole floor and every room in 360°, for the Roost Home Tour card in Roost Cards. Make them again after changing the home. Made on this computer; it takes a few minutes per room.")}</p><div class="row"><button class="primary" data-publish ${this.view.engine.baked ? "" : "disabled"}><ra-icon icon="mdi:image-multiple-outline"></ra-icon>${t("Make dashboard pictures")}</button><button data-preview><ra-icon icon="mdi:eye-outline"></ra-icon>${t("Preview")}</button></div>${this.view.engine.baked ? "" : `<span class="tip">${t("Waiting for the light to be ready")}</span>`}<div class="shots" data-panos></div></div>
+      </details>
       <p class="tip">${t("Drag to move. Pull a corner or a wall to resize.")}</p>`;
+    a.querySelector("details.more")?.addEventListener("toggle", (e) => (this._moreOpen = e.target.open));
     this.drawShots(a.querySelector("[data-shots]"));
     this.ownPanel(a.querySelector("[data-own]"));
     this.outsidePanel(a.querySelector("[data-outside]"));

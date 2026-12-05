@@ -1162,7 +1162,9 @@ export class AtelierEngine {
     const s = this.sunState, north = ((this.plan?.north || 0) * Math.PI) / 180;
     let el = s ? Number(s.attributes?.elevation ?? 35) : 35, az = s ? Number(s.attributes?.azimuth ?? 200) : 200;
     // a chosen time of day (in the home's settings) instead of the real sun right now
-    const ft = this.opts.forceTime || this.plan?.settings?.time;
+    // while designing in the Atelier the home is shown by day (unless a time is chosen), so it is easy to see;
+    // Try it, the dashboard and the pictures follow the home's own choice (the real time when none is chosen)
+    const ft = this.opts.forceTime || this.plan?.settings?.time || (this.opts.editing && !this.liveTime && this._wallsOverride == null ? "noon" : undefined);
     if (ft === "night") el = -10; else if (ft === "day" || ft === "noon") { el = 62; az = 190; } else if (ft === "evening" || ft === "golden") { el = 7; az = 262; } else if (ft === "morning") { el = 18; az = 100; }
     const day = Math.max(0, Math.min(1, (el + 4) / 14));
     const e = (Math.max(el, 4) * Math.PI) / 180, a = (az * Math.PI) / 180 + north;
@@ -1182,7 +1184,7 @@ export class AtelierEngine {
     // sun patches on the floor stay bright but never blinding (the eye squints, the camera rolls off)
     if (this.baked) { this.sun.intensity = this.cutView() ? 0 : Esun * 0.5; this.sun.color.copy(sunCol); this.hemi.intensity = 0; }
     if (this.rebaking) { this.sun.intensity = this.cutView() ? 0 : Esun * 0.5; this.sun.color.copy(sunCol); }
-    this.hemi.intensity = this.rebaking ? 0 : 0.1 + 0.3 * day; this.hemi.color.set(day > 0.3 ? "#eaf2ff" : "#5c6aa8"); this.hemi.groundColor.set(day > 0.3 ? "#b8ad9c" : "#151830");
+    this.hemi.intensity = this.rebaking ? 0 : 0.14 + 0.26 * day; this.hemi.color.set(day > 0.3 ? "#eaf2ff" : "#6b79b8"); this.hemi.groundColor.set(day > 0.3 ? "#b8ad9c" : "#222846");
     const kind = el > 14 ? "day" : el > -5 ? "sunset" : "night";
     // the outdoor panoramas are much brighter than a room, so they are toned down indoors
     if (!this.baked && !this.rebaking) this.scene.environmentIntensity = 0.1 + 0.28 * day;
@@ -1366,11 +1368,25 @@ export class AtelierEngine {
       for (let k = 0; k < group.length; k++) for (const b of shown) if (!done.has(b) && Math.hypot(b.x - group[k].x, b.y - group[k].y) < GAP) { group.push(b); done.add(b); }
       if (group.length < 2) continue;
       const cx = group.reduce((t, o) => t + o.x, 0) / group.length, cy = group.reduce((t, o) => t + o.y, 0) / group.length;
+      // three or more on one spot (a whole room seen from far away): one button with how many, which zooms in to them
+      if (group.length >= 3 && this.view !== "walk") {
+        for (const o of group) o.visible = false;
+        const pos = group.reduce((v, o) => v.add(o.pos), new THREE.Vector3()).multiplyScalar(1 / group.length);
+        const ids = group.map((o) => o.id).sort();
+        out.push({ id: `stack:${ids[0]}`, stack: ids, kind: "stack", pos, x: cx, y: cy, visible: true, state: { on: group.some((o) => o.state?.on || o.state?.open === true || (o.kind === "curtain" && o.state?.open > 0.05)) } });
+        continue;
+      }
       const r = Math.max(GAP * 0.62, (GAP * group.length) / (2 * Math.PI));
       group.sort((p, q) => Math.atan2(p.y - cy, p.x - cx) - Math.atan2(q.y - cy, q.x - cx) || String(p.id).localeCompare(String(q.id)));
       group.forEach((o, i) => { const t = -Math.PI / 2 + (i / group.length) * Math.PI * 2; o.x = cx + r * Math.cos(t); o.y = cy + r * Math.sin(t); });
     }
     this.emit("hotspots", out);
+  }
+  // closer to a spot, still looking the same way (a button standing for several devices)
+  zoomToward(p) {
+    const dir = new THREE.Vector3().subVectors(this.camera.position, this.controls.target);
+    const to = new THREE.Vector3(p.x, Math.max(0, p.y - 0.8), p.z), len = dir.length();
+    this.userMoved = true; this.tweenTo(to.clone().add(dir.setLength(Math.max(3.2, len * 0.45))), to, this.camera.fov, 0.6);
   }
   roomOf(p) { return this.floor.rooms.find((r) => inside([p.x, p.z], r.pts))?.id; }
 

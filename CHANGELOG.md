@@ -2,6 +2,16 @@
 
 Every version of Roost Atelier, newest first. Update from HACS, then restart Home Assistant.
 
+## 0.23.0 — 2026-12-05
+- **Room names are always readable.** On the plan, each room's name and size sit on a small card, placed where no device covers it, and wall lengths that would sit under a name or a device are left out until you zoom in. Small rooms get a smaller card with their name only, instead of a name broken in the middle.
+- **Every tool shows its name** under its icon, so the tools can be found on a phone or tablet too (there is no pointer to rest on them).
+- **Fits on a phone.** The levels and the plan / 3D choice are one button each, and Try it shows its icon only, so Help and Settings are always on screen. The plan sits above its own buttons, pinch replaces the zoom buttons, and the tip at the top explains two-finger moves and goes away after a few seconds.
+- **The first-time guide stands next to the button it talks about,** and no longer covers the 3D, Top, Walk and Photo buttons.
+- **A calmer 3D view.** When several devices sit close together (a whole room seen from far away), they become one button showing how many; tap it to zoom in and they spread out.
+- **Easier to see while you design.** With the time of day on *Now*, the 3D view in the Atelier shows the home by day while you design. Try it, the dashboard and the pictures still follow the real time (or the time you choose). Nights are a little less dark, so the garden and the outside of the home can still be seen.
+- **Simpler settings.** *Make dashboard pictures* is at the top of the home settings, followed by the name, walls, time of day and your Home Assistant devices. Height, north, brightness, lamp glow, sun and sky, quality, level, language, the view outside, your materials and the room photos are under **More settings**.
+- **New tutorials** with pictures, and a shorter README with a quick start.
+
 ## 0.22.0 — 2026-11-27
 - **Editing feels instant.** Moving, adding, removing or recolouring furniture and devices now changes only those pieces instead of rebuilding the whole home (about 10 times quicker per change), and dragging updates the 3D view more often.
 - **The 3D view draws faster.** Inside each piece of furniture, the parts made of the same material are joined, so the graphics chip draws about a quarter as many shapes. This helps most on laptops without a separate graphics card.

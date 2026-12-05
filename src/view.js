@@ -24,6 +24,8 @@ export const VIEW_CSS = `
 .av .hs ra-icon{--mdc-icon-size:18px}
 .av .hs span{pointer-events:none;font:600 10px/1.2 Inter,var(--paper-font-body1_-_font-family,sans-serif);color:#fff;background:rgba(11,13,23,.55);padding:2px 6px;border-radius:8px;white-space:nowrap}
 .av .hs span:empty{display:none}
+.av .hs.stack button{width:40px;height:40px;background:rgba(109,75,255,.78);border-color:rgba(255,255,255,.3)}
+.av .hs.stack.on button{background:linear-gradient(135deg,#F5B041,#ffcf7a)}
 .av .bar{position:absolute;left:12px;right:12px;bottom:12px;display:flex;gap:8px;justify-content:center;pointer-events:none}
 .av .bar .grp{display:flex;gap:4px;padding:4px;border-radius:16px;background:rgba(20,24,49,.62);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.1);pointer-events:auto}
 .av .bar button{all:unset;cursor:pointer;height:36px;min-width:36px;padding:0 10px;border-radius:12px;display:flex;align-items:center;justify-content:center;gap:6px;color:#C9CEF0;font:600 12px Inter,-apple-system,'Segoe UI',Roboto,sans-serif;transition:background .12s,color .12s}
@@ -141,14 +143,22 @@ export class AtelierView {
         // the press belongs to the button from the moment the finger lands (even if the button moves with the view),
         // and only a press that started on it switches the device: every press works, and works once
         let down = null;
-        btn.addEventListener("pointerdown", (e) => { e.stopPropagation(); if (e.button > 0) return; down = e.pointerId; try { btn.setPointerCapture(e.pointerId); } catch {} held = false; clearTimeout(timer); timer = setTimeout(() => { held = true; this.more(el.dataset.id); }, 500); });
-        btn.addEventListener("pointerup", (e) => { e.stopPropagation(); clearTimeout(timer); if (down !== e.pointerId) return; down = null; if (!held) this.toggle(el.dataset.id); });
+        btn.addEventListener("pointerdown", (e) => { e.stopPropagation(); if (e.button > 0) return; down = e.pointerId; try { btn.setPointerCapture(e.pointerId); } catch {} held = false; clearTimeout(timer); timer = setTimeout(() => { if (el._stack) return; held = true; this.more(el.dataset.id); }, 500); });
+        btn.addEventListener("pointerup", (e) => { e.stopPropagation(); clearTimeout(timer); if (down !== e.pointerId) return; down = null; if (el._stack) { held = false; this.engine.zoomToward(el._stack); return; } if (!held) this.toggle(el.dataset.id); });
         btn.addEventListener("pointercancel", () => { clearTimeout(timer); down = null; });
         btn.addEventListener("click", (e) => e.stopPropagation());
         btn.addEventListener("contextmenu", (e) => e.preventDefault());
         this.hotEl.appendChild(el); this.hsMap.set(h.id, el);
       }
-      el.dataset.id = h.id;
+      el.dataset.id = h.id; el._stack = h.stack ? h.pos : null; el.classList.toggle("stack", !!h.stack);
+      if (h.stack) {
+        el.classList.toggle("on", !!h.state.on); el.classList.toggle("hide", !h.visible);
+        el.style.left = `${h.x}px`; el.style.top = `${h.y}px`;
+        const ic = el.querySelector("ra-icon"); if (ic.getAttribute("icon") !== "mdi:magnify-plus-outline") ic.setAttribute("icon", "mdi:magnify-plus-outline");
+        el.firstElementChild.setAttribute("aria-label", `${h.stack.length} ${t("devices")}`);
+        const sp = el.querySelector("span"), txt = `${h.stack.length} ${t("devices")}`; if (sp.textContent !== txt) sp.textContent = txt;
+        continue;
+      }
       const on = h.state.on || h.state.open > 0.05 && h.kind === "curtain" || h.state.open === true;
       el.classList.toggle("on", !!on); el.classList.toggle("hide", !h.visible);
       el.style.setProperty("--c", COLORS[h.kind] || "#8B6CFF");
