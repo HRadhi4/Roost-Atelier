@@ -12,7 +12,7 @@ const COLORS = { light: "#F5B041", ac: "#2EC4B6", curtain: "#4E8CFF", tv: "#8B6C
 
 export const VIEW_CSS = `
 .pcover{position:absolute;inset:0;z-index:4;pointer-events:none}.pcover img{width:100%;height:100%;object-fit:cover;display:block}.pcover span{position:absolute;left:50%;top:14px;transform:translateX(-50%);padding:6px 12px;border-radius:12px;background:rgba(11,13,23,.7);color:#fff;font:500 12px Inter,-apple-system,'Segoe UI',Roboto,sans-serif;white-space:nowrap}
-.av{position:relative;width:100%;height:100%;overflow:hidden;border-radius:inherit;background:radial-gradient(120% 90% at 50% 10%,var(--av-sky1,#1a2050),var(--av-sky2,#0B0D17));transition:background .6s}
+.av{position:relative;width:100%;height:100%;overflow:hidden;border-radius:inherit;background:radial-gradient(120% 90% at 50% 10%,var(--av-sky1,#1a2050),var(--av-sky2,#0B0D17));transition:background .12s;container-type:inline-size}
 .av.day{--av-sky1:#f4efe6;--av-sky2:#dfe6f2}
 .av canvas{position:absolute;inset:0}
 .av .hot{position:absolute;inset:0;pointer-events:none}
@@ -32,7 +32,7 @@ export const VIEW_CSS = `
 .av .bar button.on{color:#fff;background:linear-gradient(135deg,#6D4BFF,#8B6CFF);box-shadow:0 0 14px rgba(109,75,255,.45)}
 .av .bar ra-icon{--mdc-icon-size:18px}
 .av .bar .lbl{display:none}
-@media (min-width:600px){.av .bar .lbl{display:inline}}
+@container (min-width:560px){.av .bar .lbl{display:inline}}
 .av .prog{position:absolute;top:12px;inset-inline-end:12px;display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:12px;background:rgba(20,24,49,.62);color:#fff;font:600 11px Inter,-apple-system,'Segoe UI',Roboto,sans-serif;backdrop-filter:blur(10px);transition:opacity .2s}
 .av .prog i{display:block;width:60px;height:4px;border-radius:2px;background:rgba(255,255,255,.2);overflow:hidden}
 .av .prog i b{display:block;height:100%;background:linear-gradient(90deg,#6D4BFF,#8B6CFF);width:0}
@@ -45,12 +45,27 @@ export const VIEW_CSS = `
 .av .side h4{all:unset;font:600 11px Inter,-apple-system,'Segoe UI',Roboto,sans-serif;color:#9AA3D9;text-transform:uppercase;letter-spacing:.06em}
 .av .side .card{padding:12px;border-radius:16px;background:rgba(255,255,255,.05)}
 .av .side .card.pick{cursor:pointer}
+.av .secpop{position:absolute;z-index:7;bottom:62px;left:50%;transform:translateX(-50%);width:min(300px,calc(100% - 24px));max-height:calc(100% - 80px);overflow:auto;padding:10px;border-radius:20px;background:rgba(20,24,49,.92);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.12);box-shadow:0 18px 40px rgba(0,0,0,.4);box-sizing:border-box;display:flex;flex-direction:column;gap:4px;color:#EEF0FF;font:500 13px Inter,-apple-system,'Segoe UI',Roboto,sans-serif}
+.av .secpop h4{all:unset;padding:6px 8px 2px;font:600 11px Inter,-apple-system,'Segoe UI',Roboto,sans-serif;color:#9AA3D9;text-transform:uppercase;letter-spacing:.06em}
+.av .secpop button{all:unset;cursor:pointer;display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:12px;color:#EEF0FF;line-height:1.3;transition:background .12s}
+.av .secpop button:hover{background:rgba(255,255,255,.07)}
+.av .secpop button.on{background:rgba(109,75,255,.35)}
+.av .secpop button span{flex:1;min-width:0;overflow-wrap:anywhere}
+.av .secpop button small{display:block;color:#9AA3D9;font-size:11px}
+.av .secpop ra-icon{--mdc-icon-size:20px;flex:none}
+.av .secpop input{all:unset;flex:1;min-width:0;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.08);color:#fff}
+.av .secpop .row{display:flex;gap:6px;align-items:center;padding:4px 2px}
+.av .cutlay{position:absolute;inset:0;z-index:5;cursor:crosshair;touch-action:none}
+.av .cutlay .hint{position:absolute;top:12px;left:50%;transform:translateX(-50%);max-width:calc(100% - 24px);box-sizing:border-box;padding:8px 14px;border-radius:14px;background:rgba(20,24,49,.85);color:#fff;font:600 12px Inter,-apple-system,'Segoe UI',Roboto,sans-serif;text-align:center;display:flex;gap:10px;align-items:center}
+.av .cutlay .hint button{all:unset;cursor:pointer;padding:4px 10px;border-radius:10px;background:rgba(255,255,255,.14)}
+.av .cutlay i{position:absolute;border:2px dashed #8B6CFF;background:rgba(109,75,255,.14);border-radius:6px;pointer-events:none}
 ${CONTROLS_CSS}
 .av .empty{position:absolute;inset:0;display:grid;place-items:center;color:#9AA3D9;font:500 14px Inter,-apple-system,'Segoe UI',Roboto,sans-serif;text-align:center;padding:20px}
 `;
 
 export class AtelierView {
-  constructor(host, { onMoreInfo, toolbar = true, hotspots = true, editing = false, view = "3d", photo = false, quality = "auto", canBake, store, tap = "controls" } = {}) {
+  constructor(host, { onMoreInfo, toolbar = true, hotspots = true, editing = false, view = "3d", photo = false, quality = "auto", canBake, store, tap = "controls", onSaveView, startView } = {}) {
+    this.onSaveView = onSaveView; this.startView = startView;
     this.host = host; this.onMoreInfo = onMoreInfo; this.tapMode = editing ? "toggle" : tap; this.editing = editing;
     host.innerHTML = `<div class="av" dir="${isRtl() ? "rtl" : "ltr"}"><div class="hot"></div><div class="prog hide"><span>${t("Making photo")}</span><i><b></b></i></div>${toolbar ? `<div class="bar"></div>` : ""}</div>`;
     this.root = host.firstElementChild; this.hotEl = this.root.querySelector(".hot");
@@ -65,9 +80,18 @@ export class AtelierView {
     this.engine.on("photo", ({ progress }) => this.drawProgress(progress));
     this.engine.on("tap", (hit) => this.tap(hit));
     this.engine.on("hold", (hit) => hit.device && this.more(hit.device));
+    this.engine.on("section", () => this.drawBar());
+    // On a strong computer the dashboard shows the real render by itself whenever the view is still (light traced
+    // bounce by bounce, like V-Ray); moving drops back to the live view at once. The Photo button turns it off.
+    this.engine.on("built", () => {
+      if (this._autoTried || this.editing) return; this._autoTried = true;
+      const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+      if (this.plan?.settings?.trace !== false && this.engine.quality === "high" && !coarse) { this.photoOn = true; this.engine.setPhoto(true); this.drawBar(); }
+    });
+    this.engine.on("built", () => { if (this.startView && !this._started) { this._started = true; const v = (this.plan?.settings?.views || []).find((x) => x.name === this.startView); if (v) this.engine.useView(v); } });
     this.engine.on("view", () => { this.drawBar(); if (this.openId) this.open(this.openId); });
     // a tap anywhere else closes the pop-up (the side panel stays until closed)
-    this.root.addEventListener("pointerdown", (e) => { const p = e.composedPath(); if (this.popEl && !p.includes(this.popEl) && !p.some((n) => n.classList?.contains?.("hs"))) this.closePanel(); });
+    this.root.addEventListener("pointerdown", (e) => { const p = e.composedPath(); if (this.popEl && !p.includes(this.popEl) && !p.some((n) => n.classList?.contains?.("hs"))) this.closePanel(); if (this.secEl && !p.includes(this.secEl) && !p.some((n) => n.dataset?.s !== undefined)) this.closeSection(); });
     this.toolbar = toolbar; this.photoOn = photo;
     this.drawBar();
     this.io = new IntersectionObserver(([e]) => this.engine.setVisible(e.isIntersecting)); this.io.observe(this.root);
@@ -101,9 +125,60 @@ export class AtelierView {
     const bar = this.root.querySelector(".bar"), v = this.engine.view || "3d";
     const views = [["3d", "mdi:cube-outline", "3D"], ["top", "mdi:floor-plan", "Top"], ["walk", "mdi:walk", "Walk"]];
     bar.innerHTML = `<div class="grp">${views.map(([k, i, l]) => `<button data-v="${k}" class="${v === k ? "on" : ""}" title="${t(l)}"><ra-icon icon="${i}"></ra-icon><span class="lbl">${t(l)}</span></button>`).join("")}</div>
-      <div class="grp"><button data-p class="${this.photoOn ? "on" : ""}" title="${t("Photo")}"><ra-icon icon="mdi:camera-iris"></ra-icon><span class="lbl">${t("Photo")}</span></button></div>`;
+      <div class="grp"><button data-s class="${this.engine.section || this.engine.planStyle || this.secEl ? "on" : ""}" title="${t("Section")}"><ra-icon icon="mdi:box-cut"></ra-icon><span class="lbl">${t("Section")}</span></button><button data-p class="${this.photoOn ? "on" : ""}" title="${t("Photo")}"><ra-icon icon="mdi:camera-iris"></ra-icon><span class="lbl">${t("Photo")}</span></button></div>`;
     bar.querySelectorAll("[data-v]").forEach((b) => (b.onclick = () => { this.engine.userMoved = false; this.engine.frame(b.dataset.v); }));
     bar.querySelector("[data-p]").onclick = () => { this.photoOn = !this.photoOn; this.engine.setPhoto(this.photoOn); this.drawBar(); };
+    bar.querySelector("[data-s]").onclick = () => (this.secEl ? this.closeSection() : this.openSection());
+  }
+  // ---------------------------------------------------------------- sections: cut a box out, the plan drawing, saved views
+  closeSection() { this.secEl?.remove(); this.secEl = null; this.drawBar(); }
+  openSection() {
+    this.closePanel(); this.secEl?.remove();
+    const e = this.engine, views = this.plan?.settings?.views || [];
+    const el = document.createElement("div"); el.className = "secpop"; this.secEl = el;
+    el.innerHTML = `<h4>${t("Section")}</h4>
+      <button data-a="cut"><ra-icon icon="mdi:box-cut"></ra-icon><span>${t("Cut a box")}<small>${t("Drag over the part of the home you want to see")}</small></span></button>
+      ${e.section ? `<button data-a="whole"><ra-icon icon="mdi:home-outline"></ra-icon><span>${t("Show the whole home")}</span></button>` : ""}
+      <button data-a="plan" class="${e.planStyle ? "on" : ""}"><ra-icon icon="mdi:floor-plan-draw"></ra-icon><span>${t("Plan drawing")}<small>${t("Like an architect's floor plan")}</small></span></button>
+      ${views.length || this.onSaveView ? `<h4>${t("Saved views")}</h4>` : ""}
+      ${views.map((v, i) => `<button data-view="${i}"><ra-icon icon="mdi:bookmark-view"></ra-icon><span>${esc(v.name)}</span></button>`).join("")}
+      ${this.onSaveView ? `<div class="row"><input placeholder="${t("Name this view")}" maxlength="30"><button data-a="save" title="${t("Save this view")}"><ra-icon icon="mdi:content-save-outline"></ra-icon><span>${t("Save")}</span></button></div>` : ""}`;
+    el.querySelector('[data-a="cut"]').onclick = () => this.startCut();
+    el.querySelector('[data-a="whole"]')?.addEventListener("click", () => { e.setSection(null); this.closeSection(); });
+    el.querySelector('[data-a="plan"]').onclick = () => { e.setPlanStyle(!e.planStyle); if (e.planStyle && e.view !== "top") e.frame("top"); this.openSection(); this.drawBar(); };
+    el.querySelectorAll("[data-view]").forEach((b) => (b.onclick = () => { e.useView(views[+b.dataset.view]); this.closeSection(); }));
+    el.querySelector('[data-a="save"]')?.addEventListener("click", () => {
+      const inp = el.querySelector("input"), name = inp.value.trim() || `${t("View")} ${views.length + 1}`;
+      this.onSaveView({ ...e.viewState(), name }); this.openSection();
+    });
+    this.root.appendChild(el); this.drawBar();
+  }
+  // seen from above, the person drags a box; everything outside it is cut away
+  startCut() {
+    const e = this.engine, back = e.view === "top" ? null : e.view || "3d";
+    this.closeSection(); e.setSection(null); e.frame("top");
+    const lay = document.createElement("div"); lay.className = "cutlay";
+    lay.innerHTML = `<div class="hint"><span>${t("Drag over the part of the home you want to see")}</span><button>${t("Cancel")}</button></div>`;
+    const done = () => { lay.remove(); this.cutEl = null; };
+    lay.querySelector("button").onclick = (ev) => { ev.stopPropagation(); done(); if (back) e.frame(back); };
+    let a = null, box = null;
+    lay.onpointerdown = (ev) => {
+      if (ev.target.closest(".hint")) return;
+      a = { x: ev.clientX, y: ev.clientY, p: e.floorPoint(ev.clientX, ev.clientY) }; if (!a.p) { a = null; return; }
+      lay.setPointerCapture(ev.pointerId); box = document.createElement("i"); lay.appendChild(box);
+    };
+    lay.onpointermove = (ev) => {
+      if (!a) return; const r = lay.getBoundingClientRect();
+      Object.assign(box.style, { left: `${Math.min(a.x, ev.clientX) - r.left}px`, top: `${Math.min(a.y, ev.clientY) - r.top}px`, width: `${Math.abs(ev.clientX - a.x)}px`, height: `${Math.abs(ev.clientY - a.y)}px` });
+    };
+    lay.onpointerup = (ev) => {
+      if (!a) return; const b = e.floorPoint(ev.clientX, ev.clientY), p = a.p; a = null;
+      if (!b) { box?.remove(); return; }
+      const s = { x0: Math.min(p[0], b[0]), x1: Math.max(p[0], b[0]), y0: Math.min(p[1], b[1]), y1: Math.max(p[1], b[1]) };
+      if (s.x1 - s.x0 < 0.3 || s.y1 - s.y0 < 0.3) { box?.remove(); return; }
+      done(); e.setSection(s); if (back) { e.frame(back, true); if (back !== "walk") e.frameSection(); } else e.frameSection();
+    };
+    this.root.appendChild(lay); this.cutEl = lay;
   }
   // stored light lives on the Home Assistant server, shared by every screen
   async loadBake(key) {

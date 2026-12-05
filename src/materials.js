@@ -215,12 +215,17 @@ function painted(key, painter, size = SIZE) {
   return out;
 }
 
-// Real scanned textures (Poly Haven, CC0), kept in Home Assistant once downloaded: [texture, size in metres].
+// Real scanned textures (Poly Haven, CC0), kept in Home Assistant once downloaded: [texture, size in metres, tint].
+// (the scanned lawn is half dry; a light tint makes it a watered garden lawn)
 // Until one has arrived (or without internet the first time) the painted one above is used.
 export const REAL = {
   oak: ["laminate_floor_02", 1.7], walnut: ["wood_floor", 1.7], herringbone: ["herringbone_parquet", 3.4], porcelain: ["large_floor_tiles_02", 3.0],
-  marble: ["marble_01", 1.5], deck: ["wood_planks", 1.5], grass: ["leafy_grass", 2.0], terrace: ["patterned_paving_02", 1.8],
+  marble: ["marble_01", 1.5], deck: ["wood_planks", 1.5], grass: ["leafy_grass", 2.0, "#b4d68e"], terrace: ["patterned_paving_02", 1.8],
 };
+// how deep each surface's relief is (metres): the joints between tiles, boards and paving stones really sink in
+const DEPTH = { laminate_floor_02: 0.0015, wood_floor: 0.0025, herringbone_parquet: 0.0025, large_floor_tiles_02: 0.003, marble_01: 0.0015, wood_planks: 0.006, patterned_paving_02: 0.012, marble_tiles: 0.003 };
+// real wood for furniture, by kind (scanned veneers: grain, pores and the way light catches them)
+const WOOD_REAL = { oak: ["oak_veneer_01", 1.0], walnut: ["walnut_veneer", 1.0], ash: ["plywood", 1.2], ebony: ["wood_table_001", 1.0] };
 let realSource = null; const realWait = new Map(), realListeners = new Set();
 // fetch(texture, map) -> Promise<Blob | null>; set by whatever knows how to reach Home Assistant
 const realLater = [];
@@ -232,21 +237,76 @@ function realImage(id, kind) {
   return realWait.get(k);
 }
 // swap a material's painted maps for the real ones as they arrive
-function useReal(m, name) {
-  const r = REAL[name]; if (!r) return; if (!realSource) { realLater.push([useReal, m, name]); return; }
-  const [id, size] = r, put = (slot, img, srgb) => { if (!img) return; const t = new THREE.Texture(img); t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(1 / size, 1 / size); t.userData.tile = size; t.needsUpdate = true; m[slot]?.dispose?.(); m[slot] = t; };
-  Promise.all([realImage(id, "diff"), realImage(id, "nor"), realImage(id, "rough")]).then(([d, n, ro]) => {
-    if (!d) return;
-    put("map", d, true); put("normalMap", n, false); put("roughnessMap", ro, false);
-    m.color?.set("#ffffff"); m.userData.tile = size; m.roughness = 1; m.normalScale?.set(1, 1); m.needsUpdate = true;
+const realTex = new Map();
+// spec: [texture, size in metres, tint]; reliefOnly keeps the material's own colour (only the surface relief and
+// its shine are real)
+function useReal(m, name, spec, reliefOnly = false, strength = 1) {
+  const r = spec || REAL[name]; if (!r) return; if (!realSource) { realLater.push([useReal, m, name, spec, reliefOnly, strength]); return; }
+  const [id, size, tint] = r, depth = DEPTH[id] || 0;
+  // one texture per picture and size, shared by every material that uses it (never disposed with one of them)
+  const put = (slot, img, srgb) => {
+    if (!img) return null; const key = `${id}|${slot}|${size}|${srgb}`;
+    let t = realTex.get(key); if (!t || t.image !== img) { t = new THREE.Texture(img); t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(1 / size, 1 / size); t.userData.tile = size; t.userData.shared = true; t.needsUpdate = true; realTex.set(key, t); }
+    if (slot) { if (m[slot] && !m[slot].userData?.shared) m[slot].dispose(); m[slot] = t; } return t;
+  };
+  Promise.all([reliefOnly ? null : realImage(id, "diff"), realImage(id, "nor"), realImage(id, "rough"), depth ? realImage(id, "disp") : null]).then(([d, n, ro, h]) => {
+    if (!n || (!reliefOnly && !d)) return;
+    if (!reliefOnly) { put("map", d, true); m.color?.set(tint || "#ffffff"); }
+    put("normalMap", n, false); put("roughnessMap", ro, false);
+    // a relief map (height): the surface looks deep at a glancing angle, with no extra triangles
+    if (h) m.userData.pom = { tex: put(null, h, false), scale: depth / size };
+    m.userData.tile = size; if (!reliefOnly) m.roughness = 1; m.normalScale?.set(strength, strength); m.needsUpdate = true;
+    if (m.userData.pom) pomHook(m);
     for (const fn of realListeners) fn(m);
   });
+}
+// Relief (parallax) mapping: each pixel looks up how deep the surface is under it and shifts the textures,
+// so tiles, boards and paving have real depth (joints sink in, edges catch the light) on a flat floor.
+export function pomPatch(sh, m) {
+  const P = m.userData?.pom; if (!P || !P.tex?.isTexture || !m.map) return;
+  sh.uniforms.pomMap = { value: P.tex }; sh.uniforms.pomScale = { value: P.scale };
+  const fn = `uniform sampler2D pomMap; uniform float pomScale;
+vec2 pomUv( vec2 uv ) {
+  vec3 q0 = dFdx( - vViewPosition ), q1 = dFdy( - vViewPosition ); vec2 st0 = dFdx( uv ), st1 = dFdy( uv );
+  vec3 N = normalize( vNormal ); if ( ! gl_FrontFacing ) N = - N;
+  vec3 q1p = cross( q1, N ), q0p = cross( N, q0 ), T = q1p * st0.x + q0p * st1.x, Bt = q1p * st0.y + q0p * st1.y;
+  float det = max( dot( T, T ), dot( Bt, Bt ) ); if ( det <= 0.0 ) return uv; float sc = inversesqrt( det ); T *= sc; Bt *= sc;
+  vec3 V = normalize( vViewPosition ); vec3 vt = vec3( dot( V, T ), dot( V, Bt ), dot( V, N ) );
+  if ( vt.z <= 0.05 ) return uv;
+  float layers = mix( 28.0, 10.0, clamp( vt.z, 0.0, 1.0 ) ), dl = 1.0 / layers;
+  vec2 dP = vt.xy / vt.z * pomScale / layers, gx = dFdx( uv ), gy = dFdy( uv );
+  vec2 cuv = uv; float cl = 0.0, ch = 1.0 - textureGrad( pomMap, cuv, gx, gy ).r;
+  for ( int i = 0; i < 28; i ++ ) { if ( cl >= ch ) break; cuv -= dP; ch = 1.0 - textureGrad( pomMap, cuv, gx, gy ).r; cl += dl; }
+  vec2 puv = cuv + dP; float a = ch - cl, b = ( 1.0 - textureGrad( pomMap, puv, gx, gy ).r ) - cl + dl;
+  return mix( cuv, puv, clamp( a / ( a - b + 1e-5 ), 0.0, 1.0 ) );
+}`;
+  // (placed just before main: it reads the view position and normal, which are declared after the common part)
+  sh.fragmentShader = sh.fragmentShader.replace("void main() {", fn + "\nvoid main() {")
+    // the shifted look-ups keep the sharpness of the unshifted ones (the shift jumps at every joint; left alone
+    // the graphics chip would blur the whole floor to one flat colour)
+    .replace("#include <map_fragment>", "vec2 pomOff = pomUv( vMapUv ) - vMapUv;\n" + THREE.ShaderChunk.map_fragment.replace("texture2D( map, vMapUv )", "textureGrad( map, vMapUv + pomOff, dFdx( vMapUv ), dFdy( vMapUv ) )"))
+    .replace("#include <normal_fragment_maps>", THREE.ShaderChunk.normal_fragment_maps.replaceAll("texture2D( normalMap, vNormalMapUv )", "textureGrad( normalMap, vNormalMapUv + pomOff, dFdx( vNormalMapUv ), dFdy( vNormalMapUv ) )"))
+    .replace("#include <roughnessmap_fragment>", THREE.ShaderChunk.roughnessmap_fragment.replace("texture2D( roughnessMap, vRoughnessMapUv )", "textureGrad( roughnessMap, vRoughnessMapUv + pomOff, dFdx( vRoughnessMapUv ), dFdy( vRoughnessMapUv ) )"));
+}
+// a material with no shader changes of its own gets the relief straight away
+function pomHook(m) {
+  if (m.userData.pomHooked || m.userData.garden) return; m.userData.pomHooked = true;
+  const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
+  m.onBeforeCompile = (sh, r) => { prev?.call(m, sh, r); pomPatch(sh, m); };
+  m.customProgramCacheKey = () => `${prevKey?.call(m) || ""}|pom`;
 }
 // the fine grain of real plaster on every wall (only its relief, the wall keeps its own colour)
 let plasterRelief = null;
 function plasterOn(m) {
   if (!realSource) { realLater.push([plasterOn, m]); return; }
   (plasterRelief ||= realImage("white_plaster_02", "nor")).then((img) => { if (!img) return; const t = new THREE.Texture(img); t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 1); t.userData.tile = 1; t.needsUpdate = true; m.normalMap = t; m.normalScale.set(0.35, 0.35); m.userData.tile = 1; m.map = null; m.needsUpdate = true; for (const fn of realListeners) fn(m); });
+}
+
+// the weave of real linen on upholstery, cushions and rugs (only its relief: each piece keeps its own colour)
+let linenRelief = null;
+function linenOn(m) {
+  if (!realSource) { realLater.push([linenOn, m]); return; }
+  (linenRelief ||= realImage("rough_linen", "nor")).then((img) => { if (!img) return; const t = new THREE.Texture(img); t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.repeat.set(1 / 0.45, 1 / 0.45); t.userData.tile = 0.45; t.needsUpdate = true; m.normalMap = t; m.normalScale.set(0.6, 0.6); m.userData.tile = 0.45; m.needsUpdate = true; for (const fn of realListeners) fn(m); });
 }
 
 const matCache = new Map();
@@ -290,7 +350,7 @@ export function fabric(color = "#8E8C92") {
   const m = new THREE.MeshPhysicalMaterial({ color, map: tex(p.map, true, 0.15), normalMap: tex(p.normal, false, 0.15), roughness: 0.95, sheen: 0.6, sheenRoughness: 0.8, sheenColor: new THREE.Color(color).lerp(new THREE.Color("#ffffff"), 0.4) });
   m.normalScale.set(0.35, 0.35);
   m.userData.tile = 0.15;
-  m.userData.shared = true; matCache.set(k, m);
+  m.userData.shared = true; matCache.set(k, m); linenOn(m);
   return m;
 }
 export function wood(kind = "oak", color) {
@@ -301,6 +361,9 @@ export function wood(kind = "oak", color) {
   const m = new THREE.MeshPhysicalMaterial({ color: color || "#ffffff", map: tex(p.map, true, 1.2), roughnessMap: tex(p.rough, false, 1.2), roughness: 0.55, clearcoat: 0.2, clearcoatRoughness: 0.3 });
   m.userData.tile = 1.2; m.userData.wood = true;
   m.userData.shared = true; matCache.set(k, m);
+  // real scanned wood (its own colour, unless a colour was chosen: then only its grain and relief)
+  if (WOOD_REAL[kind]) useReal(m, null, WOOD_REAL[kind], !!color, 0.8);
+  else useReal(m, null, ["painted_plaster_wall", 1.5], true, 0.25);
   return m;
 }
 export const WOODS = { oak: ["Light oak", "#B98A5E"], ash: ["Ash", "#D2B48E"], walnut: ["Walnut", "#6A4630"], ebony: ["Dark wood", "#3A2A22"], white: ["White", "#EDEAE4"] };
@@ -313,6 +376,8 @@ export function solid(color, { rough = 0.5, metal = 0, clear = 0, emissive, emis
   if (transmission) { m.transmission = transmission; m.thickness = 0.01; m.ior = 1.5; }
   if (side) m.side = side;
   m.userData.shared = true; matCache.set(k, m);
+  // painted and lacquered surfaces are never perfectly flat: a faint real relief and uneven shine
+  if (!metal && !transmission && opacity >= 1 && !emissive && rough >= 0.2) useReal(m, null, ["painted_plaster_wall", 1.5], true, 0.12);
   return m;
 }
 // a finish on one wall (wallpaper, stone, marble); a paint colour name or #colour falls back to a painted wall

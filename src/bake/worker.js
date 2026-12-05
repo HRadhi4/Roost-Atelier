@@ -36,11 +36,13 @@ function emission(E, cosA) {
 const DOWN = [0, -1, 0];
 function direct([v0, v1]) {
   const { pos, nrm, lights, sunDirs, L } = S, D = new Float32Array((v1 - v0) * L * 3), r = rng(v0 * 7 + 3);
-  const SAMPLES = 8;
   for (let v = v0; v < v1; v++) {
     if ((v - v0) % 1500 === 0) postMessage({ cmd: "progress", phase: 0, f: (v - v0) / (v1 - v0) });
     const px = pos[v * 3], py = pos[v * 3 + 1], pz = pos[v * 3 + 2], nx = nrm[v * 3], ny = nrm[v * 3 + 1], nz = nrm[v * 3 + 2];
+    if (nx === 0 && ny === 0 && nz === 0) continue; // a spare place in the light picture: nothing to measure
     const ox = px + nx * 0.01, oy = py + ny * 0.01, oz = pz + nz * 0.01, base = (v - v0) * L * 3;
+    // the fine light grid has no neighbours to share with, so it takes more samples (cleaner soft shadows)
+    const SAMPLES = v >= S.lmStart ? 24 : 8;
     lights.forEach((Lt, li) => {
       const cx = Lt.p[0] - px, cy = Lt.p[1] - py, cz = Lt.p[2] - pz, dist = Math.hypot(cx, cy, cz);
       if (dist > 14 + Lt.span || cx * nx + cy * ny + cz * nz <= -(Lt.r * 2 + Lt.span)) return;
@@ -63,7 +65,7 @@ function direct([v0, v1]) {
     });
     // sky through each window, measured directly like a soft area light (no speckle)
     S.windows.forEach((w, wi) => {
-      const nx2 = w.n[0], nz2 = w.n[2], ux = w.u[0], uz = w.u[2], A = 4 * w.hw * w.hh, WS = 5;
+      const nx2 = w.n[0], nz2 = w.n[2], ux = w.u[0], uz = w.u[2], A = 4 * w.hw * w.hh, WS = v >= S.lmStart ? 7 : 5;
       let e = 0;
       for (let i = 0; i < WS; i++) for (let j = 0; j < WS; j++) {
         const a = ((i + r()) / WS) * 2 - 1, b = ((j + r()) / WS) * 2 - 1;
@@ -102,29 +104,35 @@ function windowOf(px, py, pz, dx, dy, dz) {
 
 // shoot rays around each point once and remember what they hit; the bounces reuse them
 function trace([v0, v1]) {
-  const { pos, nrm, L, rays } = S, r = rng(v0 * 13 + 11), n = v1 - v0;
-  const hitA = new Int32Array(n * rays).fill(-1), hitB = new Int32Array(n * rays), hitC = new Int32Array(n * rays), hitU = new Float32Array(n * rays * 2);
-  const Esc = new Float32Array(n * L * 3);
+  const { pos, nrm, L } = S, r = rng(v0 * 13 + 11), n = v1 - v0;
+  // rays per point: the corners of the shapes (which every other point borrows light from) get the most; the fine
+  // grid a quarter as many (its neighbours share the work); spare places none
+  const cnt = new Int32Array(n), off = new Int32Array(n + 1);
+  for (let v = v0; v < v1; v++) { const z = nrm[v * 3] === 0 && nrm[v * 3 + 1] === 0 && nrm[v * 3 + 2] === 0; cnt[v - v0] = z ? 0 : v >= S.lmStart ? S.lmRays : S.rays; off[v - v0 + 1] = off[v - v0] + cnt[v - v0]; }
+  const total = off[n], hitA = new Int32Array(total).fill(-1), hitB = new Int32Array(total), hitC = new Int32Array(total), hitU = new Float32Array(total * 2);
+  const Esc = new Float32Array(n * L * 3), bad = new Uint8Array(n);
   const ground = S.sunDirs.map((sd) => (0.22 / Math.PI) * Math.max(0, sd[1]));
   const t1 = new THREE.Vector3(), t2 = new THREE.Vector3();
   for (let v = v0; v < v1; v++) {
     if ((v - v0) % 1500 === 0) postMessage({ cmd: "progress", phase: 1, f: (v - v0) / (v1 - v0) });
     const px = pos[v * 3], py = pos[v * 3 + 1], pz = pos[v * 3 + 2], nx = nrm[v * 3], ny = nrm[v * 3 + 1], nz = nrm[v * 3 + 2];
+    if (nx === 0 && ny === 0 && nz === 0) continue;
+    let back = 0;
     // a frame around the normal for cosine-weighted directions
     t1.set(Math.abs(nx) > 0.9 ? 0 : 1, Math.abs(nx) > 0.9 ? 1 : 0, 0).cross(d.set(nx, ny, nz)).normalize(); t2.copy(d).cross(t1);
-    const ox = px + nx * 0.01, oy = py + ny * 0.01, oz = pz + nz * 0.01;
+    const ox = px + nx * 0.01, oy = py + ny * 0.01, oz = pz + nz * 0.01, rays = cnt[v - v0];
     for (let k = 0; k < rays; k++) {
       // stratified cosine-weighted direction
       const sq = Math.ceil(Math.sqrt(rays)), u1 = ((k % sq) + r()) / sq, u2 = (Math.floor(k / sq) + r()) / sq;
       const rr = Math.sqrt(Math.min(1, u1)), ph = 2 * Math.PI * u2, a = rr * Math.cos(ph), b = rr * Math.sin(ph), c = Math.sqrt(Math.max(0, 1 - a * a - b * b));
       const dx = t1.x * a + t2.x * b + nx * c, dy = t1.y * a + t2.y * b + ny * c, dz = t1.z * a + t2.z * b + nz * c;
-      const slot = (v - v0) * rays + k;
+      const slot = off[v - v0] + k;
       let hit = null;
       if (S.bvh) { ray.origin.set(ox, oy, oz); ray.direction.set(dx, dy, dz); hit = S.bvh.raycastFirst(ray, THREE.DoubleSide, 0, 80); }
       if (hit) {
         if (hit.face.normal.x * dx + hit.face.normal.y * dy + hit.face.normal.z * dz < 0) {
           hitA[slot] = hit.face.a; hitB[slot] = hit.face.b; hitC[slot] = hit.face.c; hitU[slot * 2] = hit.barycoord.y; hitU[slot * 2 + 1] = hit.barycoord.z;
-        } else hitA[slot] = -2; // hit the back of something: no light
+        } else { hitA[slot] = -2; back++; } // hit the back of something: no light
         continue;
       }
       // left the house: sky light through a window, or open sky (balconies, gardens)
@@ -135,17 +143,21 @@ function trace([v0, v1]) {
       // the ground outside, lit by the sun, shines back up through low windows
       if (dy < 0) ground.forEach((g, si) => { const q = base + (S.sOff + si) * 3; const add = (Math.PI / rays) * g; Esc[q] += add; Esc[q + 1] += add; Esc[q + 2] += add; });
     }
+    // a point of the fine grid that sits inside a wall (where walls meet) sees only the backs of things:
+    // its light is filled in from its neighbours afterwards
+    if (back > rays * 0.35) bad[v - v0] = 1;
   }
-  S.hits = { v0, v1, hitA, hitB, hitC, hitU, Esc };
+  S.hits = { v0, v1, hitA, hitB, hitC, hitU, Esc, cnt, off };
+  return bad;
 }
 
 // one bounce: light arriving at each point = sky + what the hit surfaces reflect
 function pass(E) {
-  const { v0, v1, hitA, hitB, hitC, hitU, Esc } = S.hits, { L, rays, alb } = S, n = v1 - v0, G = Esc.slice();
+  const { v0, v1, hitA, hitB, hitC, hitU, Esc, cnt, off } = S.hits, { L, alb } = S, n = v1 - v0, G = Esc.slice();
   for (let v = 0; v < n; v++) {
-    const base = v * L * 3;
+    const base = v * L * 3, rays = cnt[v];
     for (let k = 0; k < rays; k++) {
-      const slot = v * rays + k, a = hitA[slot]; if (a < 0) continue;
+      const slot = off[v] + k, a = hitA[slot]; if (a < 0) continue;
       const b = hitB[slot], c = hitC[slot], wb = hitU[slot * 2], wc = hitU[slot * 2 + 1], wa = 1 - wb - wc;
       const pa = S.rep[a], pb = S.rep[b], pcc = S.rep[c];
       const ar = (alb[pa * 3] * wa + alb[pb * 3] * wb + alb[pcc * 3] * wc) / rays, ag = (alb[pa * 3 + 1] * wa + alb[pb * 3 + 1] * wb + alb[pcc * 3 + 1] * wc) / rays, ab = (alb[pa * 3 + 2] * wa + alb[pb * 3 + 2] * wb + alb[pcc * 3 + 2] * wc) / rays;
@@ -164,7 +176,7 @@ function pass(E) {
 self.onmessage = (ev) => {
   const m = ev.data;
   try {
-    if (m.cmd === "init") { init(m); const D = direct(m.range); postMessage({ cmd: "direct", D }, [D.buffer]); trace(m.range); postMessage({ cmd: "traced" }); }
+    if (m.cmd === "init") { init(m); const D = direct(m.range); postMessage({ cmd: "direct", D }, [D.buffer]); const bad = trace(m.range); postMessage({ cmd: "traced", bad }, [bad.buffer]); }
     else if (m.cmd === "pass") { const G = pass(m.E); postMessage({ cmd: "pass", G }, [G.buffer]); }
   } catch (err) { postMessage({ cmd: "error", error: String(err?.stack || err) }); }
 };

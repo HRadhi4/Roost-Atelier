@@ -57,3 +57,30 @@ export function settle(it, items, gap = 0.01) {
   }
   return !items.some((o) => o !== it && push(o, it));
 }
+// Walls are solid too: a piece standing against a wall is drawn touching the wall's face, never sunk into it
+// (walls are built on the room's outline, half their thickness on each side). Returns how far to move it.
+const NO_WALL = /^(rug|column|stairs|beam|curtain)$/;
+function inPoly(x, y, pts) { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; }
+export function wallNudge(it, wallList, rooms = []) {
+  if (NO_WALL.test(it.kind)) return [0, 0];
+  const B = box(it); let mx = 0, my = 0;
+  for (let pass = 0; pass < 2; pass++) for (const w of wallList) {
+    const ax = w.a[0], ay = w.a[1], dx = w.b[0] - ax, dy = w.b[1] - ay, len = Math.hypot(dx, dy); if (len < 0.05) continue;
+    const ux = dx / len, uy = dy / len, nx = -uy, ny = ux, half = (w.thick || 0.15) / 2;
+    const cx = B.x + mx, cy = B.y + my, sc = (cx - ax) * nx + (cy - ay) * ny;
+    // it belongs on the side of the room it stands in (even if it is sunk more than half into the wall)
+    let side = Math.sign(sc);
+    // (only walls the piece could reach; the side is judged at the nearest point of the wall itself)
+    if (Math.abs(sc) > Math.hypot(B.hw, B.hd) + half + 0.02) continue;
+    const tc = Math.max(0, Math.min(len, (cx - ax) * ux + (cy - ay) * uy));
+    if (rooms.length) { const fx = ax + ux * tc, fy = ay + uy * tc, inA = rooms.some((r) => inPoly(fx + nx * (half + 0.05), fy + ny * (half + 0.05), r.pts)), inB = rooms.some((r) => inPoly(fx - nx * (half + 0.05), fy - ny * (half + 0.05), r.pts)); if (inA !== inB) side = inA ? 1 : -1; }
+    let pen = 0;
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const px = cx + B.ux[0] * a * B.hw + B.uz[0] * b * B.hd, py = cy + B.ux[1] * a * B.hw + B.uz[1] * b * B.hd;
+      const t = (px - ax) * ux + (py - ay) * uy; if (t < -half || t > len + half) continue;
+      const s = side * ((px - ax) * nx + (py - ay) * ny); if (s < half) pen = Math.max(pen, half - s);
+    }
+    if (pen > 0 && pen < 0.6) { mx += side * nx * (pen + 0.003); my += side * ny * (pen + 0.003); }
+  }
+  return [mx, my];
+}

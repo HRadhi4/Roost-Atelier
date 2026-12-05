@@ -2,7 +2,8 @@
 // is kept on the Home Assistant server, and from then on every lamp, window and the sun are mixed live.
 // Switching, dimming or recolouring a lamp, opening a curtain or the sun moving never needs a new bake.
 import * as THREE from "three";
-import { prepare, bakeHash, BAKE_VERSION } from "./prepare.js";
+import { prepare, bakeHash, BAKE_VERSION, LMW } from "./prepare.js";
+import { pomPatch } from "../materials.js";
 
 const MAXL = 64, TEXW = 2048, RAYS = 96, PASSES = 3;
 const lum = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -25,7 +26,7 @@ export function sunDir(az, el, northDeg = 0) {
 }
 
 // ---------------------------------------------------------------- shared shader pieces
-const U = { bakeTex: { value: null }, bakeW: { value: Array.from({ length: MAXL }, () => new THREE.Vector3()) }, bakeLayers: { value: 0 }, bakeRows: { value: 1 }, bakeWidth: { value: TEXW }, bakeRoomGain: { value: new Array(33).fill(1) }, bakeKind: { value: new Array(MAXL).fill(0) }, bakeLampCap: { value: 1e9 }, bakeFill: { value: new THREE.Vector3() } };
+const U = { bakeMix: { value: null }, bakeRoomTex: { value: null }, bakeTex: { value: null }, bakeW: { value: Array.from({ length: MAXL }, () => new THREE.Vector3()) }, bakeLayers: { value: 0 }, bakeRows: { value: 1 }, bakeWidth: { value: TEXW }, bakeRoomGain: { value: new Array(33).fill(1) }, bakeKind: { value: new Array(MAXL).fill(0) }, bakeLampCap: { value: 1e9 }, bakeFill: { value: new THREE.Vector3() } };
 let PATCHED_BEGIN = null;
 function patchedBegin() {
   if (PATCHED_BEGIN) return PATCHED_BEGIN;
@@ -39,35 +40,65 @@ function patchedBegin() {
   PATCHED_BEGIN = B;
   return PATCHED_BEGIN;
 }
+// Mixing: every light point's stored layers (lamps, windows, sky, sun) are added up on the graphics chip
+// into one light picture whenever something changes (a lamp, a curtain, the time of day). Surfaces then read
+// one value from it, smoothly blended between neighbouring points.
+let MIX = null;
+function mixer() {
+  if (MIX) return MIX;
+  const mat = new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3, uniforms: U, depthTest: false, depthWrite: false,
+    vertexShader: "void main() { gl_Position = vec4( position.xy, 0.0, 1.0 ); }",
+    fragmentShader: `precision highp float; precision highp sampler2DArray;
+uniform sampler2DArray bakeTex; uniform sampler2D bakeRoomTex; uniform vec3 bakeW[${MAXL}]; uniform int bakeLayers; uniform float bakeRoomGain[33]; uniform float bakeKind[${MAXL}]; uniform float bakeLampCap; uniform vec3 bakeFill;
+out vec4 outColor;
+void main() {
+  ivec2 p = ivec2( gl_FragCoord.xy ); vec3 e = vec3( 0.0 ), lamp = vec3( 0.0 ), accent = vec3( 0.0 );
+  for ( int l = 0; l < ${MAXL}; l ++ ) { if ( l >= bakeLayers ) break; if ( bakeW[ l ].x + bakeW[ l ].y + bakeW[ l ].z <= 0.0 ) continue; vec4 t = texelFetch( bakeTex, ivec3( p, l ), 0 ); if ( t.a > 0.0 ) { vec3 v = t.rgb * exp2( t.a * 255.0 - 136.0 ) * bakeW[ l ]; if ( bakeKind[ l ] > 1.5 ) accent += v; else if ( bakeKind[ l ] > 0.5 ) lamp += v; else e += v; } }
+  // lamps add a soft pool and their colour, never a glare: their light is eased off as it gets strong
+  float lumL = dot( lamp, vec3( 0.2126, 0.7152, 0.0722 ) ); lamp *= bakeLampCap / ( bakeLampCap + lumL );
+  // focus lights stay focus lights: a much higher ceiling, so the painting really stands out
+  float lumA = dot( accent, vec3( 0.2126, 0.7152, 0.0722 ) ), capA = bakeLampCap * 5.0; accent *= capA / ( capA + lumA );
+  int room = int( texelFetch( bakeRoomTex, p, 0 ).r * 255.0 + 0.5 );
+  outColor = vec4( ( e + lamp + accent ) * bakeRoomGain[ room ] + bakeFill, 1.0 );
+}`,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); mesh.frustumCulled = false;
+  const scene = new THREE.Scene(); scene.add(mesh);
+  MIX = { scene, cam: new THREE.Camera() };
+  return MIX;
+}
 // keyed weakly: materials made for one rebuild are forgotten with it
 const bakedCache = new WeakMap();
 // a material whose textures changed (a real texture arrived): its baked copy follows
+const ownCopies = new WeakMap();
 export function refreshBaked(m) {
-  const b = bakedCache.get(m); if (!b) return;
-  for (const k of ["map", "normalMap", "roughnessMap"]) b[k] = m[k];
-  b.color?.copy(m.color); b.roughness = m.roughness; b.normalScale?.copy(m.normalScale); b.needsUpdate = true;
+  for (const b of [bakedCache.get(m), ...(ownCopies.get(m) || [])]) {
+    if (!b) continue;
+    for (const k of ["map", "normalMap", "roughnessMap"]) b[k] = m[k];
+    b.userData.pom = m.userData.pom;
+    b.color?.copy(m.color); b.roughness = m.roughness; b.normalScale?.copy(m.normalScale); b.needsUpdate = true;
+  }
 }
 function bakedMaterial(m, own) {
   if (!own && bakedCache.has(m)) return bakedCache.get(m);
-  const b = m.clone();
+  const b = m.clone(); b.userData.pom = m.userData.pom; // (a copy would turn the relief picture into plain data)
+  if (own) { if (!ownCopies.has(m)) ownCopies.set(m, new Set()); ownCopies.get(m).add(b); }
   b.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>
-attribute float bakeId; attribute float bakeRoom;
-uniform highp sampler2D bakeTex; uniform vec3 bakeW[${MAXL}]; uniform int bakeLayers; uniform int bakeRows; uniform int bakeWidth; uniform float bakeRoomGain[33]; uniform float bakeKind[${MAXL}]; uniform float bakeLampCap; uniform vec3 bakeFill;
-varying vec3 vBaked;`).replace("#include <begin_vertex>", `#include <begin_vertex>
-{ int bid = int(bakeId + 0.5), bx = bid % bakeWidth, by = bid / bakeWidth; vec3 e = vec3(0.0), lamp = vec3(0.0), accent = vec3(0.0);
-  for (int l = 0; l < ${MAXL}; l++) { if (l >= bakeLayers) break; if (bakeW[l].x + bakeW[l].y + bakeW[l].z <= 0.0) continue; vec4 t = texelFetch(bakeTex, ivec2(bx, by + l * bakeRows), 0); if (t.a > 0.0) { vec3 v = t.rgb * exp2(t.a * 255.0 - 136.0) * bakeW[l]; if (bakeKind[l] > 1.5) accent += v; else if (bakeKind[l] > 0.5) lamp += v; else e += v; } }
-  // lamps add a soft pool and their colour, never a glare: their light is eased off as it gets strong
-  float lumL = dot(lamp, vec3(0.2126, 0.7152, 0.0722)); lamp *= bakeLampCap / (bakeLampCap + lumL);
-  // focus lights stay focus lights: a much higher ceiling, so the painting really stands out
-  float lumA = dot(accent, vec3(0.2126, 0.7152, 0.0722)), capA = bakeLampCap * 5.0; accent *= capA / (capA + lumA);
-  vBaked = (e + lamp + accent) * bakeRoomGain[int(bakeRoom + 0.5)] + bakeFill; }`);
-    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vBaked;")
-      .replace("#include <lights_fragment_begin>", patchedBegin())
-      .replace("#include <lights_fragment_maps>", "#include <lights_fragment_maps>\niblIrradiance = vBaked;");
+attribute float bakeId; attribute vec2 lmUV;
+uniform highp sampler2D bakeMix; uniform int bakeWidth;
+varying vec3 vBaked; varying vec2 vLm;`).replace("#include <begin_vertex>", `#include <begin_vertex>
+  // big flat surfaces read their light per pixel from the fine light picture; everything else per corner
+  if (lmUV.y >= 0.5) { vLm = lmUV; vBaked = vec3(0.0); }
+  else { vLm = vec2(-1.0); int bid = int(bakeId + 0.5); vBaked = texelFetch(bakeMix, ivec2(bid % bakeWidth, bid / bakeWidth), 0).rgb; }`);
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform highp sampler2D bakeMix; varying vec3 vBaked; varying vec2 vLm;")
+      .replace("#include <lights_fragment_begin>", b.userData.noSun ? patchedBegin().replaceAll("( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )", "0") : patchedBegin())
+      .replace("#include <lights_fragment_maps>", "#include <lights_fragment_maps>\niblIrradiance = vLm.y >= 0.5 ? texture( bakeMix, vLm / vec2( textureSize( bakeMix, 0 ) ) ).rgb : vBaked;");
+    pomPatch(sh, b);
   };
-  b.customProgramCacheKey = () => "roost-baked";
+  b.customProgramCacheKey = () => `roost-baked${b.userData.pom ? "-pom" : ""}${b.userData.noSun ? "-nosun" : ""}`;
   if (!own) { bakedCache.set(m, b); if (m.userData?.shared) b.userData.sharedBaked = true; }
   return b;
 }
@@ -129,17 +160,20 @@ export async function runBake(prep, { sunDirs, onProgress, signal }) {
   workers.forEach((w, i) => w.addEventListener("message", (ev) => { if (ev.data.cmd !== "progress") return; prog[i][ev.data.phase] = ev.data.f; const avg = (k) => prog.reduce((s, p) => s + p[k], 0) / W; onProgress?.(Math.min(0.69, 0.25 * avg(0) + 0.45 * avg(1))); }));
   const D = new Float32Array(n * L * 3);
   let done = 0; const step = (k) => { done += k; onProgress?.(Math.min(0.99, done)); };
+  const bad = new Uint8Array(n);
   await Promise.all(workers.map(async (w, i) => {
     const traced = ask(w, null, "traced");
-    const r = await ask(w, { cmd: "init", pos, nrm, alb, index, lights, windows, sunDirs, range: ranges[i], rays: RAYS, rep, vpos }, "direct");
+    const r = await ask(w, { cmd: "init", pos, nrm, alb, index, lights, windows, sunDirs, range: ranges[i], rays: RAYS, lmRays: 48, lmStart: prep.lmStart ?? n, rep, vpos }, "direct");
     D.set(r.D, ranges[i][0] * L * 3);
-    await traced;
+    const t = await traced; bad.set(t.bad, ranges[i][0]);
   }));
   if (signal?.aborted) throw new Error("cancelled");
   done = 0.7; onProgress?.(0.7);
   const nb = neighbours(prep);
   { const near = neighbours(prep, 0.16, 0.035), Ds = smooth(D, near, L), soft = lights.length + windows.length + 1;
-    for (let k = 0; k < n; k++) for (let l = 0; l < soft; l++) { const i = (k * L + l) * 3; D[i] = Ds[i]; D[i + 1] = Ds[i + 1]; D[i + 2] = Ds[i + 2]; } }
+    // (only the light points at the corners of shapes; the fine grid keeps its sharp shadows)
+    const lim = Math.min(n, prep.lmStart ?? n);
+    for (let k = 0; k < lim; k++) for (let l = 0; l < soft; l++) { const i = (k * L + l) * 3; D[i] = Ds[i]; D[i + 1] = Ds[i + 1]; D[i + 2] = Ds[i + 2]; } }
   let E = D, G = null;
   for (let p = 0; p < PASSES; p++) {
     G = new Float32Array(n * L * 3);
@@ -157,7 +191,47 @@ export async function runBake(prep, { sunDirs, onProgress, signal }) {
     if (l < sOff) { F[o] = E[i]; F[o + 1] = E[i + 1]; F[o + 2] = E[i + 2]; }
     else { F[o] = G[i]; F[o + 1] = G[i + 1]; F[o + 2] = G[i + 2]; const d = (k * L2 + l + K) * 3; F[d] = D[i]; F[d + 1] = D[i + 1]; F[d + 2] = D[i + 2]; }
   }
+  fillGrid(F, L2, prep, bad);
+  blurGrid(F, L2, prep);
   return { E: F, L: L2, sOff };
+}
+// a light 1-2-1 blur over each fine grid: takes the grain out of soft shadows (like a renderer's denoiser)
+// without washing them out (it reaches 10 cm either way)
+function blurGrid(F, L, prep) {
+  if (!prep.faces) return;
+  const S = L * 3;
+  for (const f of prep.faces) {
+    const tmp = new Float32Array(f.w * f.h * S);
+    for (const [dx, dy] of [[1, 0], [0, 1]]) {
+      for (let j = 0; j < f.h; j++) for (let i = 0; i < f.w; i++) {
+        const o = (j * f.w + i) * S, k = ((f.oy + j) * LMW + f.ox + i) * S;
+        const ia = Math.max(0, i - dx), ja = Math.max(0, j - dy), ib = Math.min(f.w - 1, i + dx), jb = Math.min(f.h - 1, j + dy);
+        const a = ((f.oy + ja) * LMW + f.ox + ia) * S, b = ((f.oy + jb) * LMW + f.ox + ib) * S;
+        for (let c = 0; c < S; c++) tmp[o + c] = (F[a + c] + 2 * F[k + c] + F[b + c]) / 4;
+      }
+      for (let j = 0; j < f.h; j++) for (let i = 0; i < f.w; i++) { const o = (j * f.w + i) * S, k = ((f.oy + j) * LMW + f.ox + i) * S; for (let c = 0; c < S; c++) F[k + c] = tmp[o + c]; }
+    }
+  }
+}
+// The fine grid's spare edge and its points stuck inside walls take the light of their good neighbours, so the
+// smooth blend on screen never pulls in a dark or empty value at an edge or where walls meet.
+function fillGrid(F, L, prep, bad) {
+  if (!prep.faces) return;
+  const S = L * 3, ok = new Uint8Array(prep.n);
+  for (let k = 0; k < prep.n; k++) ok[k] = prep.valid?.[k] && !(k >= prep.lmStart && bad[k]) ? 1 : 0;
+  for (const f of prep.faces) {
+    for (let pass = 0; pass < 6; pass++) {
+      const fill = [];
+      for (let j = 0; j < f.h; j++) for (let i = 0; i < f.w; i++) {
+        const k = (f.oy + j) * LMW + f.ox + i; if (ok[k]) continue;
+        const nb = []; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) { const x = i + a, y = j + b; if (x < 0 || y < 0 || x >= f.w || y >= f.h) continue; const q = (f.oy + y) * LMW + f.ox + x; if (ok[q]) nb.push(q); }
+        if (nb.length) fill.push([k, nb]);
+      }
+      if (!fill.length) break;
+      for (const [k, nb] of fill) { for (let c = 0; c < S; c++) { let v = 0; for (const q of nb) v += F[q * S + c]; F[k * S + c] = v / nb.length; } }
+      for (const [k] of fill) ok[k] = 1;
+    }
+  }
 }
 // points close together on the same kind of surface share their bounced light (removes speckle and blotches).
 // Points are grouped into small cells (by place and by which way the surface faces); each point then takes a
@@ -167,6 +241,7 @@ function neighbours(prep, cell = 0.22, sig = 0.08) {
   const { n, pos, nrm, room } = prep, map = new Map(), cellOf = new Int32Array(n), cx = [], cy = [], cz = [], cc = [], keys = [];
   const bin = (k) => { const x = nrm[k * 3], y = nrm[k * 3 + 1], z = nrm[k * 3 + 2]; return y > 0.7 ? 8 : y < -0.7 ? 9 : ((Math.round(Math.atan2(z, x) / (Math.PI / 4)) % 8) + 8) % 8; };
   for (let k = 0; k < n; k++) {
+    if (prep.valid && !prep.valid[k]) { cellOf[k] = -1; continue; }
     const gx = Math.floor(pos[k * 3] / cell), gy = Math.floor(pos[k * 3 + 1] / cell), gz = Math.floor(pos[k * 3 + 2] / cell), b = bin(k) * 64 + ((room?.[k] ?? -1) + 1), key = `${gx},${gy},${gz},${b}`;
     let c = map.get(key); if (c === undefined) { c = cc.length; map.set(key, c); cx.push(0); cy.push(0); cz.push(0); cc.push(0); keys.push([gx, gy, gz, b]); }
     cellOf[k] = c; cx[c] += pos[k * 3]; cy[c] += pos[k * 3 + 1]; cz[c] += pos[k * 3 + 2]; cc[c]++;
@@ -176,7 +251,7 @@ function neighbours(prep, cell = 0.22, sig = 0.08) {
   const near = keys.map(([gx, gy, gz, b]) => { const out = []; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let l = -1; l <= 1; l++) { const q = map.get(`${gx + i},${gy + j},${gz + l},${b}`); if (q !== undefined) out.push(q); } return out; });
   const start = new Int32Array(n + 1), list = [], wts = [];
   for (let k = 0; k < n; k++) {
-    start[k] = list.length; const x = pos[k * 3], y = pos[k * 3 + 1], z = pos[k * 3 + 2];
+    start[k] = list.length; if (cellOf[k] < 0) continue; const x = pos[k * 3], y = pos[k * 3 + 1], z = pos[k * 3 + 2];
     for (const q of near[cellOf[k]]) { const dd = (cx[q] - x) ** 2 + (cy[q] - y) ** 2 + (cz[q] - z) ** 2; list.push(q); wts.push(cc[q] * Math.exp(-dd / sig)); }
   }
   start[n] = list.length;
@@ -184,7 +259,7 @@ function neighbours(prep, cell = 0.22, sig = 0.08) {
 }
 function smooth(G, { start, list, wts, cellOf, cells, cc }, L) {
   const n = start.length - 1, S = L * 3, mean = new Float32Array(cells * S), out = new Float32Array(G.length);
-  for (let k = 0; k < n; k++) { const o = cellOf[k] * S, g = k * S; for (let c = 0; c < S; c++) mean[o + c] += G[g + c]; }
+  for (let k = 0; k < n; k++) { if (cellOf[k] < 0) continue; const o = cellOf[k] * S, g = k * S; for (let c = 0; c < S; c++) mean[o + c] += G[g + c]; }
   for (let q = 0; q < cells; q++) { const o = q * S, f = 1 / cc[q]; for (let c = 0; c < S; c++) mean[o + c] *= f; }
   for (let k = 0; k < n; k++) {
     let ws = 0; const o = k * S;
@@ -197,6 +272,7 @@ function smooth(G, { start, list, wts, cellOf, cells, cc }, L) {
 function stats(prep, E, L) {
   const R = prep.rooms.length, cnt = new Float32Array(R + 1), m = new Float32Array((R + 1) * L);
   for (let k = 0; k < prep.n; k++) {
+    if (prep.valid && !prep.valid[k]) continue;
     const r = prep.room[k] + 1; cnt[r]++; cnt[0]++;
     for (let l = 0; l < L; l++) { const i = (k * L + l) * 3, v = lum(E[i], E[i + 1], E[i + 2]); m[r * L + l] += v; m[l] += v; }
   }
@@ -204,6 +280,7 @@ function stats(prep, E, L) {
   return { mean: Array.from(m, (v) => +v.toPrecision(4)) };
 }
 
+const inside = (o, root) => { for (let p = o; p; p = p.parent) if (p === root) return true; return false; };
 // ---------------------------------------------------------------- the manager on each engine
 export class BakeManager {
   constructor(engine) { this.e = engine; this.state = "none"; this.U = U; this._own = new Map(); }
@@ -266,15 +343,19 @@ export class BakeManager {
     const { meta, bytes } = parsed;
     if (this.tex?.image?.data !== bytes) {
       this.tex?.dispose();
-      this.tex = new THREE.DataTexture(bytes, meta.W, meta.R * meta.L, THREE.RGBAFormat, THREE.UnsignedByteType);
+      this.tex = new THREE.DataArrayTexture(bytes, meta.W, meta.R, meta.L);
+      this.tex.format = THREE.RGBAFormat; this.tex.type = THREE.UnsignedByteType;
       this.tex.minFilter = this.tex.magFilter = THREE.NearestFilter; this.tex.generateMipmaps = false; this.tex.needsUpdate = true;
+      // which room each light point is in (for each room's own brightness)
+      const rb = new Uint8Array(meta.W * meta.R * 4); for (let k = 0; k < prep.n; k++) rb[k * 4] = prep.room[k] + 1;
+      this.roomTex?.dispose(); this.roomTex = new THREE.DataTexture(rb, meta.W, meta.R, THREE.RGBAFormat, THREE.UnsignedByteType);
+      this.roomTex.minFilter = this.roomTex.magFilter = THREE.NearestFilter; this.roomTex.generateMipmaps = false; this.roomTex.needsUpdate = true;
+      this.mixRT?.dispose();
+      this.mixRT = new THREE.WebGLRenderTarget(meta.W, meta.R, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, depthBuffer: false });
     }
-    U.bakeTex.value = this.tex; U.bakeLayers.value = meta.L; U.bakeRows.value = meta.R; U.bakeWidth.value = meta.W;
-    // room numbers for per-room brightness
+    U.bakeTex.value = this.tex; U.bakeRoomTex.value = this.roomTex; U.bakeMix.value = this.mixRT.texture; U.bakeLayers.value = meta.L; U.bakeRows.value = meta.R; U.bakeWidth.value = meta.W;
+    this.mixDirty = true;
     for (const r of prep.recv) {
-      const ids = r.geo.attributes.bakeId.array, rm = new Float32Array(ids.length);
-      for (let i = 0; i < ids.length; i++) rm[i] = prep.room[ids[i] | 0] + 1;
-      r.geo.setAttribute("bakeRoom", new THREE.BufferAttribute(rm, 1));
       if (!r.mesh.userData.liveMaterial) r.mesh.userData.liveMaterial = r.mesh.material;
       const mats = r.mesh.userData.liveMaterial;
       // each room's floor gets its own material, so it can carry that room's own reflections
@@ -284,11 +365,16 @@ export class BakeManager {
         const key = `${r.mesh.userData.room}|${mats.uuid}`;
         let mm = this._own.get(key); if (!mm) { mm = bakedMaterial(mats, true); mm.userData.keep = true; this._own.set(key, mm); }
         mm._used = true; r.mesh.material = mm;
+      } else if (inside(r.mesh, e.ceilings)) {
+        // ceilings face down: the sun never reaches them straight (only by bouncing, which is stored)
+        const one = (x) => { const key = `ceil|${x.uuid}`; let mm = this._own.get(key); if (!mm) { mm = bakedMaterial(x, true); mm.userData.noSun = true; mm.userData.keep = true; this._own.set(key, mm); } mm._used = true; return mm; };
+        r.mesh.material = Array.isArray(mats) ? mats.map(one) : one(mats);
       } else r.mesh.material = Array.isArray(mats) ? mats.map((x) => bakedMaterial(x)) : bakedMaterial(mats, false);
     }
     for (const [k, mm] of this._own) { if (!mm._used) { mm.envMap = null; mm.dispose(); this._own.delete(k); } else mm._used = false; }
     this.layerIndex = meta.layers;
     this.active = true; e.baked = true;
+    e.applySkins?.();
     e.onBaked?.();
     this.setState("ready");
   }
@@ -319,6 +405,17 @@ export class BakeManager {
     for (let i = 0; i < 33; i++) U.bakeRoomGain.value[i] = w.roomGain?.[i] ?? 1;
     this.Eavg = Eexp; this.Ebase = Ebase;
     meta.layers.forEach((ly, l) => (U.bakeKind.value[l] = ly.t === "light" ? (w.accents?.has(ly.id) ? 2 : 1) : 0));
+    // mix again only when a weight really changed
+    const sig = out.slice(0, L).map((v) => `${v.x.toPrecision(4)},${v.y.toPrecision(4)},${v.z.toPrecision(4)}`).join("|") + `|${U.bakeLampCap.value}|${U.bakeFill.value.x.toPrecision(4)}|${U.bakeRoomGain.value.join(",")}|${U.bakeKind.value.slice(0, L).join("")}`;
+    if (sig !== this._mixSig) { this._mixSig = sig; this.mixDirty = true; }
+  }
+  // the light picture for this moment (called just before drawing)
+  mix(renderer) {
+    if (!this.active || !this.mixDirty || !this.mixRT) return;
+    this.mixDirty = false;
+    const m = mixer(), prev = renderer.getRenderTarget(), cp = renderer.clippingPlanes, ac = renderer.autoClear;
+    renderer.clippingPlanes = []; renderer.autoClear = true; renderer.setRenderTarget(this.mixRT); renderer.render(m.scene, m.cam);
+    renderer.setRenderTarget(prev); renderer.clippingPlanes = cp; renderer.autoClear = ac;
   }
   sunKeyWeights(az, el) {
     const keys = this.data?.meta.layers.filter((l) => l.t === "sun") || [];
@@ -329,8 +426,46 @@ export class BakeManager {
     if (i0 === i1 || a0 + a1 < 1e-6) wts[i0] = 1; else { wts[i0] = a1 / (a0 + a1); wts[i1] = a0 / (a0 + a1); }
     return wts;
   }
+  // a real (scanned) model standing in for a simple piece: each of its points takes the stored light of the
+  // nearest point of the simple piece underneath, which is what the bake measured
+  applySkin(skin, proxy) {
+    const pts = [], ids = [], rooms = [], v = new THREE.Vector3();
+    proxy.updateMatrixWorld(true);
+    proxy.traverse((m) => {
+      if (!m.isMesh || m.userData.skin || !m.geometry.attributes.bakeId) return;
+      const P = m.geometry.attributes.position, B = m.geometry.attributes.bakeId, R = m.geometry.attributes.bakeRoom;
+      for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld); pts.push(v.x, v.y, v.z); ids.push(B.getX(i)); rooms.push(R ? R.getX(i) : 0); }
+    });
+    if (!ids.length) return false;
+    const C = 0.12, key = (x, y, z) => `${Math.floor(x / C)},${Math.floor(y / C)},${Math.floor(z / C)}`, grid = new Map();
+    for (let i = 0; i < ids.length; i++) { const k = key(pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2]); (grid.get(k) || grid.set(k, []).get(k)).push(i); }
+    const near = (x, y, z) => {
+      const cx = Math.floor(x / C), cy = Math.floor(y / C), cz = Math.floor(z / C);
+      for (let r = 0; r < 12; r++) {
+        let best = -1, bd = Infinity;
+        for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) for (let c = -r; c <= r; c++) {
+          if (Math.max(Math.abs(a), Math.abs(b), Math.abs(c)) !== r) continue;
+          const l = grid.get(`${cx + a},${cy + b},${cz + c}`); if (!l) continue;
+          for (const i of l) { const d = (pts[i * 3] - x) ** 2 + (pts[i * 3 + 1] - y) ** 2 + (pts[i * 3 + 2] - z) ** 2; if (d < bd) { bd = d; best = i; } }
+        }
+        if (best >= 0) return best;
+      }
+      return 0;
+    };
+    skin.updateMatrixWorld(true);
+    skin.traverse((o) => {
+      if (!o.isMesh) return;
+      const P = o.geometry.attributes.position, bid = new Float32Array(P.count), brm = new Float32Array(P.count);
+      for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld); const j = near(v.x, v.y, v.z); bid[i] = ids[j]; brm[i] = rooms[j]; }
+      o.geometry.setAttribute("bakeId", new THREE.BufferAttribute(bid, 1)); o.geometry.setAttribute("bakeRoom", new THREE.BufferAttribute(brm, 1));
+      if (!o.userData.liveMaterial) o.userData.liveMaterial = o.material;
+      const mats = o.userData.liveMaterial; o.material = Array.isArray(mats) ? mats.map((x) => bakedMaterial(x)) : bakedMaterial(mats, false);
+    });
+    return true;
+  }
   restoreLive() {
     for (const r of this.prep?.recv || []) if (r.mesh.userData.liveMaterial) r.mesh.material = r.mesh.userData.liveMaterial;
+    this.e.items?.traverse((o) => { if (o.isMesh && o.userData.skin && o.userData.liveMaterial) o.material = o.userData.liveMaterial; });
     this.active = false; this.e.baked = false;
   }
   dispose() {

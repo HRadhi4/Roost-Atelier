@@ -25,7 +25,8 @@ No design software, no code. It's part of the **Roost** family, with [Roost Card
 | **Furnish** | About 120 pieces with a search box, from sofas and beds to a majlis and a kitchen. Pieces sit against the wall by themselves. |
 | **Import** | Start from a CAD drawing, a PDF or a picture of a plan, or let a private AI on your own device find the furniture in a photo of a room. |
 | **Light** | Real lamps, real sun and sky, worked out once on your computer, then mixed live everywhere. |
-| **Control** | Tap any light, AC, curtain, TV or lock in the 3D home to switch it. |
+| **See** | Cut a box out of the home to look into a few rooms, draw it as an architect's floor plan, and save your favourite views. Real scanned trees and pot plants. |
+| **Control** | Tap any light, AC, curtain, TV or lock in the 3D home to switch it, or tap the TV or lamp it belongs to. |
 | **Dashboard** | One button makes photos and 360° pictures of every room for the **Roost Home Tour** card. |
 
 Works on computers, tablets and phones, in English, Arabic (right to left), Spanish, Russian and Chinese. [Everything it can do →](docs/features.md)
@@ -70,6 +71,7 @@ Works on computers, tablets and phones, in English, Arabic (right to left), Span
 2. [Import a drawing or a photo](docs/tutorials/02-import.md)
 3. [Light that looks like your real home](docs/tutorials/03-light.md)
 4. [Put your home on a dashboard](docs/tutorials/04-dashboard.md)
+5. [Sections, plan drawings and devices joined to furniture](docs/tutorials/05-sections.md)
 
 ---
 

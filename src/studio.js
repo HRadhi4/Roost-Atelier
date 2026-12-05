@@ -180,7 +180,7 @@ export class Studio {
         else scene.background = shot.view !== "3d" ? null : new THREE.Color("#0B0D17");
         let gaveUp = this.traceBroken || lost || !pt;
         e.tuneOutside(exposure);
-        if (!gaveUp) { pt.setScene(scene, cam); pt.reset(); }
+        if (!gaveUp) { const cp = renderer.clippingPlanes; renderer.clippingPlanes = []; try { pt.setScene(scene, cam); pt.reset(); } finally { renderer.clippingPlanes = cp; } }
         if (lost) gaveUp = true;
         // trace, a little at a time so the page stays smooth; pause while you move the view
         let lastS = -1, lastT = performance.now(), first = true;
@@ -188,7 +188,7 @@ export class Studio {
           if (token !== this.token) return;
           if (e.busy || e.keys?.size) { await wait(400); lastT = performance.now(); continue; }
           if (lost) { gaveUp = true; break; }
-          pt.renderSample();
+          { const cp = renderer.clippingPlanes; renderer.clippingPlanes = []; try { pt.renderSample(); } finally { renderer.clippingPlanes = cp; } }
           // the first light can take a while (the chip prepares the tracer); after that it must keep moving
           if (pt.samples !== lastS) { if (lastS >= 0) first = false; lastS = pt.samples; lastT = performance.now(); }
           else if (performance.now() - lastT > (first ? 150000 : 30000)) { gaveUp = true; break; }

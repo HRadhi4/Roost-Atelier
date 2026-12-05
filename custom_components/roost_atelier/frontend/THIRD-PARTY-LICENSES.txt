@@ -638,3 +638,6 @@ OWL-ViT base patch32 by Google Research, https://huggingface.co/google/owlvit-ba
 
 ==== Sky panoramas (env/*.hdr) ====
 Quarry 01 (day), Venice Sunset (sunset) and Moonless Golf (night) by Poly Haven, https://polyhaven.com, released under CC0 (public domain).
+
+==== Plant and tree models (models/*.glb) ====
+Tree Small 02, Island Tree 02, Potted Plant 01, Potted Plant 02, Potted Plant 04, Calathea Orbifolia 01 and Pachira Aquatica 01 by Poly Haven, https://polyhaven.com, released under CC0 (public domain). Made smaller for the web (fewer triangles, WebP textures).

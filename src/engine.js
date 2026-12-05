@@ -43,6 +43,8 @@ import { N8AOPass } from "n8ao";
 import { walls, openingsOn, centroid, inside, planBounds, bounds, ROOM_TYPES, nearestWall } from "./model.js";
 import { floorMaterial, wallMaterial, featureMaterial, solid, wood, glass, metal, fabric, onTextures, terraceMaterial } from "./materials.js";
 import { build as buildItem, dims, DEVICE_LOOKS } from "./furniture.js";
+import { modelCopy } from "./models.js";
+import { wallNudge } from "./collide.js";
 import { deviceKind, lightLook, stateOf, kelvinToHex, pretendNext } from "./devices.js";
 import { BakeManager, refreshBaked } from "./bake/index.js";
 import { emittersFor, lampModel, aimModel, anchorOf } from "./lights.js";
@@ -127,12 +129,24 @@ function fineShape(pts, flip, holes = []) {
 // the garden's own sunlight: the house's light is stored (baked), the garden's is drawn live and kept in balance
 // with the rooms (outdoors is far brighter than indoors, so it is toned down like a good photo of a house)
 const GARDEN = { gSunDir: { value: new THREE.Vector3(0, 1, 0) }, gSunCol: { value: new THREE.Color(0, 0, 0) }, gEnvK: { value: 1 }, gFill: { value: new THREE.Color(0, 0, 0) } };
+// The garden keeps its own (toned-down) sunlight, but takes the live sun's shadows from it: trees and the
+// house throw real shadows on the lawn. The live sun's own light is not added a second time.
+let GARDEN_BEGIN = null;
+function gardenBegin() {
+  if (GARDEN_BEGIN) return GARDEN_BEGIN;
+  let B = THREE.ShaderChunk.lights_fragment_begin.replaceAll("( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )", "0").replaceAll("( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )", "0");
+  const call = "RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );";
+  const i0 = B.indexOf("( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )"), i1 = B.indexOf(call, i0);
+  if (i0 >= 0 && i1 >= 0) B = B.slice(0, i1) + "{ float full = max( directionalLight.color.r, max( directionalLight.color.g, directionalLight.color.b ) ); if ( full > 1e-6 ) gShade = min( gShade, max( directLight.color.r, max( directLight.color.g, directLight.color.b ) ) / full ); }" + B.slice(i1 + call.length);
+  GARDEN_BEGIN = "float gShade = 1.0;\n" + B;
+  return GARDEN_BEGIN;
+}
 function gardenLit(m) {
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, GARDEN);
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform vec3 gSunDir; uniform vec3 gSunCol; uniform float gEnvK; uniform vec3 gFill;")
-      .replace("#include <lights_fragment_begin>", THREE.ShaderChunk.lights_fragment_begin.replaceAll("( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )", "0").replaceAll("( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )", "0"))
-      .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= gEnvK; reflectedLight.indirectSpecular *= gEnvK; reflectedLight.directDiffuse += BRDF_Lambert( material.diffuseColor ) * ( max( dot( geometryNormal, gSunDir ), 0.0 ) * gSunCol + gFill );");
+      .replace("#include <lights_fragment_begin>", gardenBegin())
+      .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= gEnvK; reflectedLight.indirectSpecular *= gEnvK; reflectedLight.directDiffuse += BRDF_Lambert( material.diffuseColor ) * ( max( dot( geometryNormal, gSunDir ), 0.0 ) * gSunCol * gShade + gFill );");
   };
   m.customProgramCacheKey = () => "roost-garden"; return m;
 }
@@ -143,6 +157,18 @@ function noLamps(m) {
 
 const isOn = (kind, st) => (kind === "curtain" ? st.open > 0.05 : kind === "door" ? !!st.open : kind === "lock" ? !st.locked : !!st.on);
 const CUT = 1.15;
+// a round shadow that fades out at its edge (the shade under a tree's crown)
+let _softDisc = null;
+function softDisc() {
+  if (_softDisc) return _softDisc;
+  const c = document.createElement("canvas"); c.width = c.height = 128; const x = c.getContext("2d"), g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, "#fff"); g.addColorStop(0.45, "#bbb"); g.addColorStop(1, "#000"); x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  _softDisc = new THREE.CanvasTexture(c); return _softDisc;
+}
+// how the stored light is turned into a picture (exposure key, night level, lamp pool cap, night fill, tone curve)
+const LOOK = { key: 0.55, nightKey: 2.4, night: 45, cap: 170, fill: 3.6, tone: THREE.NeutralToneMapping };
+// which real plants stand in for the simple ones (picked by the piece, so it never changes)
+const SKINS = { plant: ["potted", "pachira", "potted2"], plant_small: ["calathea", "succulent", "potted2"], tree: ["pachira"] };
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
 export function pickQuality(renderer) {
@@ -176,9 +202,12 @@ function joinEnds(ws) {
   }
 }
 
+// the colour a linked piece of furniture glows in while its device is on
+const DEVICE_GLOW = { fan: "#7FD6FF", ac: "#7FD6FF", speaker: "#B79BFF", media: "#B79BFF", vacuum: "#7CE0B5", switch: "#FFC46B", plug: "#FFC46B", heater: "#FF8A5B" };
+
 export class AtelierEngine {
   constructor(host, opts = {}) {
-    this.host = host;
+    this.host = host; this.look = { ...LOOK };
     this.opts = { quality: "auto", walls: "cut", view: "3d", hotspots: true, editing: false, ...opts };
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance", preserveDrawingBuffer: false });
     this.renderer.shadowMap.enabled = true;
@@ -212,6 +241,8 @@ export class AtelierEngine {
     this.sun.castShadow = true;
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.02;
+    // a real sun is not a point: its shadows have a soft edge
+    this.sun.shadow.radius = 2.5;
     this.scene.add(this.hemi, this.sun, this.sun.target);
 
     this.root = new THREE.Group(); this.scene.add(this.root);
@@ -220,6 +251,7 @@ export class AtelierEngine {
     this.states = {}; this.dirty = true; this.shadowsDirty = true; this.alive = true; this.visible = true;
     this.listeners = {};
     // if the light can't be worked out here, go back to the simple light
+    this.on("built", () => this.reapplyView());
     this.on("bake", ({ state }) => { if ((state === "failed" || state === "waiting") && this.rebaking) { this.rebaking = false; this.renderer.toneMapping = THREE.ACESFilmicToneMapping; for (const r of this.devices.values()) this.lightIntensity(r); this.fitSun(); } });
     // a real texture arrived from Home Assistant: show it (the baked copies of the material follow)
     this._offTex = onTextures((m) => { refreshBaked(m); this.request(false); });
@@ -291,9 +323,10 @@ export class AtelierEngine {
   loop() {
     if (!this.alive) return;
     requestAnimationFrame(this.loop);
-    const now = performance.now(), dt = Math.min(0.05, (now - this._t) / 1000); this._t = now;
+    const now = performance.now(), raw = (now - this._t) / 1000 || 0, dt = Math.min(0.05, raw); this._t = now;
     if (!this.visible) return;
-    if (this.tween) this.stepTween(dt);
+    // camera moves keep to the clock, so a slow device still finishes them on time
+    if (this.tween) this.stepTween(Math.min(0.25, raw));
     const damping = this.controls.enabled && this.controls.update();
     if (this.anims.size) { for (const a of [...this.anims]) if (a(dt) === false) this.anims.delete(a); this.dirty = true; }
     if (this.view === "walk" && this.keys.size) this.stepWalk(dt);
@@ -316,13 +349,27 @@ export class AtelierEngine {
     // the garden's sun, in the camera's frame
     if (this.baked) { GARDEN.gSunDir.value.copy(this.sun.position).sub(this.sun.target.position).normalize().transformDirection(this.camera.matrixWorldInverse); }
     if (this.shadowsDirty) { this.renderer.shadowMap.needsUpdate = true; this.shadowsDirty = false; }
-    this.composer.render();
+    if (this.baked) this.bakeMgr.mix(this.renderer);
+    // the plan drawing is flat ink on paper: no light, no tone, no shading in the corners
+    if (this.planStyle) {
+      const tm = this.renderer.toneMapping, ex = this.renderer.toneMappingExposure, ao = this.ao?.enabled, bl = this.bloom?.enabled;
+      if (this.bloom) this.bloom.enabled = false;
+      this.renderer.toneMapping = THREE.NoToneMapping; this.renderer.toneMappingExposure = 1;
+      if (this.ao) { this.ao.enabled = false; this.renderPass.enabled = true; }
+      const undo = this._planM ? this.planSwap() : null;
+      const bg = this.scene.background; this.scene.background = this._paper ||= new THREE.Color("#F6F5F2");
+      this.composer.render();
+      this.scene.background = bg; undo?.();
+      this.renderer.toneMapping = tm; this.renderer.toneMappingExposure = ex;
+      if (this.ao) { this.ao.enabled = ao; this.renderPass.enabled = !ao; } if (this.bloom) this.bloom.enabled = bl;
+    } else this.composer.render();
     if (this.camMoved || this.anims.size) { this.camMoved = false; this.projectHotspots(); }
   }
   setVisible(v) { this.visible = v; if (v) this.request(true); }
 
   // ---------------------------------------------------------------- building the home
   setPlan(plan, floorIndex = 0) {
+    this._wallList = null;
     // the same home again (a save that changed nothing here, another level edited): nothing to rebuild
     const { time: _time, hdr: _hdr, ...looks } = plan.settings || {}, sig = JSON.stringify([plan.id, floorIndex, plan.settings?.levels ? plan.floors : plan.floors[floorIndex] || plan.floors[0], looks, plan.north, plan.materials]);
     void _time;
@@ -515,7 +562,7 @@ export class AtelierEngine {
     let pos = 0;
     for (const { op, t0, t1 } of ops) {
       if (t0 > pos) this.wallBox(w, pos, t0, 0, H, matL, matR, ang, t);
-      const top = op.sill + op.height;
+      const top = op.full && op.type === "arch" ? H : op.sill + op.height;
       if (op.sill > 0) this.wallBox(w, t0, t1, 0, op.sill, matL, matR, ang, t);
       if (top < H) this.wallBox(w, t0, t1, top, H, matL, matR, ang, t);
       this.addOpening(op, w, t0, t1, ang, t, floor);
@@ -617,7 +664,7 @@ export class AtelierEngine {
   }
   addOpening(op, w, t0, t1, ang, t, floor) {
     const ux = Math.cos(ang), uy = Math.sin(ang), mid = (t0 + t1) / 2, cx = w.a[0] + ux * mid, cz = w.a[1] + uy * mid, width = t1 - t0;
-    const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = -ang; g.userData.opening = op.id; g.userData.exterior = !!w.exterior; g.userData.width = width;
+    const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = -ang; g.userData.opening = op.id; g.userData.exterior = !!w.exterior; g.userData.width = width; g.userData.thick = t;
     const tint = (c, glassy) => (String(c).startsWith("wood:") ? wood(c.slice(5)) : glassy ? metal(c, 0.4) : solid(c, { rough: 0.6 }));
     const frameM = op.frame ? tint(op.frame, op.type === "window" || op.type === "slider") : op.type === "window" || op.type === "slider" ? metal("#2B2D33", 0.4) : solid("#F3F1EC", { rough: 0.6 });
     const fw = 0.05;
@@ -654,7 +701,9 @@ export class AtelierEngine {
     // stairs joined to the level above are exactly as tall as the climb to it; columns (and wardrobes set to) reach the ceiling
     const g = buildItem(it.kind === "stairs" && it.link != null && this.plan?.floors[it.link] ? { ...it, h: riseTo(this.plan, this.floorIndex) } : FULL_HEIGHT.has(it.kind) || (it.kind === "fitted_wardrobe" && it.toCeiling !== false) ? { ...it, h: H } : it), d = dims(it);
     const y = d.mount === "ceiling" ? H : d.mount === "wall" ? d.z : 0;
-    g.position.set(it.x, y, it.y); g.rotation.y = ((it.rot || 0) * Math.PI) / 180;
+    // never sunk into a wall: drawn against its face
+    const [nx, ny] = d.mount === "ceiling" ? [0, 0] : wallNudge(it, this._wallList ||= walls(this.floor), this.floor.rooms);
+    g.position.set(it.x + nx, y, it.y + ny); g.rotation.y = ((it.rot || 0) * Math.PI) / 180;
     g.traverse((o) => { if (o.isMesh) o.userData.item = it.id; });
     // columns are cut at waist height with the walls in the overview; beams overhead are hidden there like ceilings
     if (FULL_HEIGHT.has(it.kind)) g.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.userData.cuttable = true; } });
@@ -662,7 +711,22 @@ export class AtelierEngine {
     mergeParts(g);
     Object.assign(g.userData, { item: it.id, w: d.w, d: d.d, h: d.h, color: it.color, look: [it.wood, it.metal, it.mat, it.toCeiling].join("|"), H });
     this.items.add(g);
+    if (SKINS[it.kind] && this.quality !== "low") this.skinItem(g, it, d);
   }
+  // plants: a real scanned plant is shown; the simple one stays underneath (hidden) so the stored light is the same
+  // on every screen, and the real one takes its light from it
+  async skinItem(g, it, d) {
+    const list = SKINS[it.kind], pick = list[[...String(it.id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % list.length];
+    const m = await modelCopy(pick, it.h || d.h, { ownGeometry: true });
+    if (!m || !g.parent || g.children.some((c) => c.userData.skin)) return;
+    m.rotation.y = ((it.id.length * 37) % 360) * (Math.PI / 180);
+    g.traverse((o) => { if (o.isMesh) o.visible = false; });
+    m.userData.skin = true; m.traverse((o) => { if (o.isMesh) Object.assign(o.userData, { noBake: true, skin: true, item: it.id }); });
+    g.add(m);
+    if (this.baked) this.bakeMgr.applySkin(m, g);
+    this.shadowsDirty = true; this.request(true);
+  }
+  applySkins() { for (const g of this.items?.children || []) { const sk = g.children.find((c) => c.userData.skin); if (sk) this.bakeMgr.applySkin(sk, g); } }
   // change one piece (size, colour, a new piece) without rebuilding the whole home
   replaceItem(it) {
     if (!this.items || !this.floor?.items.includes(it)) return false;
@@ -716,7 +780,7 @@ export class AtelierEngine {
     if (out?.mode === "pictures") { this.addViews(b, y, out.views || {}); return; }
     // trees: always in the same places for the same home, never on the terrace
     let seed = Math.round((b.x1 - b.x0) * 97 + (b.y1 - b.y0) * 61) || 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    const bark = gardenLit(solid("#6B5440", { rough: 0.95 }).clone()), leaves = gardenLit(solid("#6E7F4A", { rough: 0.85 }).clone()), dark = gardenLit(solid("#3F5233", { rough: 0.9 }).clone()), shade = new THREE.MeshBasicMaterial({ color: "#000000", transparent: true, opacity: 0.22, depthWrite: false });
+    const bark = gardenLit(solid("#6B5440", { rough: 0.95 }).clone()), leaves = gardenLit(solid("#6E7F4A", { rough: 0.85 }).clone()), dark = gardenLit(solid("#3F5233", { rough: 0.9 }).clone()), shade = new THREE.MeshBasicMaterial({ color: "#000000", transparent: true, opacity: 0.3, depthWrite: false, alphaMap: softDisc() });
     const placed = [];
     for (let i = 0; i < 14 && placed.length < 9; i++) {
       const a = rnd() * Math.PI * 2, rx = (b.x1 - b.x0) / 2 + T + 1.8 + rnd() * 6, rz = (b.y1 - b.y0) / 2 + T + 1.8 + rnd() * 6, x = cx + Math.cos(a) * rx, z = cz + Math.sin(a) * rz;
@@ -733,9 +797,26 @@ export class AtelierEngine {
       }
       t.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
       // a soft shadow on the grass under the crown
-      const sh = new THREE.Mesh(new THREE.CircleGeometry(placed.length % 3 === 0 ? 0.8 : 1.6, 24), shade); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.01; sh.castShadow = false; t.add(sh); g.add(t);
+      const sh = new THREE.Mesh(new THREE.CircleGeometry(placed.length % 3 === 0 ? 1.6 : 2.4, 32), shade); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.01; sh.castShadow = false; t.add(sh); g.add(t);
+      t.userData.tree = placed.length % 3 === 0 ? "oak" : "olive"; t.userData.h = placed.length % 3 === 0 ? 5.2 + rnd() * 1.6 : 3.4 + rnd() * 1.2;
     }
     g.traverse((o) => { o.userData.noBake = true; o.userData.exterior = true; });
+    if (this.quality !== "low") this.realGarden(g);
+  }
+  // the real scanned trees take the place of the simple ones once they have arrived
+  async realGarden(g) {
+    const mats = (this._gardenMats ||= new Map());
+    const lit = (m) => { if (!mats.has(m)) { const c = gardenLit(m.clone()); c.userData.shared = true; mats.set(m, c); } return mats.get(m); };
+    const mark = (o) => o.traverse((x) => { x.userData.noBake = true; x.userData.exterior = true; });
+    const trees = g.children.filter((c) => c.userData.tree);
+    await Promise.all([
+      ...trees.map(async (t) => {
+        const m = await modelCopy(t.userData.tree, t.userData.h, { materials: lit }); if (!m || !g.parent) return;
+        for (const c of [...t.children]) if (c.geometry?.type !== "CircleGeometry") { t.remove(c); c.geometry?.dispose(); }
+        mark(m); t.add(m);
+      }),
+    ]);
+    if (g.parent) { this.shadowsDirty = true; this.request(true); }
   }
   // a big picture standing some way off each side of the house (top, right, bottom and left of the plan), facing in,
   // with its horizon at eye height: from inside, the windows look out onto it. It glows by itself (no lamp or sun
@@ -775,10 +856,40 @@ export class AtelierEngine {
     const el = this.skyNow?.el ?? 30, day = Math.max(0, Math.min(1, (el + 4) / 18)), k = (0.04 + 0.8 * day) / Math.max(1e-6, ex || 1);
     this.root?.getObjectByName("views")?.traverse((o) => { if (o.isMesh && Math.abs(o.material.emissiveIntensity - k) > k * 1e-3) o.material.emissiveIntensity = k; });
   }
+  // The overview cuts the walls at waist height and hides the ceilings. So that the live sun still comes in only
+  // through the windows (with sharp patches and shadows), invisible full walls and ceilings stand in for them:
+  // they are never drawn, they only cast shadows.
+  liveSun() { return this.quality !== "low"; }
+  sunBlockers(on) {
+    on = on && this.liveSun() && !!this.baked;
+    const sig = `${this.wallsG.children.length}|${this.ceilings.children.length}|${this.wallsG.children[0]?.uuid}|${this.ceilings.children[0]?.uuid}`;
+    if (this._sb && this._sbSig !== sig) { this.root.remove(this._sb); this._sb.traverse((o) => o.isMesh && o.userData.ownGeo && o.geometry.dispose()); this._sb = null; }
+    if (on && !this._sb) {
+      const g = new THREE.Group(); g.name = "sunBlock"; g.userData.noBake = true;
+      const M = (this._sbMat ||= new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+      this.scene.updateMatrixWorld(true);
+      const add = (geo, matrix) => { const m = new THREE.Mesh(geo, M); m.matrixAutoUpdate = false; m.matrix.copy(matrix); m.castShadow = true; m.receiveShadow = false; m.userData.sunBlock = true; m.userData.noBake = true; m.renderOrder = -10; g.add(m); };
+      const p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), mx = new THREE.Matrix4();
+      this.wallsG.traverse((o) => {
+        if (!o.isMesh || !o.userData.wall) return;
+        o.parent.updateMatrixWorld(true);
+        // the wall as it stands at full height, in the same place
+        const geo = o.userData.fullGeo || o.geometry, y = o.userData.fullGeo ? o.userData.fullY : o.position.y;
+        p.set(o.position.x, y, o.position.z); q.setFromEuler(o.rotation); sc.copy(o.scale);
+        add(geo, mx.compose(p, q, sc).premultiply(o.parent.matrixWorld).clone());
+      });
+      this.ceilings.updateMatrixWorld(true);
+      this.ceilings.traverse((o) => { if (o.isMesh && !o.userData.noBake) add(o.geometry, o.matrixWorld.clone()); });
+      this._sb = g; this._sbSig = sig; this.root.add(g); this.shadowsDirty = true;
+    }
+    if (this._sb && this._sb.visible !== on) { this._sb.visible = on; this.shadowsDirty = true; }
+  }
   applyWalls() {
     const mode = this.view === "walk" ? "full" : (this._wallsOverride || this.plan?.settings?.walls || this.opts.walls);
     this.wallsG.traverse((o) => {
       if (!o.isMesh) return;
+      // window glass lets the sun through: it never throws a shadow
+      if (o.userData.glass || (o.material?.transparent && o.material.opacity < 0.9)) o.castShadow = false;
       if (o.userData.wall && mode === "cut" && o.userData.y0 >= CUT) { o.visible = false; return; }
       o.visible = true;
       // walls are cut at waist height so you can see into every room; the cut shows as a dark top
@@ -787,6 +898,9 @@ export class AtelierEngine {
       if (o.userData.cuttable) o.material.clippingPlanes = mode === "cut" ? [this.cutPlane] : null;
     });
     this.ceilings.visible = this.view === "walk";
+    // the ceiling is the roof here: low evening sun must not slip in over the tops of the walls
+    this.ceilings.traverse((o) => { if (o.isMesh && !o.userData.noBake) o.castShadow = true; });
+    this.sunBlockers(this.view !== "walk");
     for (const g of this.items?.children || []) {
       if (g.userData.overhead) g.visible = this.view === "walk" || mode !== "cut";
       g.traverse((o) => { if (o.isMesh && o.userData.cuttable) o.material.clippingPlanes = mode === "cut" && this.view !== "walk" ? [this.cutPlane] : null; });
@@ -841,11 +955,32 @@ export class AtelierEngine {
     }
     else if (kind === "curtain") rec.window = this.attachCurtain(dv, H);
     else if (kind === "door" || kind === "lock") rec.door = this.findOpening(dv, ["door"]);
-    else if (kind === "tv") rec.screen = this.findScreen(dv);
+    else if (kind === "tv") rec.screen = dv.item ? null : this.findScreen(dv);
     else { g.position.set(dv.x, 1.2, dv.y); }
+    if (dv.item) this.linkItem(rec, g);
     this.devG.add(g);
     this.devices.set(dv.id, rec);
   }
+  itemGroup(id) { return this.items.children.find((c) => c.userData.item === id) || null; }
+  // a device that is part of a piece of furniture: a TV is that unit's screen, a light is that lamp's bulb (the lamp
+  // itself is the fitting), anything else makes the piece glow softly in its colour while it is on
+  linkItem(rec, g) {
+    const link = this.itemGroup(rec.dv.item); if (!link) return;
+    rec.link = link; link.updateWorldMatrix(true, true);
+    if (rec.kind === "tv") { const scr = link.getObjectByName("screen"); if (scr) rec.screen = this.prepScreen(scr); return; }
+    if (rec.kind === "light") {
+      const gw = link.getObjectByName("glow"); if (!gw) return;
+      const b = new THREE.Box3().setFromObject(gw), c = b.getCenter(new THREE.Vector3());
+      g.visible = false; rec.emitters = null; rec.look = "floor"; rec.mount = "floor";
+      rec.lightPos = new THREE.Vector3(c.x, Math.max(0.1, b.min.y - 0.03), c.z); rec.light?.position.copy(rec.lightPos);
+      rec.linkGlows = []; link.traverse((o) => { if (o.name === "glow") rec.linkGlows.push(o); });
+      return;
+    }
+    if (rec.dv.glow === false) return;
+    // its own copy of each material, so only this piece glows
+    rec.linkMats = []; link.traverse((o) => { if (o.isMesh && !o.userData.glass) { o.material = o.material.clone(); if (o.material.emissive) rec.linkMats.push(o.material); } });
+  }
+  prepScreen(o) { o.material = o.material.clone(); o.material.emissive = new THREE.Color("#ffffff"); o.material.emissiveMap = this.tvTexture(); o.material.emissiveIntensity = 0; return o; }
   // where every device really is in the home, as a box (metres, min x/y/z then max x/y/z): the dashboard pictures carry
   // these so the Home Tour can outline each device exactly on top of it
   deviceBoxes() {
@@ -854,7 +989,8 @@ export class AtelierEngine {
     for (const [id, rec] of this.devices) {
       box.makeEmpty();
       const add = (o) => { if (o) { part.setFromObject(o); if (!part.isEmpty()) box.union(part); } };
-      if (rec.window) { add(rec.window.panels?.[0]?.parent?.children.find((c) => c.geometry?.type === "CylinderGeometry")); for (const pnl of rec.window.panels || []) add(pnl); }
+      if (rec.link && rec.dv.outline !== "device") add(rec.link);
+      else if (rec.window) { add(rec.window.panels?.[0]?.parent?.children.find((c) => c.geometry?.type === "CylinderGeometry")); for (const pnl of rec.window.panels || []) add(pnl); }
       else if (rec.door) add(rec.door);
       else if (rec.screen) add(rec.screen);
       else if (rec.obj?.children.length) add(rec.obj);
@@ -895,7 +1031,7 @@ export class AtelierEngine {
   findScreen(dv) {
     let best = null, bd = 1.5;
     this.items.traverse((o) => { if (o.name === "screen") { const p = o.getWorldPosition(new THREE.Vector3()); const d = Math.hypot(p.x - dv.x, p.z - dv.y); if (d < bd) { bd = d; best = o; } } });
-    if (best) { best.material = best.material.clone(); best.material.emissive = new THREE.Color("#ffffff"); best.material.emissiveMap = this.tvTexture(); best.material.emissiveIntensity = 0; }
+    if (best) this.prepScreen(best);
     return best;
   }
   tvTexture() {
@@ -981,6 +1117,8 @@ export class AtelierEngine {
         if (s.on && spin) this.animate(`f${rec.dv.id}`, (dt) => { spin.rotation.y += dt * 6 * (s.speed || 0.7); return rec.key === key; });
       } else if (rec.kind === "person") { rec.obj.visible = s.on; this.shadowsDirty = true; }
       else if (rec.kind === "radar") this.placePeople(rec, s.people || []);
+      // a linked piece of furniture glows softly in the device's colour while it is on
+      if (rec.linkMats?.length) { const on = !!(s.on || s.open === true || s.open > 0.05), col = new THREE.Color(DEVICE_GLOW[rec.kind] || "#8B6CFF"); for (const m of rec.linkMats) { m.emissive.copy(col); m.emissiveIntensity = on ? 0.22 : 0; } }
     }
     if (lightsChanged || first) this.assignShadows(lightsOn);
     if (lightsChanged && !first) this.reflectSoon(2000);
@@ -991,7 +1129,7 @@ export class AtelierEngine {
     rec.s = s; rec.f ??= 0;
     const target = s.on ? 1 : 0, col = new THREE.Color(s.color || "#ffd29a");
     rec.light.color.copy(col);
-    const glows = []; rec.obj.traverse((o) => { if (o.name === "glow") glows.push(o); });
+    const glows = [...(rec.linkGlows || [])]; rec.obj.traverse((o) => { if (o.name === "glow") glows.push(o); });
     this.animate(`l${rec.dv.id}`, (dt) => {
       rec.f += (target - rec.f) * Math.min(1, dt * 7); if (Math.abs(rec.f - target) < 0.01) rec.f = target;
       this.lightIntensity(rec);
@@ -1019,6 +1157,10 @@ export class AtelierEngine {
     // everything as it stands in the room: full walls and the ceiling
     const prevOverride = this._wallsOverride, prevCeil = this.ceilings.visible;
     this._wallsOverride = "full"; const v = this.view; this.view = "walk"; this.applyWalls(); this.view = v; this.ceilings.visible = true;
+    this.bakeMgr.mix(this.renderer);
+    // the lamps' own glowing bulbs and shades are left out of the picture: blurred over a whole matt floor they
+    // would turn it white (the light they give is in the room already)
+    const devWas = this.devG.visible; this.devG.visible = false;
     const tm = this.renderer.toneMapping; this.renderer.toneMapping = THREE.NoToneMapping;
     for (const floor of this.rooms.children) {
       if (floor.name !== "floor" || !floor.userData.room) continue;
@@ -1030,7 +1172,7 @@ export class AtelierEngine {
       rec.env?.dispose(); rec.env = this._pmrem.fromCubemap(rec.rt.texture);
       const m = floor.material; if (m && !Array.isArray(m)) { const had = !!m.envMap; m.envMap = rec.env.texture; m.envMapIntensity = 1; if (!had) m.needsUpdate = true; }
     }
-    this.renderer.toneMapping = tm;
+    this.renderer.toneMapping = tm; this.devG.visible = devWas;
     // rooms that are gone give their reflection memory back
     const here = new Set(this.floor.rooms.map((r) => r.id));
     for (const [id, rec] of this._refl) if (!here.has(id)) { rec.env?.dispose(); rec.rt.dispose(); this._refl.delete(id); }
@@ -1043,7 +1185,7 @@ export class AtelierEngine {
   onBaked() {
     this.rebaking = false; this.reflectSoon(400);
     for (const rec of this.devices.values()) if (rec.light) { this.lightIntensity(rec); rec.light.castShadow = false; }
-    this.hemi.intensity = 0; this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.hemi.intensity = 0; this.renderer.toneMapping = this.look.tone;
     this.fitSun(); this.shadowsDirty = true; this.request(false);
   }
   setWeather(st) {
@@ -1070,18 +1212,18 @@ export class AtelierEngine {
     const hexOf = (c) => "#" + c.map((v) => Math.round(Math.min(1, v) * 255).toString(16).padStart(2, "0")).join("");
     const skyC = adapt(hexOf(sk.sky.map((v) => v ** (1 / 2.2))), 0.85), sunC = adapt(hexOf(sk.sun.map((v) => v ** (1 / 2.2))), 0.5);
     const accents = new Set(); for (const rec of this.devices.values()) if (rec.kind === "light" && rec.look === "focus") accents.add(rec.dv.id);
-    mgr.update({ accents, lights, windows, sky: skyC.map((v) => v * sk.L), sun: sunC.map((v) => v * sk.E), sunKeyW: mgr.sunKeyWeights(sk.az, sk.el), curtainAvg: cN ? cSum / cN : 1, room, roomGain: gains, cut: this.cutView() });
+    mgr.update({ accents, lights, windows, sky: skyC.map((v) => v * sk.L), sun: sunC.map((v) => v * sk.E), sunKeyW: mgr.sunKeyWeights(sk.az, sk.el), curtainAvg: cN ? cSum / cN : 1, room, roomGain: gains, cut: this.cutView() && !this.liveSun() });
     // One steady exposure, set by the daylight only (never by the lamps), like a photographer who sets the camera
     // once for the room. At night it rests on a fixed evening level, so switching lamps never makes the picture jump.
     // Lamps then add a soft, capped pool and their warmth on top (see bakeLampCap): more lamps feel cosier, not glaring.
-    const NIGHT = 45, mood = this.plan?.settings?.mood ?? 1;
+    const LK = this.look, NIGHT = LK.night, mood = this.plan?.settings?.mood ?? 1;
     const Lb = Math.max(0, (0.45 * (mgr.Ebase || 0)) / Math.PI), Lref = Math.sqrt(Lb * Lb + NIGHT * NIGHT);
-    const target = 5.2 / Lref;
+    const dayW = (Lb * Lb) / (Lb * Lb + 225), target = (LK.nightKey + (LK.key - LK.nightKey) * dayW) / Lref;
     // the strongest a lamp's light can get on a surface (lux): a bright pool near the lamp, softer further away
-    mgr.U.bakeLampCap.value = 170 * mood;
+    mgr.U.bakeLampCap.value = LK.cap * mood;
     // the dark is never pitch black: a soft, slightly cool fill (moonlight and the glow of other rooms) that only
     // matters when there is little daylight, so corners and the outside of the house stay readable at night
-    const fill = (3.6 * mood * NIGHT) / Lref; mgr.U.bakeFill.value.set(fill * 0.86, fill * 0.92, fill);
+    const fill = (LK.fill * mood * NIGHT) / Lref; mgr.U.bakeFill.value.set(fill * 0.86, fill * 0.92, fill);
     // adapts gently (about a second) when daylight changes or you walk into another room, at once after a big jump
     const now = performance.now(), el = Math.min(1, (now - (this._expoT || now)) / 1000); this._expoT = now;
     const ratio = this.expo ? Math.max(target / this.expo, this.expo / target) : 99;
@@ -1091,11 +1233,11 @@ export class AtelierEngine {
     if (this._expoMoving) this.dirty = true;
     // reflections of the sky follow the daylight only (no glare at night)
     this.scene.environmentIntensity = Math.max(0.03, Lb) * 0.9;
-    // the garden: its own sun (the live sun is off in the overview) and the sky, both toned down to sit with the rooms
+    // the garden: its own sun (with the live sun's shadows) and the sky, both toned down to sit with the rooms
     // (like a camera metering for the garden: bright noon and soft evening both land at a pleasant level; night stays dark)
-    const sn = this.skyNow || { E: 0, L: 0, sun: [1, 1, 1] }, live = this.sun.intensity > 0, ex = Math.max(1e-6, this.renderer.toneMappingExposure);
+    const sn = this.skyNow || { E: 0, L: 0, sun: [1, 1, 1] }, ex = Math.max(1e-6, this.renderer.toneMappingExposure);
     const OUT = Math.min(0.1, 10.7 / (ex * (sn.E * 0.5 * Math.max(0.25, Math.sin(((sn.el || 0) * Math.PI) / 180)) + Math.PI * (sn.L || 0)) + 1e-6));
-    GARDEN.gEnvK.value = OUT; GARDEN.gSunCol.value.setRGB(...sn.sun).multiplyScalar(live ? 0 : sn.E * 0.5 * OUT); GARDEN.gFill.value.setRGB(fill * 0.7, fill * 0.8, fill);
+    GARDEN.gEnvK.value = OUT; GARDEN.gSunCol.value.setRGB(...sn.sun).multiplyScalar(sn.E * 0.5 * OUT); GARDEN.gFill.value.setRGB(fill * 0.7, fill * 0.8, fill);
 
     this.skyBackdrop(ex);
   }
@@ -1166,6 +1308,8 @@ export class AtelierEngine {
     // Try it, the dashboard and the pictures follow the home's own choice (the real time when none is chosen)
     const ft = this.opts.forceTime || this.plan?.settings?.time || (this.opts.editing && !this.liveTime && this._wallsOverride == null ? "noon" : undefined);
     if (ft === "night") el = -10; else if (ft === "day" || ft === "noon") { el = 62; az = 190; } else if (ft === "evening" || ft === "golden") { el = 7; az = 262; } else if (ft === "morning") { el = 18; az = 100; }
+    // the floors' reflections are photographed again when the daylight changes (a day picture would glow at night)
+    const sunKey = `${Math.round(el / 3)}|${Math.round(az / 10)}`; if (this._sunKey !== undefined && sunKey !== this._sunKey) this.reflectSoon(700); this._sunKey = sunKey;
     const day = Math.max(0, Math.min(1, (el + 4) / 14));
     const e = (Math.max(el, 4) * Math.PI) / 180, a = (az * Math.PI) / 180 + north;
     this.sun.position.set(cx + Math.sin(a) * Math.cos(e) * r * 2, Math.sin(e) * r * 2, cz - Math.cos(a) * Math.cos(e) * r * 2);
@@ -1182,7 +1326,9 @@ export class AtelierEngine {
     for (const rec of this.devices.values()) if (rec.kind === "light") rec.ctx = { night: el < 0 };
     if (this._night !== (el < 0)) { const first = this._night === undefined; this._night = el < 0; if (!first && this.devices.size) this.updateDevices(false); }
     // sun patches on the floor stay bright but never blinding (the eye squints, the camera rolls off)
-    if (this.baked) { this.sun.intensity = this.cutView() ? 0 : Esun * 0.5; this.sun.color.copy(sunCol); this.hemi.intensity = 0; }
+    // the sun is drawn live (sharp patches, crisp shadows) everywhere, except on Low quality where the overview uses the stored sun
+    const bakedSun = this.cutView() && !this.liveSun();
+    if (this.baked) { this.sun.intensity = bakedSun ? 0 : Esun * 0.5; this.sun.color.copy(sunCol); this.hemi.intensity = 0; this.sunBlockers(this.view !== "walk"); }
     if (this.rebaking) { this.sun.intensity = this.cutView() ? 0 : Esun * 0.5; this.sun.color.copy(sunCol); }
     this.hemi.intensity = this.rebaking ? 0 : 0.14 + 0.26 * day; this.hemi.color.set(day > 0.3 ? "#eaf2ff" : "#6b79b8"); this.hemi.groundColor.set(day > 0.3 ? "#b8ad9c" : "#222846");
     const kind = el > 14 ? "day" : el > -5 ? "sunset" : "night";
@@ -1336,7 +1482,13 @@ export class AtelierEngine {
       if (!o) continue;
       if (o.userData.device) return { device: o.userData.device, point: h.point };
       if (o.userData.opening) { const rec = [...this.devices.values()].find((x) => x.door === o || x.window?.panels?.[0]?.parent === o); if (rec) return { device: rec.dv.id, point: h.point }; continue; }
-      if (o.userData.item) { const sc = [...this.devices.values()].find((x) => x.screen && x.screen.parent?.parent === o.parent?.parent); if (sc) return { device: sc.dv.id, point: h.point }; return { item: o.userData.item, point: h.point }; }
+      if (o.userData.item) {
+        // a piece of furniture a device belongs to switches that device (while editing, it is picked as furniture)
+        const live = !this.opts.editing || this.testing;
+        const ln = live && [...this.devices.values()].find((x) => x.dv.item === o.userData.item && x.dv.tapItem !== false);
+        if (ln) return { device: ln.dv.id, point: h.point };
+        const sc = [...this.devices.values()].find((x) => !x.dv.item && x.screen && x.screen.parent?.parent === o.parent?.parent); if (sc) return { device: sc.dv.id, point: h.point }; return { item: o.userData.item, point: h.point };
+      }
       if (o.userData.room) return { room: o.userData.room, point: h.point };
     }
     return null;
@@ -1346,7 +1498,8 @@ export class AtelierEngine {
     for (const rec of this.devices.values()) {
       const dv = rec.dv;
       const y = rec.kind === "light" ? (rec.mount === "ceiling" ? Math.min(CUT + 0.6, this.H - 0.3) : 1.6) : rec.kind === "ac" ? (this.view === "walk" ? this.H - 0.62 : Math.min(CUT + 0.5, this.H - 0.45)) : rec.kind === "curtain" ? 1.6 : rec.kind === "tv" ? 1.4 : rec.kind === "door" || rec.kind === "lock" ? 1.2 : rec.kind === "person" ? 1.9 : 1.0;
-      this.hot.push({ id: dv.id, kind: rec.kind, entity: dv.entity, name: dv.name, pos: new THREE.Vector3(dv.x, this.view === "walk" && rec.kind === "light" ? this.H - 0.3 : y, dv.y), state: stateOf(rec, this.states, this.opts.editing, this.pretends?.get(dv.id)) });
+      const top = rec.link ? new THREE.Box3().setFromObject(rec.link).max.y + 0.12 : null;
+      this.hot.push({ id: dv.id, kind: rec.kind, entity: dv.entity, name: dv.name, pos: new THREE.Vector3(dv.x, top ?? (this.view === "walk" && rec.kind === "light" ? this.H - 0.3 : y), dv.y), state: stateOf(rec, this.states, this.opts.editing, this.pretends?.get(dv.id)) });
     }
     this.projectHotspots();
   }
@@ -1356,7 +1509,8 @@ export class AtelierEngine {
     for (const hs of this.hot) {
       v.copy(hs.pos).project(this.camera);
       const toP = hs.pos.clone().sub(this.camera.position);
-      const vis = v.z < 1 && toP.dot(camDir) > 0 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && (this.view !== "walk" || this.roomOf(hs.pos) === this.walkRoomId || toP.length() < 4);
+      const sb = this.section, inBox = !sb || (hs.pos.x >= sb.x0 && hs.pos.x <= sb.x1 && hs.pos.z >= sb.y0 && hs.pos.z <= sb.y1);
+      const vis = inBox && v.z < 1 && toP.dot(camDir) > 0 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && (this.view !== "walk" || this.roomOf(hs.pos) === this.walkRoomId || toP.length() < 4);
       out.push({ ...hs, x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h, visible: vis });
     }
     // buttons that land on top of each other (lights in a row seen from the side, two TVs on one wall) are
@@ -1389,6 +1543,104 @@ export class AtelierEngine {
     this.userMoved = true; this.tweenTo(to.clone().add(dir.setLength(Math.max(3.2, len * 0.45))), to, this.camera.fov, 0.6);
   }
   roomOf(p) { return this.floor.rooms.find((r) => inside([p.x, p.z], r.pts))?.id; }
+
+  // ---------------------------------------------------------------- sections: a box cut out of the home, and the plan drawing
+  // a box (metres, plan x and y): everything outside it is cut away, so only that part of the home shows, opened up
+  setSection(box) {
+    this.section = box && box.x1 - box.x0 > 0.3 && box.y1 - box.y0 > 0.3 ? box : null;
+    this.renderer.clippingPlanes = this.section ? [
+      new THREE.Plane(new THREE.Vector3(1, 0, 0), -this.section.x0), new THREE.Plane(new THREE.Vector3(-1, 0, 0), this.section.x1),
+      new THREE.Plane(new THREE.Vector3(0, 0, 1), -this.section.y0), new THREE.Plane(new THREE.Vector3(0, 0, -1), this.section.y1),
+    ] : [];
+    this.updateHot(); this.request(true); this.emit("section", this.section);
+  }
+  // the camera comes in close on the cut part, keeping the way it looks
+  frameSection() {
+    const b = this.section; if (!b) return;
+    const c = new THREE.Vector3((b.x0 + b.x1) / 2, 0.5, (b.y0 + b.y1) / 2);
+    // seen a little lower than the overview (more like standing at the edge of the room), from the same side
+    const d0 = new THREE.Vector3().subVectors(this.camera.position, this.controls.target), az = Math.atan2(d0.x, d0.z), elv = THREE.MathUtils.degToRad(38);
+    const dir = new THREE.Vector3(Math.sin(az) * Math.cos(elv), Math.sin(elv), Math.cos(az) * Math.cos(elv));
+    // the closest the camera can come with every corner of the cut box still on the screen (with a small margin)
+    const corners = []; for (const x of [b.x0, b.x1]) for (const y of [0, 0.9]) for (const z of [b.y0, b.y1]) corners.push(new THREE.Vector3(x, y, z));
+    const cam = this.camera.clone(), v = new THREE.Vector3(), fits = (d) => {
+      cam.position.copy(c).addScaledVector(dir, d); cam.lookAt(c); cam.updateMatrixWorld(true);
+      return corners.every((p) => { v.copy(p).project(cam); return Math.abs(v.x) < 0.96 && Math.abs(v.y) < 0.9 && v.z < 1; });
+    };
+    let lo = 2, hi = 80; for (let i = 0; i < 18; i++) { const m = (lo + hi) / 2; if (fits(m)) hi = m; else lo = m; }
+    this.userMoved = true; this.tweenTo(c.clone().addScaledVector(dir, hi), c, this.camera.fov, 0.8);
+  }
+  // where a pointer lands on the floor (plan metres), for drawing the section box
+  floorPoint(cx, cy) {
+    const r = this.renderer.domElement.getBoundingClientRect(), ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), this.camera);
+    const p = new THREE.Vector3(); return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), p) ? [p.x, p.z] : null;
+  }
+  // the plan drawing, seen from above like an architect's floor plan: walls cut and filled dark, floors and furniture
+  // plain white with thin outlines, door swings drawn on the floor, no garden
+  setPlanStyle(on) {
+    this.planStyle = !!on;
+    this.root.getObjectByName("planLines")?.removeFromParent();
+    if (this.root.getObjectByName("garden")) this.root.getObjectByName("garden").visible = !on;
+    if (!on) { this.request(true); return; }
+    // flat colours, swapped in only while a frame is drawn (the light baking also swaps materials, so nothing is kept)
+    this._planM ||= { white: new THREE.MeshBasicMaterial({ color: "#FFFFFF" }), floor: new THREE.MeshBasicMaterial({ color: "#F1EFEA" }), ink: new THREE.MeshBasicMaterial({ color: "#20232C" }), furn: new THREE.MeshBasicMaterial({ color: "#E8E6E1" }), rug: new THREE.MeshBasicMaterial({ color: "#EFEDE8" }) };
+    const lines = new THREE.Group(); lines.name = "planLines"; const lm = new THREE.LineBasicMaterial({ color: "#7A7F8E" }), dm = new THREE.LineBasicMaterial({ color: "#20232C" });
+    // thin outlines round every piece of furniture (seen from above)
+    this.items.updateMatrixWorld(true);
+    for (const it of this.items.children) {
+      const b = new THREE.Box3().setFromObject(it); if (b.isEmpty() || b.min.y > CUT) continue;
+      const geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(b.max.x - b.min.x, 0.001, b.max.z - b.min.z)), l = new THREE.LineSegments(geo, lm);
+      l.position.set((b.min.x + b.max.x) / 2, Math.min(CUT, b.max.y) + 0.02, (b.min.z + b.max.z) / 2); lines.add(l);
+    }
+    // door swings: the leaf drawn open and the quarter circle it sweeps
+    for (const op of this.floor?.openings || []) {
+      if (op.type !== "door") continue;
+      const g = this.wallsG.children.find((c) => c.userData.opening === op.id); if (!g) continue;
+      const w = g.userData.width, side = op.flip ? -1 : 1, dir = (op.swing || 1) >= 0 ? 1 : -1, pts = [];
+      for (let k = 0; k <= 24; k++) { const a = (k / 24) * (Math.PI / 2); pts.push(new THREE.Vector3(-side * w / 2 + side * Math.cos(a) * w, 0.03, dir * Math.sin(a) * w)); }
+      const arc = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lm), leaf = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-side * w / 2, 0.03, 0), new THREE.Vector3(-side * w / 2, 0.03, dir * w)]), dm);
+      const h = new THREE.Group(); h.position.copy(g.position); h.rotation.copy(g.rotation); h.add(arc, leaf); lines.add(h);
+    }
+    // windows: the wall's two faces and the glass, as thin lines across the gap
+    for (const op of this.floor?.openings || []) {
+      if (op.type !== "window" && op.type !== "slider") continue;
+      const g = this.wallsG.children.find((c) => c.userData.opening === op.id); if (!g) continue;
+      const w = g.userData.width, t = g.userData.thick || 0.2, y = CUT + 0.03, h = new THREE.Group();
+      for (const z of [-t / 2, 0, t / 2]) h.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-w / 2, y, z), new THREE.Vector3(w / 2, y, z)]), z ? dm : lm));
+      h.position.copy(g.position); h.rotation.copy(g.rotation); lines.add(h);
+    }
+    this.root.add(lines); this.request(true);
+  }
+  // swaps the plan colours in for one frame; gives back a function that puts everything back
+  planSwap() {
+    const M = this._planM, back = [], hidden = [];
+    const put = (o, m) => { back.push([o, o.material]); o.material = m; };
+    this.rooms?.traverse((o) => o.isMesh && put(o, M.floor));
+    this.ceilings?.traverse((o) => o.isMesh && put(o, M.white));
+    // walls in white with their cut tops in ink; windows, doors and curtains are drawn as lines instead
+    this.wallsG?.traverse((o) => {
+      if (!o.isMesh) return;
+      if (!o.userData.wall) { if (o.visible) { hidden.push(o); o.visible = false; } return; }
+      put(o, Array.isArray(o.material) ? o.material.map((m, i) => (i === 2 ? M.ink : M.white)) : M.white);
+    });
+    const kinds = new Map((this.floor?.items || []).map((it) => [it.id, it.kind]));
+    for (const g of this.items?.children || []) { const m = /rug|mat/.test(kinds.get(g.userData.item) || "") ? M.rug : M.furn; g.traverse((o) => { if (o.isMesh && !o.userData.glass) put(o, m); }); }
+    // devices are shown by their buttons; the fittings themselves are left out of the drawing
+    this.devG?.traverse((o) => { if (o.isMesh && o.visible) { hidden.push(o); o.visible = false; } });
+    // the slab under the home and its shadow: paper shows where there is no room
+    for (const o of this.root.children) if (o.isMesh && o.visible) { hidden.push(o); o.visible = false; }
+    return () => { for (const [o, m] of back) o.material = m; for (const o of hidden) o.visible = true; };
+  }
+  reapplyView() { if (this.planStyle) this.setPlanStyle(true); if (this.section) this.setSection(this.section); }
+  // a saved view: the camera, the section box and whether it is drawn as a plan
+  viewState() { return { view: this.view || "3d", pos: this.camera.position.toArray().map((v) => Math.round(v * 100) / 100), target: this.controls.target.toArray().map((v) => Math.round(v * 100) / 100), fov: Math.round(this.camera.fov), section: this.section || null, plan: !!this.planStyle }; }
+  useView(v) {
+    if (!v) return;
+    this.frame(v.view || "3d", true);
+    this.setPlanStyle(!!v.plan); this.setSection(v.section || null);
+    if (v.pos && v.target) { this.userMoved = true; this.tweenTo(new THREE.Vector3(...v.pos), new THREE.Vector3(...v.target), v.fov || this.camera.fov, 0.7); }
+  }
 
   // ---------------------------------------------------------------- photo mode
   async startPhoto() {
@@ -1433,7 +1685,7 @@ export class AtelierEngine {
     return new Promise((r) => c.toBlob(r, "image/jpeg", 0.9));
   }
   setPhoto(on) { this.opts.photo = on; if (on) this.startPhoto(); else this.photo?.stop(); this.request(true); }
-  snapshot() { this.composer.render(); return this.renderer.domElement.toDataURL("image/jpeg", 0.92); }
+  snapshot() { if (this.baked) this.bakeMgr.mix(this.renderer); this.composer.render(); return this.renderer.domElement.toDataURL("image/jpeg", 0.92); }
 
   dispose() {
     this._offTex?.();

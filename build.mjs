@@ -12,6 +12,8 @@ const res = await build({
 copyFileSync("node_modules/pdfjs-dist/build/pdf.worker.min.mjs", `${out}/chunks/pdf.worker.min.mjs`);
 // sky panoramas for photo mode (CC0, Poly Haven)
 cpSync("assets/env", `${out}/env`, { recursive: true });
+// real scanned trees and pot plants (CC0, Poly Haven), loaded only when shown
+cpSync("assets/models", `${out}/models`, { recursive: true });
 // the local AI denoiser's trained weights (Apache-2.0, Intel Open Image Denoise)
 cpSync("assets/ai", `${out}/ai`, { recursive: true });
 // the runtime that runs the local photo reader (its trained model is downloaded by the browser on first use)
@@ -27,7 +29,8 @@ for (const d of deps) {
 }
 notice += "==== AI denoiser weights (ai/*.tza) ====\nIntel Open Image Denoise trained weights, https://github.com/RenderKit/oidn-weights, Copyright Intel Corporation, Apache License 2.0.\n\n";
 notice += "==== Photo reader model (downloaded on first use, not bundled) ====\nOWL-ViT base patch32 by Google Research, https://huggingface.co/google/owlvit-base-patch32, Apache License 2.0; ONNX conversion https://huggingface.co/Xenova/owlvit-base-patch32.\n\n";
-notice += "==== Sky panoramas (env/*.hdr) ====\nQuarry 01 (day), Venice Sunset (sunset) and Moonless Golf (night) by Poly Haven, https://polyhaven.com, released under CC0 (public domain).\n";
+notice += "==== Sky panoramas (env/*.hdr) ====\nQuarry 01 (day), Venice Sunset (sunset) and Moonless Golf (night) by Poly Haven, https://polyhaven.com, released under CC0 (public domain).\n\n";
+notice += "==== Plant and tree models (models/*.glb) ====\nTree Small 02, Island Tree 02, Potted Plant 01, Potted Plant 02, Potted Plant 04, Calathea Orbifolia 01 and Pachira Aquatica 01 by Poly Haven, https://polyhaven.com, released under CC0 (public domain). Made smaller for the web (fewer triangles, WebP textures).\n";
 writeFileSync(`${out}/THIRD-PARTY-LICENSES.txt`, notice);
 const sizes = Object.entries(res.metafile.outputs).filter(([f]) => f.endsWith(".js")).map(([f, o]) => [f.replace(out + "/", ""), Math.round(o.bytes / 1024)]);
 for (const [f, k] of sizes.sort((a, b) => b[1] - a[1])) console.log(`${String(k).padStart(6)} KB  ${f}`);

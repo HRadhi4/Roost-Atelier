@@ -3,6 +3,7 @@
 ### Design
 - **Draw rooms** by dragging a rectangle. Pull a corner or a wall to resize it, and the rooms next to it follow, so walls stay joined.
 - **Add doors, windows, sliding doors and arches** by tapping a wall. Slide them along the wall, change the width with a slider, and flip which way the door opens.
+- **Openings:** the *Opening* tool takes away part of a wall from floor to ceiling, for open-plan rooms.
 - **Furnish** from a library of about 120 pieces, with a search box: sofas, beds, dining sets, majlis seating, kitchens, bathrooms, home office, fitness, plants and lamps. Drag a piece near a wall and it turns to face the room and sits flat against the wall, the way a designer would place it.
 - **Pick finishes** with one tap: wood, herringbone, porcelain, marble, terrazzo and carpet floors, nine wall paints, and fabric colours.
 - **Feature walls:** give one wall of a room its own paint, wallpaper (stripes, trellis, classic, grasscloth), stone, marble slabs, wood slats or classic moulded panels.
@@ -18,6 +19,13 @@
 - **Several pieces at once:** Shift or Ctrl + tap (or *Select several* on a phone) to pick pieces, then move them together, line them up, spread them evenly, copy or delete them.
 - **Wall lengths** are written along every wall (the ruler button hides them), and the **printer button** prints a clean plan on white paper with room names, areas and a scale bar.
 - **Undo and redo** everything. Your work saves automatically.
+
+### See it your way
+- **Section → Cut a box:** drag over a part of the home seen from above and everything else is cut away, so you can look into those rooms up close.
+- **Section → Plan drawing:** the home drawn like an architect's floor plan, with dark cut walls, white floors, furniture outlines and door swings.
+- **Saved views:** save the camera, the section and the plan drawing under a name, open them from Section on any dashboard, and let the Roost 3D Home card start on one.
+- **Real light:** the live sun comes in through the windows with sharp patches and shadows, and on a strong computer the view turns into a real traced render whenever it is still.
+- **Real trees and plants:** scanned olive trees, a broadleaf tree and pot plants with real leaves, lit by the same stored light as the rest of the home.
 
 ### Your work is safe
 - **Saves never get lost:** if Home Assistant restarts or the Wi-Fi drops, the Atelier keeps trying and keeps your changes on the device meanwhile. Closing the page with unsaved changes asks first.
@@ -41,6 +49,7 @@ Roost Atelier lights your home **once**, then never has to render it again.
 - **Match your real room.** Each room has a brightness slider, and *Match a photo of this room* reads the colour of the light in a photo and sets the lamps' warmth to it.
 
 ### Control everything from the 3D home
+- **Devices joined to furniture:** a TV joined to the TV piece, or a lamp joined to a floor lamp, lights the piece itself, switches when you tap the piece, and gets its dotted outline round the whole piece on the dashboard pictures.
 - **Tap any device** to get a small pop-up with its controls right next to it (lights, ACs, curtains, TVs, fans, locks). Walking through a room, a side panel lists everything in that room. Prefer one-tap switching? Set *Tapping a device* to *Turns it on or off*.
 
 ### A light dashboard card made of pictures

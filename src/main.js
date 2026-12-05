@@ -17,7 +17,7 @@ class RoostAtelierCard extends HTMLElement {
   static getConfigElement() { return document.createElement("roost-atelier-card-editor"); }
   setConfig(c) {
     const old = this._config; this._config = { height: 420, view: "3d", toolbar: true, hotspots: true, photo: false, quality: "auto", language: "auto", ...c };
-    if (this._view && old && (old.plan !== c.plan || old.toolbar !== c.toolbar || old.quality !== c.quality || old.view !== c.view || old.room !== c.room || old.floor !== c.floor || old.tap !== c.tap || old.hotspots !== c.hotspots)) { this._view.dispose(); this._view = null; this._booted = false; this.boot(); }
+    if (this._view && old && (old.plan !== c.plan || old.toolbar !== c.toolbar || old.quality !== c.quality || old.view !== c.view || old.room !== c.room || old.floor !== c.floor || old.tap !== c.tap || old.hotspots !== c.hotspots || old.start_view !== c.start_view)) { this._view.dispose(); this._view = null; this._booted = false; this.boot(); }
     if (this.card) this.card.style.height = this.height();
   }
   height() { const h = this._config.height; return typeof h === "number" ? `${h}px` : h || "420px"; }
@@ -54,7 +54,7 @@ class RoostAtelierCard extends HTMLElement {
       if (!id) { this.card.innerHTML = `<div class="av"><div class="empty">${t("No homes yet")}<br>Atelier → ${t("New home")}</div></div>`; this._booted = false; return; }
       const plan = await getPlan(this._hass, id);
       if (moved) { this.card.innerHTML = `<div class="av"><div class="empty">${t("The pictures of your home are now shown by the Roost Home Tour card in Roost Cards.")}</div></div>`; this._booted = false; return; }
-      this._view = new AtelierView(this.card, { toolbar: this._config.toolbar, hotspots: this._config.hotspots, view: this._config.view, photo: this._config.photo, quality: this._config.quality, tap: this._config.tap || "controls", onMoreInfo: (e) => fire(this, "hass-more-info", { entityId: e }) });
+      this._view = new AtelierView(this.card, { toolbar: this._config.toolbar, hotspots: this._config.hotspots, view: this._config.view, photo: this._config.photo, quality: this._config.quality, tap: this._config.tap || "controls", startView: this._config.start_view, onMoreInfo: (e) => fire(this, "hass-more-info", { entityId: e }) });
       this._view.setPlan(plan, this._config.floor || 0);
       this._view.hass = this._hass;
       this._planId = id; this._updated = plan.updated;
@@ -86,6 +86,7 @@ class RoostAtelierCardEditor extends HTMLElement {
       { name: "plan", label: t("Home"), selector: { select: { mode: "dropdown", options: [{ value: "", label: "First home" }, ...plans.map((p) => ({ value: p.id, label: p.name }))] } } },
       { name: "floor", label: "Level (0 = ground)", selector: { number: { min: 0, max: 9, step: 1, mode: "box" } } },
       { name: "view", label: "View", selector: { select: { mode: "box", options: [{ value: "3d", label: t("3D") }, { value: "top", label: t("Top") }, { value: "walk", label: t("Walk") }] } } },
+      { name: "start_view", label: t("Start on a saved view (its name)"), selector: { text: {} } },
       { name: "height", label: t("Height"), selector: { number: { min: 240, max: 1200, step: 20, mode: "slider", unit_of_measurement: "px" } } },
       { name: "toolbar", label: "Buttons along the bottom", selector: { boolean: {} } },
       { name: "hotspots", label: "Device buttons", selector: { boolean: {} } },

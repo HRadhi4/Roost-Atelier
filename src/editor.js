@@ -36,7 +36,7 @@ function lightSub(d) {
 }
 const TOOLS = [
   ["select", "mdi:cursor-default-outline", "Select"], ["room", "mdi:vector-square-plus", "Rooms"], ["door", "mdi:door", "Door"], ["window", "mdi:window-closed-variant", "Window"],
-  ["slider", "mdi:door-sliding", "Slider"], ["arch", "mdi:gate-arrow-right", "Arch"], ["stairs", "mdi:stairs-up", "Stairs"], ["furniture", "mdi:sofa-outline", "Furniture"], ["devices", "mdi:lightbulb-group-outline", "Devices"],
+  ["slider", "mdi:door-sliding", "Slider"], ["arch", "mdi:gate-arrow-right", "Arch"], ["opening", "mdi:wall-gap", "Opening"], ["stairs", "mdi:stairs-up", "Stairs"], ["furniture", "mdi:sofa-outline", "Furniture"], ["devices", "mdi:lightbulb-group-outline", "Devices"],
   ["measure", "mdi:tape-measure", "Measure"], ["note", "mdi:note-text-outline", "Note"],
   ["import", "mdi:file-image-plus-outline", "Import"], ["check", "mdi:check-decagram-outline", "Check the home", "Check"],
 ];
@@ -176,6 +176,10 @@ h3.sub{margin:8px 0 0;font-size:12px;color:var(--muted);text-transform:uppercase
 .guide p{margin:0;color:var(--muted);overflow-wrap:anywhere}
 .guide .row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:4px}
 .pulse{outline:2px solid var(--acc2);outline-offset:2px;border-radius:12px;box-shadow:0 0 0 6px rgba(139,108,255,.25)}
+aside label.check{display:flex;align-items:flex-start;gap:10px;padding:8px 10px;border-radius:12px;background:var(--inset);cursor:pointer}
+aside label.check input{accent-color:var(--acc1);width:18px;height:18px;margin:0;flex:none}
+aside label.check span{overflow-wrap:anywhere}
+aside .col{display:flex;flex-direction:column;gap:8px}
 aside details.more{border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:12px}
 aside details.more>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:12px;background:var(--inset);font-weight:600}
 aside details.more>summary::-webkit-details-marker{display:none}
@@ -282,7 +286,7 @@ export class AtelierEditor {
   }
   pause(p) { this.view?.engine.setVisible(!p); if (p && this._unsaved) this.save(); }
   async start() {
-    this.view = new AtelierView(this.root.querySelector(".three"), { editing: true, canBake: true, onMoreInfo: () => {} });
+    this.view = new AtelierView(this.root.querySelector(".three"), { editing: true, canBake: true, onMoreInfo: () => {}, onSaveView: (v) => { this.snapshot(); const st = this.plan.settings; st.views = [...(st.views || []).filter((x) => x.name !== v.name), v]; this.changed(false); if (!this.sel) this.homePanel(); this.toast(`${t("View saved")}: ${v.name}`); } });
     this.view.hass = this._hass;
     this.view.onPick = (hit) => { if (this.testing) return; if (hit.item) this.select({ t: "item", id: hit.item }); else if (hit.room) this.select({ t: "room", id: hit.room }); };
     this.view.onDemo = (d) => { if (!this.testing) this.select({ t: "dev", id: d.id }); };
@@ -290,7 +294,7 @@ export class AtelierEditor {
     this.photographer = new RoomPhotographer(this);
     this.emitPhotos = () => { if (!this.sel && this.tool === "select") this.homePanel(); };
     // photos are only made when asked (Make dashboard pictures): making them by themselves slowed the editor down
-    this.view.engine.on("bake", ({ state }) => { if (state === "baking" || state === "queued") this.photographer.reset(); });
+    this.view.engine.on("bake", ({ state }) => { if (state === "baking" || state === "queued") this.photographer.reset(); if ((state === "ready") !== !!this._bakeShown) { this._bakeShown = state === "ready"; if (!this.sel && this.tool === "select" && this.aside?.querySelector("[data-publish]")) this.homePanel(); } });
     this.view.engine.on("hold", (hit) => { if (hit.device) this.select({ t: "dev", id: hit.device }); });
     let list = [];
     try { list = await ws(this._hass, { type: "roost_atelier/plans" }); } catch (e) { console.warn(e); }
@@ -376,6 +380,15 @@ export class AtelierEditor {
   redo() { if (!this.redoStack.length) return; this.undoStack.push(JSON.stringify(this.plan)); this.restore(this.redoStack.pop()); }
   restore(json) { const id = this.plan.id; this.plan = JSON.parse(json); this.plan.id = id; this.fi = Math.min(this.fi, this.plan.floors.length - 1); this.floor = this.plan.floors[this.fi]; if (this.sel && !this.find(this.sel)) this.sel = null; this.changed(true); this.inspector(); }
   changed(rebuild = true, light = false, item = false) {
+    // a device that belongs to a piece of furniture (a TV in its unit, a lamp's bulb) goes wherever the piece goes
+    let followed = false;
+    for (const f of this.plan.floors) for (const d of f.devices) {
+      if (!d.item) continue;
+      const it = f.items.find((x) => x.id === d.item);
+      if (!it) { delete d.item; followed = true; continue; }
+      if (d.x !== it.x || d.y !== it.y) { d.x = it.x; d.y = it.y; followed = true; }
+    }
+    if (followed) { rebuild = true; light = false; item = false; }
     this.draw();
     if (light && this.sel?.t === "item") { const it = this.find(this.sel); if (it && this.view.engine.moveItem(it)) rebuild = false; }
     // a change to one piece of furniture only redraws that piece, not the whole home
@@ -597,7 +610,7 @@ export class AtelierEditor {
   setTesting(on) {
     this.testing = on; this.ed.classList.toggle("testing", on);
     this.root.querySelector('[data-a="test"]').classList.toggle("on", on);
-    this.view.testing = on; this.view.engine.liveTime = on; this.view.engine.fitSun(); this.view.engine.request(true);
+    this.view.testing = on; this.view.engine.liveTime = on; this.view.engine.testing = on; this.view.engine.fitSun(); this.view.engine.request(true);
     if (on) { this.tool = "select"; this.stairPick = null; this.sel = null; this.drawNav(); }
     this.draw(); this.inspector();
   }
@@ -848,7 +861,7 @@ export class AtelierEditor {
     }
     this.devsEl.querySelectorAll(".dv").forEach((el) => { if (!seen.has(el.dataset.dev)) el.remove(); });
     const touch = matchMedia?.("(pointer: coarse)")?.matches;
-    const hints = { select: touch ? "Drag a piece to move it. Drag with two fingers to move the plan, pinch to zoom." : "Drag a piece to move it. Drag on an empty spot to pick several. Right-drag or Space + drag moves the plan.", room: "Tap and drag on the plan to draw a room.", door: "Tap a wall to add it.", window: "Tap a wall to add it.", slider: "Tap a wall to add it.", arch: "Tap a wall to add it.", furniture: "Drag a piece onto the plan.", devices: "Drag a piece onto the plan." };
+    const hints = { select: touch ? "Drag a piece to move it. Drag with two fingers to move the plan, pinch to zoom." : "Drag a piece to move it. Drag on an empty spot to pick several. Right-drag or Space + drag moves the plan.", room: "Tap and drag on the plan to draw a room.", door: "Tap a wall to add it.", window: "Tap a wall to add it.", slider: "Tap a wall to add it.", arch: "Tap a wall to add it.", opening: "Tap a wall to open part of it, floor to ceiling.", furniture: "Drag a piece onto the plan.", devices: "Drag a piece onto the plan." };
     const hint = this.root.querySelector(".hint"); hint.textContent = t(hints[this.tool] || "");
     // on touch screens the tip for a tool shows for a few seconds after picking it, then gets out of the way
     if (this._hintTool !== this.tool) { this._hintTool = this.tool; this._hintAt = performance.now(); clearTimeout(this._hintT); if (touch) this._hintT = setTimeout(() => this.draw(), 6100); }
@@ -950,7 +963,7 @@ export class AtelierEditor {
     // the tape measure: drag from one point to another (it snaps to walls and corners)
     if (this.tool === "measure") { const a = this.snapPt(P); this.measure = { a, b: [...a] }; this.drag = { ...start, kind: "measure" }; return; }
     if (this.tool === "note") { this.drag = { ...start, kind: "addnote" }; return; }
-    if (["door", "window", "slider", "arch"].includes(this.tool)) { this.drag = { ...start, kind: "addop" }; return; }
+    if (["door", "window", "slider", "arch", "opening"].includes(this.tool)) { this.drag = { ...start, kind: "addop" }; return; }
     const nt = tgt.closest?.("[data-note]");
     if (nt) { const n = (f.notes || []).find((x) => x.id === nt.dataset.note); if (n) { this.drag = n.locked ? { ...start, kind: "locked" } : { ...start, kind: "note", obj: n, o0: clone(n) }; this.selectQuiet({ t: "note", id: n.id }); return; } }
     const aim = tgt.closest?.("[data-aim]");
@@ -1120,10 +1133,12 @@ export class AtelierEditor {
   snapPt(P) { const tg = snapTargets(this.floor, null); return [snapTo(P[0], tg.xs, 0.2), snapTo(P[1], tg.ys, 0.2)]; }
   addOpening(type, P) {
     const nw = nearestWall(this.floor, P, 0.8); if (!nw) return;
-    const width = { door: 0.9, window: 1.4, slider: 2.4, arch: 1.2 }[type], half = width / 2;
+    // an opening is a part of the wall taken away, floor to ceiling (an arch with nothing above it)
+    const full = type === "opening"; if (full) type = "arch";
+    const width = full ? Math.max(0.6, Math.min(2, round(nw.len - 0.2, 2))) : { door: 0.9, window: 1.4, slider: 2.4, arch: 1.2 }[type], half = width / 2;
     if (nw.len < width + 0.1) return;
     const tt = Math.max(half + 0.05, Math.min(nw.len - half - 0.05, nw.t * nw.len)), ux = Math.cos(nw.angle), uy = Math.sin(nw.angle);
-    const op = { id: uid("o"), type, x: round(nw.w.a[0] + ux * snap(tt), 3), y: round(nw.w.a[1] + uy * snap(tt), 3), width, height: type === "window" ? 1.5 : type === "door" ? 2.1 : 2.2, sill: type === "window" ? 0.9 : 0, swing: 1 };
+    const op = { id: uid("o"), type, x: round(nw.w.a[0] + ux * snap(tt), 3), y: round(nw.w.a[1] + uy * snap(tt), 3), width, height: type === "window" ? 1.5 : type === "door" ? 2.1 : 2.2, sill: type === "window" ? 0.9 : 0, swing: 1, ...(full ? { full: true } : {}) };
     this.snapshot(); this.floor.openings.push(op); this.sel = { t: "op", id: op.id }; this.changed(); this.inspector();
   }
   addThing(kind, P, isDevice) {
@@ -1143,6 +1158,10 @@ export class AtelierEditor {
       if (kind === "light" && d.look === "linear" && d.style === "washer") { const nw = nearestWall(this.floor, P, 3); if (nw) { const nx = (P[0] - nw.q[0]) / (nw.d || 1), ny = (P[1] - nw.q[1]) / (nw.d || 1); d.rot = Math.round((Math.atan2(nx, ny) * 180) / Math.PI); d.x = round(nw.q[0] + nx * (nw.w.thick / 2 + 0.12), 3); d.y = round(nw.q[1] + ny * (nw.w.thick / 2 + 0.12), 3); } }
       if (kind === "ac" || kind === "radar") { const nw = nearestWall(this.floor, P, 3); if (nw) { const nx = (P[0] - nw.q[0]) / (nw.d || 1), ny = (P[1] - nw.q[1]) / (nw.d || 1); d.rot = Math.round((Math.atan2(nx, ny) * 180) / Math.PI); d.x = round(nw.q[0] + nx * (nw.w.thick / 2 + (kind === "ac" ? 0.13 : 0.02)), 3); d.y = round(nw.q[1] + ny * (nw.w.thick / 2 + (kind === "ac" ? 0.13 : 0.02)), 3); } }
       if (kind === "curtain" || kind === "door") { const o = this.floor.openings.filter((o) => (kind === "door" ? o.type === "door" : o.type === "window" || o.type === "slider")).sort((a, b) => Math.hypot(a.x - P[0], a.y - P[1]) - Math.hypot(b.x - P[0], b.y - P[1]))[0]; if (o) { d.x = o.x; d.y = o.y; } }
+      // dropped onto the furniture it belongs to (a TV on the TV, a lamp on a floor lamp): joined to it at once
+      const fits = { tv: ["tv", "tv_stand", "tv_wall", "tv_unit"], light: ["floor_lamp", "table_lamp", "pendant_lamp", "chandelier", "wall_lamp"] }[kind];
+      const host = fits && this.floor.items.filter((it) => fits.includes(it.kind) && Math.hypot(it.x - P[0], it.y - P[1]) < 0.7).sort((a, b) => fits.indexOf(a.kind) - fits.indexOf(b.kind) || Math.hypot(a.x - P[0], a.y - P[1]) - Math.hypot(b.x - P[0], b.y - P[1]))[0];
+      if (host) { d.item = host.id; d.x = host.x; d.y = host.y; this.toast(`${t("Part of a piece of furniture")}: ${t(LIBRARY[host.kind]?.[0] || host.kind)}`); }
       this.floor.devices.push(d); this.sel = { t: "dev", id: d.id };
     } else {
       const L = LIBRARY[kind], it = { id: uid("i"), kind, x: round(snap(P[0]), 3), y: round(snap(P[1]), 3), rot: 0 };
@@ -1171,7 +1190,7 @@ export class AtelierEditor {
     if (this.tool === "measure") return this.measurePanel(a);
     if (this.tool === "note") { a.innerHTML = `<h2><ra-icon icon="mdi:note-text-outline"></ra-icon>${t("Note")}</h2><p class="tip">${t("Tap the plan where the note goes. Notes print with the plan.")}</p>`; return; }
     if (this.tool === "room") return this.roomToolPanel(a);
-    if (["door", "window", "slider", "arch"].includes(this.tool)) { a.innerHTML = `<h2>${t(TOOLS.find((x) => x[0] === this.tool)[2])}</h2><p class="tip">${t("Tap a wall to add it.")}</p>`; return; }
+    if (["door", "window", "slider", "arch", "opening"].includes(this.tool)) { a.innerHTML = `<h2>${t(TOOLS.find((x) => x[0] === this.tool)[2])}</h2><p class="tip">${t(this.tool === "opening" ? "Tap a wall to open part of it, floor to ceiling." : "Tap a wall to add it.")}</p>`; return; }
     if (!obj) return this.homePanel(mode === "settings");
     if (s.t === "multi") return this.multiPanel();
     const head = (icon, title) => `<div class="row between"><h2><ra-icon icon="${icon}"></ra-icon>${esc(title)}</h2><button data-close title="${t("Close")}"><ra-icon icon="mdi:close"></ra-icon></button></div>`;
@@ -1216,7 +1235,8 @@ export class AtelierEditor {
     } else if (s.t === "op") {
       h += head(obj.type === "window" ? "mdi:window-closed-variant" : obj.type === "slider" ? "mdi:door-sliding" : obj.type === "arch" ? "mdi:gate-arrow-right" : "mdi:door", t(obj.type[0].toUpperCase() + obj.type.slice(1)));
       h += `<div class="seg">${["door", "window", "slider", "arch"].map((k) => `<button data-otype="${k}" class="${obj.type === k ? "on" : ""}">${t(k[0].toUpperCase() + k.slice(1))}</button>`).join("")}</div>`;
-      h += slider("width", "Width", 0.4, 5, 0.05, obj.width) + slider("height", "Height", 0.4, 2.8, 0.05, obj.height);
+      h += slider("width", "Width", 0.4, 6, 0.05, obj.width) + (obj.full && obj.type === "arch" ? "" : slider("height", "Height", 0.4, 2.8, 0.05, obj.height));
+      if (obj.type === "arch") h += `<div class="row between"><span>${t("Up to the ceiling")}</span><button data-tog="full" class="${obj.full ? "on" : ""}"><ra-icon icon="mdi:wall-gap"></ra-icon></button></div>`;
       if (obj.type === "window") h += slider("sill", "Sill", 0, 1.8, 0.05, obj.sill);
       if (obj.type === "door") h += `<div class="row"><button data-flip><ra-icon icon="mdi:swap-vertical"></ra-icon>${t("Flip")}</button><button data-tog="double" class="${obj.double ? "on" : ""}"><ra-icon icon="mdi:door-open"></ra-icon>Double</button><button data-tog="main" class="${obj.main ? "on" : ""}"><ra-icon icon="mdi:home-import-outline"></ra-icon>Main</button></div>`;
       const tints = [["", "As it is"], ["#F7F5F1", "White"], ["#1E1F23", "Black"], ["#6B5B4B", "Bronze"], ["wood:oak", "Light oak"], ["wood:walnut", "Walnut"]];
@@ -1254,7 +1274,15 @@ export class AtelierEditor {
       h += head(K.icon, obj.name || t(K.name));
       h += `<div class="field"><h3>${t("Name")}</h3><input type="text" data-k="name" value="${esc(obj.name)}"></div>`;
       h += `<div class="field"><h3>${t("Entity")}</h3><select data-k="entity"><option value="">${t("Not linked")}</option>${Object.keys(this._hass.states).filter((e) => K.domains.includes(e.split(".")[0]) && (!K.pick || K.pick(e))).sort().map((e) => `<option value="${e}" ${obj.entity === e ? "selected" : ""}>${esc(this._hass.states[e].attributes.friendly_name || e)}</option>`).join("")}</select></div>`;
-      if (kind === "light") h += `<div class="field"><h3>${t("Look")}</h3><div class="chips">${Object.entries(LIGHT_LOOKS).map(([k, v]) => `<button data-look="${k}" class="${(obj.look || "flush") === k ? "on" : ""}">${t(v)}</button>`).join("")}</div></div>` 
+      // the piece of furniture this device is part of: it lights up with it, is outlined, and switches it when tapped
+      {
+        const near = this.floor.items.filter((it) => LIBRARY[it.kind] && it.kind !== "stairs").map((it) => [it, Math.hypot(it.x - obj.x, it.y - obj.y)]).filter(([it, dd]) => dd < 3 || it.id === obj.item).sort((a, b) => a[1] - b[1]).slice(0, 12);
+        h += `<div class="field"><h3>${t("Part of a piece of furniture")}</h3><select data-k="item"><option value="">${t("None")}</option>${near.map(([it, dd]) => `<option value="${it.id}" ${obj.item === it.id ? "selected" : ""}>${esc(t(LIBRARY[it.kind][0]))} · ${round(dd, 1)} m</option>`).join("")}</select>`
+          + (obj.item ? `<div class="col">${[["glow", "The furniture lights up when it is on"], ["tapItem", "Tapping the furniture switches it"]].map(([k, l]) => `<label class="check"><input type="checkbox" data-linkopt="${k}" ${obj[k] !== false ? "checked" : ""}><span>${t(l)}</span></label>`).join("")}
+            <h3>${t("Outline on the dashboard pictures")}</h3><div class="seg"><button data-outline="item" class="${obj.outline !== "device" ? "on" : ""}">${t("Around the furniture")}</button><button data-outline="device" class="${obj.outline === "device" ? "on" : ""}">${t("Around the device")}</button></div></div>` : `<p class="tip">${t("Pick the TV, lamp or other piece it belongs to: the piece lights up with it, gets the outline on the dashboard pictures and switches it when tapped.")}</p>`)
+          + `</div>`;
+      }
+      if (kind === "light" && !obj.item) h += `<div class="field"><h3>${t("Look")}</h3><div class="chips">${Object.entries(LIGHT_LOOKS).map(([k, v]) => `<button data-look="${k}" class="${(obj.look || "flush") === k ? "on" : ""}">${t(v)}</button>`).join("")}</div></div>` 
         + slider("lumens", obj.look === "track" ? "Light output (each head)" : obj.look === "linear" ? "Light output (per metre)" : "Light output", 100, 5000, 50, obj.lumens || LUMENS[obj.look || "flush"], " lm")
         + `<label class="sl"><span>${t("Warmth")}</span><b data-out="kelvin">${obj.kelvin || KELVIN[obj.look || "flush"]} K</b><input type="range" data-k="kelvin" min="2200" max="6500" step="100" value="${obj.kelvin || KELVIN[obj.look || "flush"]}" style="accent-color:${kelvinToHex(obj.kelvin || KELVIN[obj.look || "flush"])}"></label>`
         + this.lampFields(obj, slider)
@@ -1294,7 +1322,9 @@ export class AtelierEditor {
     a.querySelectorAll("[data-metal]").forEach((b) => (b.onclick = () => { set(() => { if (b.dataset.metal) obj.metal = b.dataset.metal; else delete obj.metal; }); this.inspector(); }));
     a.querySelectorAll("[data-mat]").forEach((b) => (b.onclick = () => { set(() => { obj.mat = obj.mat === b.dataset.mat ? undefined : b.dataset.mat; if (!obj.mat) delete obj.mat; }); this.inspector(); }));
     a.querySelector("[data-fit]")?.addEventListener("click", () => { if (!this.fitToWall(obj)) this.toast(t("Move it against a wall first")); else { this.changed(true, false, true); this.inspector(); } });
-    a.querySelectorAll("select[data-k]").forEach((i) => i.addEventListener("change", () => set(() => { obj[i.dataset.k] = i.value; if (i.value && !obj.name) obj.name = this._hass.states[i.value]?.attributes.friendly_name || ""; })));
+    a.querySelectorAll("select[data-k]").forEach((i) => i.addEventListener("change", () => { set(() => { if (i.dataset.k === "item") { if (i.value) obj.item = i.value; else delete obj.item; return; } obj[i.dataset.k] = i.value; if (i.value && !obj.name) obj.name = this._hass.states[i.value]?.attributes.friendly_name || ""; }); if (i.dataset.k === "item") this.inspector(); }));
+    a.querySelectorAll("[data-linkopt]").forEach((i) => i.addEventListener("change", () => set(() => { if (i.checked) delete obj[i.dataset.linkopt]; else obj[i.dataset.linkopt] = false; })));
+    a.querySelectorAll("[data-outline]").forEach((b) => (b.onclick = () => { set(() => { if (b.dataset.outline === "device") obj.outline = "device"; else delete obj.outline; }, false); this.inspector(); }));
     a.querySelectorAll("input[data-num]").forEach((n) => n.addEventListener("change", () => {
       const r = a.querySelector(`input[type=range][data-k="${n.dataset.num}"]`), v = parseFloat(n.value);
       if (!r || !isFinite(v)) { n.value = r?.value ?? n.value; return; }
@@ -1507,6 +1537,7 @@ export class AtelierEditor {
       <div class="field"><h3>${t("Walls")}</h3><div class="seg"><button data-walls="cut" class="${st.walls !== "full" ? "on" : ""}">${t("Cut walls")}</button><button data-walls="full" class="${st.walls === "full" ? "on" : ""}">${t("Full walls")}</button></div></div>
       <div class="field"><h3>${t("Time of day")}</h3><div class="chips">${[["", "Now"], ["morning", "Morning"], ["noon", "Noon"], ["golden", "Golden hour"], ["night", "Night"]].map(([k, l]) => `<button data-time="${k}" class="${(st.time || "") === k ? "on" : ""}">${t(l)}</button>`).join("")}</div><p class="tip">${t("While you design, the 3D view shows the home by day. Try it, the dashboard and the pictures follow this choice.")}</p></div>
       <div class="field"><h3>${t("Devices from Home Assistant")}</h3><p class="tip">${t("Each device goes into the room with the same name as its area in Home Assistant. New ones are placed by themselves.")}</p><div class="row"><button class="primary" data-ha-place><ra-icon icon="mdi:home-import-outline"></ra-icon>${t("Place them now")}</button></div><div data-ha-areas></div></div>
+      ${(st.views || []).length ? `<div class="field"><h3>${t("Saved views")}</h3><p class="tip">${t("Open them from Section on the dashboard. The 3D Home card can start on one.")}</p>${st.views.map((v, i) => `<div class="row between"><span>${esc(v.name)}</span><span class="row"><button data-goview="${i}" title="${t("Show")}"><ra-icon icon="mdi:eye-outline"></ra-icon></button><button data-delview="${i}" title="${t("Delete")}"><ra-icon icon="mdi:delete-outline"></ra-icon></button></span></div>`).join("")}</div>` : ""}
       <details class="more" ${this._moreOpen ? "open" : ""}><summary><ra-icon icon="mdi:tune-variant"></ra-icon>${t("More settings")}</summary>
       ${p.floors.length > 1 ? `<div class="row"><button data-levels class="${st.levels ? "on" : ""}"><ra-icon icon="mdi:layers-outline"></ra-icon>${t("Show the levels below in 3D")}</button></div>` : ""}
       <label class="sl"><span>${t("Height")}</span><b data-out="fh">${f.height} m</b><input type="range" data-fh min="2.4" max="4.5" step="0.05" value="${f.height}"></label>
@@ -1515,6 +1546,8 @@ export class AtelierEditor {
       <label class="sl"><span>${t("Lamp glow")}</span><b data-out="mood">${round(st.mood || 1, 2)}×</b><input type="range" data-mood min="0.5" max="2" step="0.05" value="${st.mood || 1}"></label>
       <div class="row between"><span>${t("Real sun")}</span><button data-sun class="${st.sun !== false ? "on" : ""}"><ra-icon icon="mdi:white-balance-sunny"></ra-icon></button></div>
       <div class="row between"><span>${t("Real sky")}</span><button data-hdr class="${st.hdr !== false ? "on" : ""}"><ra-icon icon="mdi:weather-partly-cloudy"></ra-icon></button></div>
+      <div class="row between"><span>${t("Real render when the view is still")}</span><button data-trace class="${st.trace !== false ? "on" : ""}"><ra-icon icon="mdi:camera-iris"></ra-icon></button></div>
+      <p class="tip">${t("On High quality the dashboard traces the real light whenever you stop moving, like a studio render.")}</p>
       <div class="field"><h3>${t("Quality")}</h3><div class="seg">${["auto", "low", "medium", "high"].map((q) => `<button data-q="${q}" class="${(st.quality || "auto") === q ? "on" : ""}">${t(q[0].toUpperCase() + q.slice(1))}</button>`).join("")}</div></div>
       <div class="field"><h3>${t("Level")}</h3><input type="text" data-fname value="${esc(f.name)}">${p.floors.length > 1 ? `<div class="row"><button class="danger" data-delfloor><ra-icon icon="mdi:delete-outline"></ra-icon>${t("Delete")}</button></div>` : ""}</div>
       <div class="field"><h3>${t("Language")}</h3><select data-lang>${LANGS.map(([k, l]) => `<option value="${k}" ${savedLang() === k ? "selected" : ""}>${k === "auto" ? t("Auto") : l}</option>`).join("")}</select></div>
@@ -1524,6 +1557,8 @@ export class AtelierEditor {
       </details>
       <p class="tip">${t("Drag to move. Pull a corner or a wall to resize.")}</p>`;
     a.querySelector("details.more")?.addEventListener("toggle", (e) => (this._moreOpen = e.target.open));
+    a.querySelectorAll("[data-goview]").forEach((b) => (b.onclick = () => this.view.engine.useView(st.views[+b.dataset.goview])));
+    a.querySelectorAll("[data-delview]").forEach((b) => (b.onclick = () => { this.snapshot(); st.views.splice(+b.dataset.delview, 1); this.changed(false); this.homePanel(); }));
     this.drawShots(a.querySelector("[data-shots]"));
     this.ownPanel(a.querySelector("[data-own]"));
     this.outsidePanel(a.querySelector("[data-outside]"));
@@ -1547,6 +1582,7 @@ export class AtelierEditor {
     a.querySelector("[data-north]").addEventListener("input", (e) => { a.querySelector('[data-out="north"]').textContent = `${e.target.value}°`; p.north = +e.target.value; this.view.engine.fitSun(); });
     a.querySelector("[data-north]").addEventListener("change", () => this.changed(false));
     a.querySelector("[data-lang]").onchange = async (e) => { saveLang(e.target.value); try { await this.save(true); } catch {} location.reload(); };
+    a.querySelector("[data-trace]").onclick = () => { set(() => { if (st.trace === false) delete st.trace; else st.trace = false; }, false); this.homePanel(); };
     a.querySelector("[data-hdr]").onclick = () => { set(() => { if (st.hdr === false) delete st.hdr; else st.hdr = false; }, false); this.view.engine.dirty = true; this.view.engine.request(true); this.homePanel(); };
     a.querySelectorAll("[data-time]").forEach((b) => (b.onclick = () => { set(() => { if (b.dataset.time) st.time = b.dataset.time; else delete st.time; }, false); this.view.engine.fitSun(); this.view.engine.request(true); this.homePanel(); }));
     a.querySelector("[data-sun]").onclick = () => { set(() => (st.sun = st.sun === false)); this.homePanel(); this.view.hass = this._hass; this.view._sun = undefined; this.view.hass = this._hass; };

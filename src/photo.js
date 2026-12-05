@@ -21,7 +21,7 @@ export function photoScene(src, { sun = true, lampCap = 0, lamps = null } = {}) 
   src.traverseVisible((o) => {
     if (o.isPoints || o.isLine || o.isSprite) return;
     if (o.isMesh) {
-      if (o.material?.isShadowMaterial) return;
+      if (o.material?.isShadowMaterial || o.userData.sunBlock) return;
       const add = (geo, mat) => { if (!mat || mat.visible === false) return; const m = new THREE.Mesh(geo, mat); m.matrixAutoUpdate = false; m.matrix.copy(o.matrixWorld); m.matrixWorld.copy(o.matrixWorld); out.add(m); };
       if (Array.isArray(o.material)) {
         const g = o.geometry;
@@ -109,15 +109,15 @@ export class PhotoMode {
     const mean = real ? real.mean : e.skyMean || 1;
     this.scene.environmentIntensity = e.baked && (real || e.skyTexture) ? (e.skyNow?.L || 1) / mean : real || e.skyTexture ? { day: 1, sunset: 1.2, night: 2 }[e.skyKind] * (real ? (e.skyMean || 1) / mean : 1) : e.scene.environmentIntensity;
     this.scene.background = null;
-    this.pt.setScene(this.scene, e.camera);
-    this.pt.reset();
+    // the light tracer works without the section's cutting planes (it would stop with an error)
+    this.unclipped(() => { this.pt.setScene(this.scene, e.camera); this.pt.reset(); });
     this.active = true; this.done = false;
     e.emit("photo", { progress: 0 });
   }
   step() {
     if (this.cleaned) { this.show(); return; }
     if (this.done) return;
-    this.pt.renderSample();
+    this.unclipped(() => this.pt.renderSample());
     if (this.ai && !this.cleaning && this.pt.samples >= this.aiAt) { this.clean(); return; }
     const p = Math.min(1, this.pt.samples / this.max);
     if ((this._n = (this._n || 0) + 1) % 10 === 0) this.e.emit("photo", { progress: p });
@@ -137,6 +137,7 @@ export class PhotoMode {
     this.view.material.map = this.cleaned; this.view.material.needsUpdate = this.view.material.map !== this._shown; this._shown = this.cleaned;
     r.toneMappingExposure = 1; r.setRenderTarget(null); this.view.render(r); r.toneMappingExposure = ex;
   }
+  unclipped(fn) { const r = this.e.renderer, cp = r.clippingPlanes; r.clippingPlanes = []; try { fn(); } finally { r.clippingPlanes = cp; } }
   stop() {
     if (!this.active) return;
     this.active = false;
