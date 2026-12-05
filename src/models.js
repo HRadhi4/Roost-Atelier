@@ -8,6 +8,14 @@ export const MODELS = {
   oak: "tree_small_02", olive: "island_tree_02",
   potted: "potted_plant_01", potted2: "potted_plant_02", calathea: "calathea_orbifolia_01", pachira: "pachira_aquatica_01", succulent: "potted_plant_04",
 };
+// real furniture standing in for the simple pieces: [file, turn in degrees so its front faces the piece's front]
+export const FURNITURE = {
+  armchair: ["modern_arm_chair_01", 0], lounge_chair: ["mid_century_lounge_chair", 0], dining_chair: ["dining_chair_02", 0],
+  ottoman: ["Ottoman_01", 0], coffee_table: ["modern_coffee_table_01", 90], coffee_round: ["coffee_table_round_01", 0],
+  side_table: ["side_table_01", 0], dining_round: ["round_wooden_table_01", 0], dining_table: ["wooden_table_02", 0],
+  sideboard: ["modern_wooden_cabinet", 0], tv_unit: ["modern_wooden_cabinet", 0], cube_shelf: ["wooden_display_shelves_01", -90],
+  outdoor_dining: ["outdoor_table_chair_set_01", 0],
+};
 const cache = new Map();
 let loaderP = null;
 function loader() {
@@ -54,4 +62,55 @@ export async function modelCopy(key, height, { ownGeometry = false, materials } 
     if (materials) o.material = Array.isArray(o.material) ? o.material.map(materials) : materials(o.material);
   });
   return c;
+}
+// a real piece made exactly w × d × h (front towards +z), with its own geometry. Only the middle of the piece is
+// stretched: the outer edges (legs, arms, frames, a table top's thickness) keep their real size, so a longer
+// table gets a longer top, not fatter legs.
+export async function fitModel(file, yaw, w, d, h) {
+  const m = await loadModel(file); if (!m) return null;
+  m.updateMatrixWorld(true);
+  const turn = new THREE.Matrix4().makeRotationY((yaw * Math.PI) / 180), parts = [];
+  const box = new THREE.Box3();
+  m.traverse((o) => {
+    if (!o.isMesh) return;
+    const geo = o.geometry.clone(); delete geo.userData.kept;
+    // the files store points as compact whole numbers: turned back into plain numbers before they are moved
+    for (const k of ["position", "normal"]) {
+      const a = geo.attributes[k]; if (!a || (a.array instanceof Float32Array && !a.isInterleavedBufferAttribute && !a.normalized)) continue;
+      const f = new Float32Array(a.count * a.itemSize);
+      for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) f[i * a.itemSize + c] = a.getComponent(i, c);
+      geo.setAttribute(k, new THREE.BufferAttribute(f, a.itemSize));
+    }
+    geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(turn, o.matrixWorld));
+    geo.computeBoundingBox(); box.union(geo.boundingBox); parts.push([geo, o.material]);
+  });
+  const lo = box.min, size = box.getSize(new THREE.Vector3()), want = [w, h, d], has = [size.x, size.y, size.z];
+  // per axis: how much is kept at each end (a fifth of the piece, at most 18 cm; tall pieces keep less of their height)
+  const keep = has.map((s, a) => Math.min(s * (a === 1 ? 0.12 : 0.2), 0.18, want[a] * 0.45));
+  const map = (v, a) => {
+    const t = v - lo.getComponent(a), S = has[a], W = want[a], k = keep[a];
+    if (S < 1e-4) return W / 2;
+    if (W <= S || k <= 0) return (t * W) / S; // smaller than the real one: shrink evenly
+    if (t <= k) return t; if (t >= S - k) return W - (S - t);
+    return k + ((t - k) * (W - 2 * k)) / (S - 2 * k);
+  };
+  const g = new THREE.Group();
+  for (const [geo, mat] of parts) {
+    const P = geo.attributes.position, N = geo.attributes.normal;
+    const s = has.map((S, a) => { const W = want[a], k = keep[a]; return W <= S || k <= 0 ? W / S : (W - 2 * k) / (S - 2 * k); });
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
+      // the stretch changes the slope of surfaces in the middle part: their normals are bent to match
+      if (N) {
+        const f = [x, y, z].map((v, a) => { const t = v - lo.getComponent(a); return t > keep[a] && t < has[a] - keep[a] ? s[a] : (want[a] <= has[a] ? s[a] : 1); });
+        const nx = N.getX(i) / f[0], ny = N.getY(i) / f[1], nz = N.getZ(i) / f[2], l = Math.hypot(nx, ny, nz) || 1;
+        N.setXYZ(i, nx / l, ny / l, nz / l);
+      }
+      P.setXYZ(i, map(x, 0) - w / 2, map(y, 1), map(z, 2) - d / 2);
+    }
+    if (geo.attributes.tangent) geo.deleteAttribute("tangent");
+    geo.computeBoundingBox(); geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = mesh.receiveShadow = true; g.add(mesh);
+  }
+  return g;
 }

@@ -19,21 +19,68 @@ function rbox(w, h, d, r) {
   return geoCache.get(k);
 }
 function mesh(geo, mat, x = 0, y = 0, z = 0) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; return m; }
+// the same shape with its texture moved to where it sits in the piece: doors, drawers and panels side by side
+// carry one continuous run of grain (like a real veneered front) instead of each repeating the same patch
+function placed(geo, x, y, z) {
+  if (!x && !y && !z) return geo;
+  const g = geo.clone(), n = g.attributes.normal, uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) { const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), az = Math.abs(n.getZ(i)); if (ay >= ax && ay >= az) uv.setXY(i, uv.getX(i) + x, uv.getY(i) + z); else if (ax >= az) uv.setXY(i, uv.getX(i) + z, uv.getY(i) + y); else uv.setXY(i, uv.getX(i) + x, uv.getY(i) + y); }
+  return g;
+}
 // a rounded box resting with its bottom at y
-const B = (g, w, h, d, r, mat, x = 0, y = 0, z = 0) => { const m = mesh(rbox(w, h, d, r), mat, x, y + h / 2, z); g.add(m); return m; };
+const B = (g, w, h, d, r, mat, x = 0, y = 0, z = 0) => { const m = mesh(placed(rbox(w, h, d, r), x, y + h / 2, z), mat, x, y + h / 2, z); g.add(m); return m; };
+// a soft, filled cushion: rounded all round, its top and bottom domed and its sides gently bowed out, the way a
+// stuffed cushion, mattress or pillow sits (puff: how much fuller it is in the middle than at its edges, in metres)
+const softCache = new Map();
+function soft(w, h, d, r, puff) {
+  r = Math.max(0.002, Math.min(r, w / 2 - 0.002, h / 2 - 0.002, d / 2 - 0.002));
+  const k = [w, h, d, r, puff].map((v) => v.toFixed(3)).join("|");
+  if (!softCache.has(k)) {
+    const g = new RoundedBoxGeometry(w, h, d, 6, r), p = g.attributes.position, uv = g.attributes.uv, n0 = g.attributes.normal;
+    // it fills out along its thinnest side (up for a seat cushion or a mattress, forwards for a back cushion or a pillow)
+    const half = [w / 2, h / 2, d / 2], A = half.indexOf(Math.min(...half)), [Bx, Cx] = [0, 1, 2].filter((a) => a !== A);
+    for (let i = 0; i < p.count; i++) {
+      const v = [p.getX(i), p.getY(i), p.getZ(i)], o = v.slice();
+      const t = Math.min(1, Math.abs(o[A]) / half[A]), ub = Math.min(1, Math.abs(o[Bx]) / half[Bx]), uc = Math.min(1, Math.abs(o[Cx]) / half[Cx]);
+      const side = 1 - t * t;
+      v[A] += Math.sign(o[A]) * puff * (1 - ub * ub) * (1 - uc * uc) * t;
+      v[Bx] += Math.sign(o[Bx]) * puff * 0.6 * side * (1 - uc * uc) * ub;
+      v[Cx] += Math.sign(o[Cx]) * puff * 0.6 * side * (1 - ub * ub) * uc;
+      p.setXYZ(i, v[0], v[1], v[2]);
+      const x = o[0], y = o[1], z = o[2], ax = Math.abs(n0.getX(i)), ay = Math.abs(n0.getY(i)), az = Math.abs(n0.getZ(i));
+      if (ay >= ax && ay >= az) uv.setXY(i, x, z); else if (ax >= az) uv.setXY(i, z, y); else uv.setXY(i, x, y);
+    }
+    // smooth normals across the face seams too (each face of the box has its own copy of the edge points)
+    const acc = new Map(), key = (i) => `${p.getX(i).toFixed(4)},${p.getY(i).toFixed(4)},${p.getZ(i).toFixed(4)}`;
+    g.computeVertexNormals();
+    const n = g.attributes.normal;
+    for (let i = 0; i < p.count; i++) { const kk = key(i), a = acc.get(kk) || acc.set(kk, [0, 0, 0]).get(kk); a[0] += n.getX(i); a[1] += n.getY(i); a[2] += n.getZ(i); }
+    for (let i = 0; i < p.count; i++) { const a = acc.get(key(i)), l = Math.hypot(...a) || 1; n.setXYZ(i, a[0] / l, a[1] / l, a[2] / l); }
+    softCache.set(k, g);
+  }
+  return softCache.get(k);
+}
+const S = (g, w, h, d, r, puff, mat, x = 0, y = 0, z = 0) => { const m = mesh(soft(w, h, d, r, puff), mat, x, y + h / 2, z); g.add(m); return m; };
 const C = (g, rt, rb, h, mat, x = 0, y = 0, z = 0, seg = 24) => { const m = mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat, x, y + h / 2, z); g.add(m); return m; };
 const legs = (g, w, d, h, inset, mat, r = 0.018) => { for (const sx of [-1, 1]) for (const sz of [-1, 1]) C(g, r, r * 0.8, h, mat, sx * (w / 2 - inset), 0, sz * (d / 2 - inset), 10); };
 
 // ---------------------------------------------------------------- builders: (o) => Group, o = { w, d, h, color, wood, metal }
+// a cushion colour that sits well with the sofa's own (lighter on a dark sofa, deeper on a light one)
+function accent(color) { const c = new THREE.Color(color || "#B9B4AC"), l = c.getHSL({}).l; return "#" + c.clone().offsetHSL(0, -0.05, l > 0.55 ? -0.22 : 0.18).getHexString(); }
 function sofa(o, arms = true) {
-  const g = new THREE.Group(), f = fabric(o.color), w = o.w, d = o.d;
-  legs(g, w - 0.1, d - 0.1, 0.1, 0.06, wood("walnut"));
-  B(g, w, 0.22, d, 0.05, f, 0, 0.1, 0);
-  const arm = arms ? 0.18 : 0, seatW = w - arm * 2, n = Math.max(1, Math.round(seatW / 0.75));
-  for (let i = 0; i < n; i++) B(g, seatW / n - 0.01, 0.15, d - 0.28, 0.06, f, -seatW / 2 + (i + 0.5) * (seatW / n), 0.31, 0.1);
-  B(g, w, 0.48, 0.22, 0.07, f, 0, 0.3, -d / 2 + 0.11);
-  for (let i = 0; i < n; i++) { const c = B(g, seatW / n - 0.06, 0.38, 0.14, 0.07, f, -seatW / 2 + (i + 0.5) * (seatW / n), 0.42, -d / 2 + 0.28); c.rotation.x = -0.18; }
-  if (arms) for (const s of [-1, 1]) B(g, arm, 0.34, d, 0.07, f, s * (w / 2 - arm / 2), 0.3, 0);
+  const g = new THREE.Group(), f = fabric(o.color), w = o.w, d = o.d, leg = 0.1;
+  legs(g, w - 0.14, d - 0.14, leg, 0.06, wood("walnut"), 0.016);
+  B(g, w, 0.2, d, 0.04, f, 0, leg, 0);
+  const arm = arms ? 0.17 : 0, seatW = w - arm * 2 - 0.02, n = Math.max(1, Math.round(seatW / 0.8)), cw = seatW / n;
+  // the back frame and its tilted, filled back cushions
+  B(g, w, 0.5, 0.18, 0.06, f, 0, leg + 0.18, -d / 2 + 0.09);
+  for (let i = 0; i < n; i++) {
+    S(g, cw - 0.012, 0.15, d - 0.27, 0.05, 0.04, f, -seatW / 2 + (i + 0.5) * cw, leg + 0.19, 0.075);
+    const c = S(g, cw - 0.03, 0.4, 0.12, 0.05, 0.06, f, -seatW / 2 + (i + 0.5) * cw, leg + 0.3, -d / 2 + 0.25); c.rotation.x = -0.16;
+  }
+  if (arms) for (const sg of [-1, 1]) S(g, arm, 0.42, d, 0.07, 0.012, f, sg * (w / 2 - arm / 2), leg + 0.16, 0);
+  // two scatter cushions in the corners
+  if (w > 1.3) { const ac = fabric(accent(o.color)); for (const sg of [-1, 1]) { const p = S(g, 0.44, 0.42, 0.05, 0.025, 0.07, ac, sg * (seatW / 2 - 0.26), leg + 0.36, -d / 2 + 0.38); p.rotation.set(-0.3, sg * -0.25, sg * 0.06); } }
   return g;
 }
 function sofaL(o) {
@@ -42,7 +89,7 @@ function sofaL(o) {
   const back = sofa({ ...o, d: D }, true); back.position.z = -ch / 2 + D / 2; g.add(back);
   // chaise on the right, running from the back to the front of the footprint
   const c = new THREE.Group();
-  B(c, 0.9, 0.22, ch, 0.05, f, 0, 0.1, 0); B(c, 0.86, 0.15, ch - 0.06, 0.06, f, 0, 0.31, 0.02); B(c, 0.18, 0.34, ch, 0.07, f, 0.36, 0.3, 0);
+  B(c, 0.9, 0.2, ch, 0.04, f, 0, 0.1, 0); S(c, 0.7, 0.15, ch - 0.1, 0.05, 0.04, f, -0.09, 0.29, 0.02); S(c, 0.17, 0.42, ch, 0.07, 0.012, f, 0.365, 0.26, 0);
   legs(c, 0.8, ch - 0.1, 0.1, 0.06, wood("walnut"));
   c.position.set(o.w / 2 - 0.45, 0, 0);
   g.add(c);
@@ -156,14 +203,27 @@ function diningChair(o) {
 }
 function barStool(o) { const g = new THREE.Group(); C(g, 0.18, 0.17, 0.06, fabric(o.color || "#45464C"), 0, 0.68, 0, 24); C(g, 0.02, 0.02, 0.68, metal("#1B1B1F"), 0, 0, 0, 8); C(g, 0.2, 0.2, 0.02, metal("#1B1B1F"), 0, 0, 0); const r = mesh(new THREE.TorusGeometry(0.15, 0.008, 6, 24), metal("#1B1B1F"), 0, 0.28, 0); r.rotation.x = Math.PI / 2; g.add(r); return g; }
 function bed(o) {
-  const g = new THREE.Group(), wd = wood(o.wood || "oak"), f = fabric(o.color || "#E9E6F0");
-  B(g, o.w + 0.06, 0.3, o.d, 0.03, fabric("#8E8C92"), 0, 0.08, 0);
-  legs(g, o.w, o.d, 0.08, 0.08, wd, 0.02);
-  B(g, o.w + 0.1, 0.95, 0.1, 0.04, fabric(o.head || "#8E8C92"), 0, 0.1, -o.d / 2 + 0.05);
-  B(g, o.w - 0.04, 0.22, o.d - 0.14, 0.08, f, 0, 0.36, 0.04);
-  B(g, o.w - 0.02, 0.06, o.d * 0.42, 0.03, fabric(o.throw || "#6D5BB0"), 0, 0.56, o.d * 0.24);
-  const n = o.w > 1.3 ? 2 : 1;
-  for (let i = 0; i < n; i++) { const p = B(g, o.w / n - 0.12, 0.14, 0.38, 0.07, fabric("#F7F5F2"), -o.w / 2 + (i + 0.5) * (o.w / n), 0.56, -o.d / 2 + 0.32); p.rotation.x = -0.25; }
+  const g = new THREE.Group(), wd = wood(o.wood || "oak"), f = fabric(o.color || "#E9E6F0"), frame = fabric(o.head || "#8E8C92"), white = fabric("#F7F5F2");
+  const w = o.w, d = o.d, top = Math.max(0.9, o.h);
+  legs(g, w, d, 0.08, 0.08, wd, 0.02);
+  // upholstered base, and a headboard of soft vertical channels
+  S(g, w + 0.06, 0.28, d, 0.03, 0.006, frame, 0, 0.08, 0);
+  B(g, w + 0.1, top - 0.1, 0.06, 0.02, frame, 0, 0.1, -d / 2 + 0.03);
+  const nc = Math.max(4, Math.round((w + 0.1) / 0.24)), cw = (w + 0.1) / nc;
+  for (let i = 0; i < nc; i++) S(g, cw - 0.006, top - 0.42, 0.07, 0.035, 0.018, frame, -(w + 0.1) / 2 + (i + 0.5) * cw, 0.38, -d / 2 + 0.07);
+  // mattress, then the duvet over it, falling down its sides, with the sheet folded back over its top
+  S(g, w - 0.04, 0.22, d - 0.12, 0.05, 0.012, white, 0, 0.34, 0.04);
+  const dz = d * 0.7;
+  S(g, w + 0.03, 0.3, dz, 0.06, 0.03, f, 0, 0.29, d / 2 - dz / 2 + 0.015);
+  S(g, w + 0.04, 0.05, 0.2, 0.025, 0.018, white, 0, 0.57, d / 2 - dz + 0.1);
+  S(g, w + 0.06, 0.035, d * 0.24, 0.015, 0.01, fabric(o.throw || "#6D5BB0"), 0, 0.585, d / 2 - d * 0.14);
+  // sleeping pillows, and two upright cushions in front of them
+  const n = w > 1.3 ? 2 : 1, pw = Math.min(0.68, w / n - 0.08);
+  for (let i = 0; i < n; i++) {
+    const x = -w / 2 + (i + 0.5) * (w / n);
+    const p = S(g, pw, 0.07, 0.44, 0.03, 0.065, white, x, 0.53, -d / 2 + 0.33); p.rotation.x = -0.22;
+    const c = S(g, Math.min(0.48, pw - 0.1), 0.42, 0.05, 0.025, 0.07, fabric(o.throw || "#6D5BB0"), x, 0.54, -d / 2 + 0.6); c.rotation.x = -0.32;
+  }
   return g;
 }
 function nightstand(o) { const g = new THREE.Group(), wd = wood(o.wood || "walnut"); B(g, o.w, 0.42, o.d, 0.015, wd, 0, 0.12, 0); legs(g, o.w, o.d, 0.12, 0.04, metal("#1B1B1F"), 0.01); B(g, o.w - 0.04, 0.16, 0.01, 0.003, wood(o.wood || "walnut", "#cfc7bb"), 0, 0.33, o.d / 2); const lamp = C(g, 0.09, 0.11, 0.16, solid("#F3EBDD", { rough: 0.9, emissive: "#FFD9A0", emissiveIntensity: 0 }), 0.04, 0.72, -0.04, 24); lamp.material = lamp.material.clone(); lamp.name = "glow"; C(g, 0.05, 0.06, 0.18, solid("#C9B79C", { rough: 0.4, clear: 0.6 }), 0.04, 0.54, -0.04); return g; }
@@ -245,10 +305,10 @@ function consoleT(o) { const g = new THREE.Group(); B(g, o.w, 0.03, o.d, 0.008, 
 function cabinet(o) { return dresser({ ...o, h: o.h || 0.8 }); }
 function majlis(o) {
   const g = new THREE.Group(), f = fabric(o.color || "#8E2F2F"), back = fabric(o.color2 || "#C9A040");
-  B(g, o.w, 0.18, o.d, 0.04, f, 0, 0, 0);
-  B(g, o.w, 0.42, 0.2, 0.06, back, 0, 0.18, -o.d / 2 + 0.1);
+  S(g, o.w, 0.18, o.d, 0.05, 0.025, f, 0, 0, 0);
+  S(g, o.w, 0.42, 0.2, 0.07, 0.03, back, 0, 0.18, -o.d / 2 + 0.1);
   const n = Math.max(1, Math.round(o.w / 0.9));
-  for (let i = 0; i < n; i++) { const c = B(g, 0.5, 0.36, 0.12, 0.05, fabric("#E8D9B8"), -o.w / 2 + (i + 0.5) * (o.w / n), 0.2, -o.d / 2 + 0.26); c.rotation.x = -0.15; }
+  for (let i = 0; i < n; i++) { const c = S(g, 0.5, 0.36, 0.06, 0.03, 0.07, fabric("#E8D9B8"), -o.w / 2 + (i + 0.5) * (o.w / n), 0.2, -o.d / 2 + 0.27); c.rotation.x = -0.15; }
   for (const s of [-1, 1]) { const r = mesh(new THREE.CylinderGeometry(0.12, 0.12, o.d - 0.1, 20), back, s * (o.w / 2 - 0.12), 0.3, 0.02); r.rotation.x = Math.PI / 2; r.castShadow = true; g.add(r); }
   return g;
 }
@@ -367,8 +427,8 @@ function bunkBed(o) {
   return g;
 }
 function cot(o) { const g = new THREE.Group(), fr = wood("white"); for (const sx of [-1, 1]) for (const sz of [-1, 1]) B(g, 0.04, o.h, 0.04, 0.006, fr, sx * (o.w / 2 - 0.02), 0, sz * (o.d / 2 - 0.02)); B(g, o.w - 0.06, 0.12, o.d - 0.06, 0.03, fabric("#F2EFE8"), 0, 0.3, 0); for (const sz of [-1, 1]) for (let k = 0; k < 10; k++) C(g, 0.008, 0.008, o.h - 0.3, fr, -o.w / 2 + 0.06 + (k * (o.w - 0.12)) / 9, 0.3, sz * (o.d / 2 - 0.02), 6); return g; }
-function dayBed(o) { const g = new THREE.Group(), fr = wood(o.wood || "oak"), f = fabric(o.color || "#D8CFC0"); B(g, o.w, 0.35, o.d, 0.02, fr, 0, 0, 0); B(g, o.w - 0.06, 0.14, o.d - 0.06, 0.05, f, 0, 0.35, 0); B(g, o.w, 0.5, 0.06, 0.02, fr, 0, 0.35, -o.d / 2 + 0.03); for (const s of [-1, 1]) B(g, 0.06, 0.4, o.d, 0.02, fr, s * (o.w / 2 - 0.03), 0.35, 0); for (let k = 0; k < 3; k++) B(g, 0.55, 0.38, 0.14, 0.07, f, -o.w / 3 + (k * o.w) / 3, 0.48, -o.d / 2 + 0.16); return g; }
-function chaiseLongue(o) { const g = new THREE.Group(), f = fabric(o.color); legs(g, o.w - 0.1, o.d - 0.1, 0.12, 0.05, wood("walnut")); B(g, o.w, 0.2, o.d, 0.05, f, 0, 0.12, 0); const back = B(g, o.w, 0.5, 0.2, 0.08, f, 0, 0.3, -o.d / 2 + 0.1); back.rotation.x = -0.35; B(g, 0.18, 0.28, o.d * 0.45, 0.06, f, -o.w / 2 + 0.09, 0.3, -o.d * 0.25); return g; }
+function dayBed(o) { const g = new THREE.Group(), fr = wood(o.wood || "oak"), f = fabric(o.color || "#D8CFC0"); B(g, o.w, 0.35, o.d, 0.02, fr, 0, 0, 0); S(g, o.w - 0.06, 0.14, o.d - 0.06, 0.05, 0.02, f, 0, 0.35, 0); B(g, o.w, 0.5, 0.06, 0.02, fr, 0, 0.35, -o.d / 2 + 0.03); for (const s of [-1, 1]) B(g, 0.06, 0.4, o.d, 0.02, fr, s * (o.w / 2 - 0.03), 0.35, 0); for (let k = 0; k < 3; k++) S(g, 0.55, 0.38, 0.06, 0.03, 0.07, f, -o.w / 3 + (k * o.w) / 3, 0.48, -o.d / 2 + 0.16); return g; }
+function chaiseLongue(o) { const g = new THREE.Group(), f = fabric(o.color); legs(g, o.w - 0.1, o.d - 0.1, 0.12, 0.05, wood("walnut")); S(g, o.w, 0.2, o.d, 0.06, 0.025, f, 0, 0.12, 0); const back = S(g, o.w, 0.5, 0.2, 0.09, 0.03, f, 0, 0.3, -o.d / 2 + 0.1); back.rotation.x = -0.35; B(g, 0.18, 0.28, o.d * 0.45, 0.06, f, -o.w / 2 + 0.09, 0.3, -o.d * 0.25); return g; }
 function diningRound(o) { const g = new THREE.Group(); C(g, o.w / 2, o.w / 2, 0.035, wood(o.wood || "oak"), 0, o.h - 0.035, 0, 48); C(g, 0.06, 0.06, o.h - 0.1, wood(o.wood || "oak"), 0, 0.06, 0, 16); C(g, 0.3, 0.32, 0.06, wood(o.wood || "oak"), 0, 0, 0, 32); return g; }
 function barTable(o) { const g = new THREE.Group(); C(g, o.w / 2, o.w / 2, 0.03, solid("#2B2D33", { rough: 0.4 }), 0, o.h - 0.03, 0, 40); C(g, 0.03, 0.03, o.h - 0.03, metal("#1B1B1F"), 0, 0, 0, 10); C(g, 0.24, 0.26, 0.02, metal("#1B1B1F"), 0, 0, 0, 32); return g; }
 function dressingTable(o) { const g = new THREE.Group(), wd = white(); legs(g, o.w, o.d, 0.72, 0.04, wood("oak"), 0.016); B(g, o.w, 0.12, o.d, 0.01, wd, 0, 0.62, 0); const mir = mesh(new THREE.CircleGeometry(0.32, 40), solid("#DDE6EE", { rough: 0.02, metal: 1 }), 0, 1.08, -o.d / 2 + 0.06); g.add(mir); const ring = mesh(new THREE.TorusGeometry(0.33, 0.012, 8, 48), brass(), 0, 1.08, -o.d / 2 + 0.06); g.add(ring); B(g, 0.2, 0.02, 0.1, 0.005, brass(), 0, 0.74, -o.d / 2 + 0.07); return g; }
@@ -381,7 +441,7 @@ function laundryBasket(o) { const g = new THREE.Group(); C(g, o.w / 2, o.w / 2 *
 function bathShelf(o) { const g = new THREE.Group(), m = wood(o.wood || "oak"); for (const sx of [-1, 1]) B(g, 0.03, o.h, o.d, 0.004, m, sx * (o.w / 2 - 0.015), 0, 0); for (let k = 0; k < 4; k++) B(g, o.w, 0.02, o.d, 0.004, m, 0, 0.05 + (k * (o.h - 0.1)) / 3, 0); for (let k = 0; k < 3; k++) B(g, o.w - 0.1, 0.06, o.d - 0.06, 0.02, fabric(["#F2EFE8", "#C9D6E2", "#D8CFC0"][k]), 0, 0.07 + (k * (o.h - 0.1)) / 3, 0); return g; }
 function sunLounger(o) { const g = new THREE.Group(), fr = wood("oak"), f = fabric(o.color || "#F2EFE8"); legs(g, o.w, o.d - 0.1, 0.25, 0.05, fr, 0.025); B(g, o.w, 0.04, o.d, 0.01, fr, 0, 0.25, 0); B(g, o.w - 0.04, 0.07, o.d * 0.65, 0.03, f, 0, 0.29, o.d * 0.17); const back = B(g, o.w - 0.04, 0.07, o.d * 0.35, 0.03, f, 0, 0.3, -o.d * 0.32); back.rotation.x = 0.7; back.position.y = 0.42; return g; }
 function parasol(o) { const g = new THREE.Group(); C(g, 0.025, 0.025, o.h, wood("oak"), 0, 0, 0, 10); C(g, 0.25, 0.28, 0.06, solid("#45464C", { rough: 0.8 }), 0, 0, 0, 24); const top = mesh(new THREE.ConeGeometry(o.w / 2, 0.45, 8, 1, true), fabric("#EEE6D8"), 0, o.h - 0.15, 0); top.material = top.material.clone(); top.material.side = THREE.DoubleSide; g.add(top); return g; }
-function outdoorSofa(o) { const g = new THREE.Group(), fr = solid("#5A5550", { rough: 0.85 }), f = fabric("#E9E4DA"); B(g, o.w, 0.4, o.d, 0.03, fr, 0, 0, 0); B(g, o.w, 0.45, 0.12, 0.03, fr, 0, 0.4, -o.d / 2 + 0.06); for (const s of [-1, 1]) B(g, 0.12, 0.25, o.d, 0.03, fr, s * (o.w / 2 - 0.06), 0.4, 0); B(g, o.w - 0.26, 0.12, o.d - 0.16, 0.05, f, 0, 0.4, 0.04); B(g, o.w - 0.3, 0.35, 0.12, 0.06, f, 0, 0.52, -o.d / 2 + 0.2); return g; }
+function outdoorSofa(o) { const g = new THREE.Group(), fr = solid("#5A5550", { rough: 0.85 }), f = fabric("#E9E4DA"); B(g, o.w, 0.4, o.d, 0.03, fr, 0, 0, 0); B(g, o.w, 0.45, 0.12, 0.03, fr, 0, 0.4, -o.d / 2 + 0.06); for (const s of [-1, 1]) B(g, 0.12, 0.25, o.d, 0.03, fr, s * (o.w / 2 - 0.06), 0.4, 0); S(g, o.w - 0.26, 0.13, o.d - 0.16, 0.05, 0.025, f, 0, 0.4, 0.04); S(g, o.w - 0.3, 0.35, 0.13, 0.1, 0.04, f, 0, 0.52, -o.d / 2 + 0.2); return g; }
 function planter(o) { const g = new THREE.Group(); B(g, o.w, o.h, o.d, 0.02, solid("#45464C", { rough: 0.85 }), 0, 0, 0); for (let k = 0; k < Math.max(2, Math.round(o.w / 0.35)); k++) { const p = mesh(new THREE.IcosahedronGeometry(0.2, 1), solid("#5F7A45", { rough: 0.85 }), -o.w / 2 + 0.2 + k * 0.35, o.h + 0.12, 0); p.scale.y = 0.8; g.add(p); } return g; }
 function bbq(o) { const g = new THREE.Group(), m = metal("#2B2D33", 0.5); legs(g, o.w, o.d, 0.75, 0.04, m, 0.015); B(g, o.w, 0.25, o.d, 0.04, m, 0, 0.75, 0); const lid = mesh(new THREE.CylinderGeometry(o.d / 2, o.d / 2, o.w * 0.9, 20, 1, false, 0, Math.PI), m, 0, 1.0, 0); lid.rotation.z = Math.PI / 2; g.add(lid); return g; }
 function wallArt(o) { const g = new THREE.Group(); B(g, o.w, o.h, 0.03, 0.004, wood("walnut"), 0, 0, 0); const p = mesh(new THREE.PlaneGeometry(o.w - 0.08, o.h - 0.08), solid(o.color || "#D9AFA3", { rough: 0.9 }), 0, o.h / 2, 0.016); g.add(p); const sun = mesh(new THREE.CircleGeometry(Math.min(o.w, o.h) * 0.16, 32), solid("#B8674A", { rough: 0.9 }), 0, o.h * 0.58, 0.017); g.add(sun); return g; }
@@ -613,7 +673,7 @@ export const LIBRARY = {
   stairs: ["Stairs", "Building", buildStairs, 1.0, 3.6, 2.8, "floor"],
   sofa: ["Sofa", "Living", (o) => sofa(o), 2.2, 0.95, 0.8, "floor"],
   sofa_l: ["Corner sofa", "Living", sofaL, 2.8, 1.6, 0.8, "floor"],
-  armchair: ["Armchair", "Living", armchair, 0.8, 0.8, 0.8, "floor"],
+  armchair: ["Armchair", "Living", armchair, 0.8, 0.9, 0.9, "floor"],
   coffee_table: ["Coffee table", "Living", coffeeTable, 1.2, 0.65, 0.4, "floor"],
   coffee_round: ["Round coffee table", "Living", (o) => coffeeTable({ ...o, round: true }), 0.9, 0.9, 0.4, "floor"],
   side_table: ["Side table", "Living", sideTable, 0.45, 0.45, 0.55, "floor"],
@@ -626,7 +686,7 @@ export const LIBRARY = {
   majlis_seat: ["Majlis seating", "Living", majlis, 4.0, 0.8, 0.6, "floor"],
   bench: ["Bench", "Living", bench, 1.4, 0.4, 0.45, "floor"],
   dining_table: ["Dining table", "Dining", diningTable, 1.8, 0.9, 0.75, "floor"],
-  dining_chair: ["Dining chair", "Dining", diningChair, 0.46, 0.5, 0.86, "floor"],
+  dining_chair: ["Dining chair", "Dining", diningChair, 0.46, 0.56, 0.95, "floor"],
   bar_stool: ["Bar stool", "Dining", barStool, 0.4, 0.4, 0.75, "floor"],
   bed_double: ["Double bed", "Bedroom", (o) => bed(o), 1.8, 2.1, 1.05, "floor"],
   bed_single: ["Single bed", "Bedroom", (o) => bed(o), 1.1, 2.05, 1.05, "floor"],
@@ -654,7 +714,7 @@ export const LIBRARY = {
   mirror_led: ["LED mirror", "Bathroom", mirrorLed, 0.6, 0.03, 0.8, "wall", 1.1],
   towel_rail: ["Towel rail", "Bathroom", towelRail, 0.6, 0.08, 0.06, "wall", 1.2],
   exhaust_fan: ["Extractor fan", "Bathroom", exhaustFan, 0.22, 0.04, 0.22, "wall", 2.1],
-  lounge_chair: ["Lounge chair", "Living", loungeChair, 0.75, 0.85, 0.75, "floor"],
+  lounge_chair: ["Lounge chair", "Living", loungeChair, 0.85, 0.95, 0.95, "floor"],
   tv_stand: ["TV on its feet", "Living", tvFeet, 1.45, 0.25, 0.84, "wall", 0.5],
   wall_panels: ["Wall panelling", "Decor", wallPanels, 3.0, 0.02, 2.6, "wall", 0],
   mirror_round: ["Round mirror", "Decor", mirrorRound, 0.9, 0.03, 0.9, "wall", 0.9],

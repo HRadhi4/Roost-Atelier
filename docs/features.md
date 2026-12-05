@@ -26,6 +26,7 @@
 - **Saved views:** save the camera, the section and the plan drawing under a name, open them from Section on any dashboard, and let the Roost 3D Home card start on one.
 - **Real light:** the live sun comes in through the windows with sharp patches and shadows, and on a strong computer the view turns into a real traced render whenever it is still.
 - **Real trees and plants:** scanned olive trees, a broadleaf tree and pot plants with real leaves, lit by the same stored light as the rest of the home.
+- **Real furniture:** chairs, armchairs, poufs, tables, sideboards and shelves are real scanned pieces made to the size you set (legs and frames keep their real thickness). Sofas and beds have soft, filled cushions. Turn *Real piece* off in a piece's settings to use your own fabric and wood.
 
 ### Your work is safe
 - **Saves never get lost:** if Home Assistant restarts or the Wi-Fi drops, the Atelier keeps trying and keeps your changes on the device meanwhile. Closing the page with unsaved changes asks first.

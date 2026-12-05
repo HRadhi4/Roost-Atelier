@@ -43,7 +43,7 @@ import { N8AOPass } from "n8ao";
 import { walls, openingsOn, centroid, inside, planBounds, bounds, ROOM_TYPES, nearestWall } from "./model.js";
 import { floorMaterial, wallMaterial, featureMaterial, solid, wood, glass, metal, fabric, onTextures, terraceMaterial } from "./materials.js";
 import { build as buildItem, dims, DEVICE_LOOKS } from "./furniture.js";
-import { modelCopy } from "./models.js";
+import { modelCopy, fitModel, FURNITURE } from "./models.js";
 import { wallNudge } from "./collide.js";
 import { deviceKind, lightLook, stateOf, kelvinToHex, pretendNext } from "./devices.js";
 import { BakeManager, refreshBaked } from "./bake/index.js";
@@ -709,17 +709,23 @@ export class AtelierEngine {
     if (FULL_HEIGHT.has(it.kind)) g.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.userData.cuttable = true; } });
     if (it.kind === "beam") g.userData.overhead = true;
     mergeParts(g);
-    Object.assign(g.userData, { item: it.id, w: d.w, d: d.d, h: d.h, color: it.color, look: [it.wood, it.metal, it.mat, it.toCeiling].join("|"), H });
+    Object.assign(g.userData, { item: it.id, w: d.w, d: d.d, h: d.h, color: it.color, look: [it.wood, it.metal, it.mat, it.toCeiling, it.real].join("|"), H });
     this.items.add(g);
-    if (SKINS[it.kind] && this.quality !== "low") this.skinItem(g, it, d);
+    if ((SKINS[it.kind] || (FURNITURE[it.kind] && it.real !== false)) && this.quality !== "low") this.skinItem(g, it, d);
   }
   // plants: a real scanned plant is shown; the simple one stays underneath (hidden) so the stored light is the same
   // on every screen, and the real one takes its light from it
+  // furniture: a real piece made to the piece's exact size, the same way
   async skinItem(g, it, d) {
-    const list = SKINS[it.kind], pick = list[[...String(it.id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % list.length];
-    const m = await modelCopy(pick, it.h || d.h, { ownGeometry: true });
+    const F = FURNITURE[it.kind];
+    let m;
+    if (F) m = await fitModel(F[0], F[1], d.w, d.d, d.h);
+    else {
+      const list = SKINS[it.kind], pick = list[[...String(it.id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % list.length];
+      m = await modelCopy(pick, it.h || d.h, { ownGeometry: true });
+      if (m) m.rotation.y = ((it.id.length * 37) % 360) * (Math.PI / 180);
+    }
     if (!m || !g.parent || g.children.some((c) => c.userData.skin)) return;
-    m.rotation.y = ((it.id.length * 37) % 360) * (Math.PI / 180);
     g.traverse((o) => { if (o.isMesh) o.visible = false; });
     m.userData.skin = true; m.traverse((o) => { if (o.isMesh) Object.assign(o.userData, { noBake: true, skin: true, item: it.id }); });
     g.add(m);
@@ -741,7 +747,7 @@ export class AtelierEngine {
   // move one piece without rebuilding the whole home (smooth dragging)
   moveItem(it) {
     const g = this.items?.children.find((c) => c.userData.item === it.id); if (!g) return false;
-    const d = dims(it); if (d.w !== g.userData.w || d.d !== g.userData.d || d.h !== g.userData.h || it.color !== g.userData.color || [it.wood, it.metal, it.mat, it.toCeiling].join("|") !== g.userData.look) return false;
+    const d = dims(it); if (d.w !== g.userData.w || d.d !== g.userData.d || d.h !== g.userData.h || it.color !== g.userData.color || [it.wood, it.metal, it.mat, it.toCeiling, it.real].join("|") !== g.userData.look) return false;
     const H = this.hAt(it.x, it.y); if (H !== g.userData.H && (d.mount === "ceiling" || FULL_HEIGHT.has(it.kind) || it.kind === "fitted_wardrobe")) return false;
     const y = d.mount === "ceiling" ? H : d.mount === "wall" ? d.z : 0;
     g.position.set(it.x, y, it.y); g.rotation.y = ((it.rot || 0) * Math.PI) / 180;

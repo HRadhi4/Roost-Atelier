@@ -3,7 +3,7 @@
 // again later. The order is fixed, so the same home always gets the same numbers on every device.
 import * as THREE from "three";
 
-export const BAKE_VERSION = 14;
+export const BAKE_VERSION = 15;
 export const LM = 0.1; // floors, ceilings and walls keep their light as a fine picture: one value every 10 cm
 export const LMW = 2048; // the width of the stored-light picture (the same as the texture)
 const PROBE = 0.06; // points closer than this (and facing the same way) share one light value

@@ -641,3 +641,5 @@ Quarry 01 (day), Venice Sunset (sunset) and Moonless Golf (night) by Poly Haven,
 
 ==== Plant and tree models (models/*.glb) ====
 Tree Small 02, Island Tree 02, Potted Plant 01, Potted Plant 02, Potted Plant 04, Calathea Orbifolia 01 and Pachira Aquatica 01 by Poly Haven, https://polyhaven.com, released under CC0 (public domain). Made smaller for the web (fewer triangles, WebP textures).
+==== Furniture models (models/*.glb) ====
+Modern Arm Chair 01, Mid Century Lounge Chair, Dining Chair 02, Ottoman 01, Modern Coffee Table 01, Coffee Table Round 01, Side Table 01, Round Wooden Table 01, Wooden Table 02, Modern Wooden Cabinet, Wooden Display Shelves 01, Drawer Cabinet and Outdoor Table Chair Set 01 by Poly Haven, https://polyhaven.com, released under CC0 (public domain). Made smaller for the web (smaller JPEG textures, compressed geometry).
