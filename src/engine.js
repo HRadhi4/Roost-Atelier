@@ -816,7 +816,7 @@ export class AtelierEngine {
       this.root.add(m);
     }
     const slab = new THREE.Mesh(new THREE.BoxGeometry(b.x1 - b.x0 + 0.4, 0.12, b.y1 - b.y0 + 0.4), noLamps(solid("#D6D0C6", { rough: 0.9 }).clone()));
-    slab.position.set((b.x0 + b.x1) / 2, -0.07, (b.y0 + b.y1) / 2); slab.receiveShadow = true; slab.userData.noBake = true; if (!open) this.root.add(slab);
+    slab.position.set((b.x0 + b.x1) / 2, -0.07, (b.y0 + b.y1) / 2); slab.receiveShadow = true; slab.userData.noBake = true; if (!open && this.floor?.rooms?.length) this.root.add(slab); // an empty home shows its lawn, not a dark slab
     this.bounds = b;
   }
   // the garden round the house: a lawn, a paved terrace along the walls, olive trees and cypresses, so windows and

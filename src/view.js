@@ -148,7 +148,7 @@ export class AtelierView {
         const pv = d.querySelector("[data-pv]"); if (u.preview && !pv.firstChild) pv.appendChild(u.preview);
         d.querySelector(".pbar b").style.width = `${Math.round(u.f * 100)}%`; d.querySelector("[data-a]").textContent = t(u.room || "");
       }, ac.signal);
-      d.querySelector(".dlg").innerHTML = `<h3>${t("Room pictures are ready")}</h3><p>${t("Add the Roost Rooms card to your dashboard to see them.")}</p><div class="row"><button data-x class="go">${t("Done")}</button></div>`;
+      d.querySelector(".dlg").innerHTML = `<h3>${t("Room pictures are ready")}</h3><p>${t("Add the Roost Room Box card to your dashboard to see them.")}</p><div class="row"><button data-x class="go">${t("Done")}</button></div>`;
       d.querySelector("[data-x]").onclick = () => d.remove(); this._boxMade = n;
     } catch (err) { d.remove(); if (String(err?.message) !== "cancelled") console.warn("Roost Atelier room pictures:", err); }
     this._boxBusy = false;
@@ -165,7 +165,7 @@ export class AtelierView {
       ${e.section ? `<button data-a="whole"><ra-icon icon="mdi:home-outline"></ra-icon><span>${t("Show the whole home")}</span></button>` : ""}
       <button data-a="lines" class="${e.lineStyle ? "on" : ""}"><ra-icon icon="mdi:cube-outline"></ra-icon><span>${t("Line drawing")}<small>${t("White lines on black, lamps that are on glow")}</small></span></button>
       <button data-a="plan" class="${e.planStyle ? "on" : ""}"><ra-icon icon="mdi:floor-plan-draw"></ra-icon><span>${t("Plan drawing")}<small>${t("Like an architect's floor plan")}</small></span></button>
-      ${this._hass?.user?.is_admin && !e.lost ? `<button data-a="boxpics"><ra-icon icon="mdi:image-multiple-outline"></ra-icon><span>${t("Make room pictures")}<small>${t("For the Roost Rooms card on your dashboard")}</small></span></button>` : ""}
+      ${this._hass?.user?.is_admin && !e.lost ? `<button data-a="boxpics"><ra-icon icon="mdi:image-multiple-outline"></ra-icon><span>${t("Make room pictures")}<small>${t("For the Roost Room Box card on your dashboard")}</small></span></button>` : ""}
       ${views.length || this.onSaveView ? `<h4>${t("Saved views")}</h4>` : ""}
       ${views.map((v, i) => `<button data-view="${i}"><ra-icon icon="mdi:bookmark-view"></ra-icon><span>${esc(v.name)}</span></button>`).join("")}
       ${this.onSaveView ? `<div class="row"><input placeholder="${t("Name this view")}" maxlength="30"><button data-a="save" title="${t("Save this view")}"><ra-icon icon="mdi:content-save-outline"></ra-icon><span>${t("Save")}</span></button></div>` : ""}`;
