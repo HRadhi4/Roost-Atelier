@@ -5,7 +5,7 @@ import { KINDS, tapAction } from "./devices.js";
 import { t, isRtl } from "./i18n.js";
 import { CONTROLS_CSS, controlsHtml, bindControls } from "./controls.js";
 import { inside } from "./model.js";
-import { RenderViewer } from "./renderview.js";
+import { RenderViewer, RENDER_CSS } from "./renderview.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
@@ -137,6 +137,22 @@ export class AtelierView {
     this.rv = new RenderViewer(this.root, { hass: () => this._hass, planId: this.plan.id, floor: this.engine.floorIndex || 0, engine: this.engine, canRender, onClose: () => { this.rv = null; this.drawBar(); } });
     this.drawBar();
   }
+  // the pictures of every room's box for the dashboard card, with a window that shows them being made
+  async makeBoxPictures() {
+    if (this._boxBusy || !this._hass || !this.plan) return; this._boxBusy = true;
+    const d = document.createElement("div"); d.className = "rv"; d.innerHTML = `<style>${RENDER_CSS}</style><div class="dlg"><h3>${t("Making room pictures")}</h3><p class="warn">${t("Please leave this screen open until it finishes.")}</p><div class="card" data-pv></div><div class="pbar"><b></b></div><p data-a></p><div class="row"><button data-x>${t("Cancel")}</button></div></div>`;
+    this.root.appendChild(d); const ac = new AbortController(); d.querySelector("[data-x]").onclick = () => ac.abort();
+    try {
+      const { makeBoxPictures } = await import("./boxpics.js");
+      const n = await makeBoxPictures(this.engine, this._hass, this.plan.id, (u) => {
+        const pv = d.querySelector("[data-pv]"); if (u.preview && !pv.firstChild) pv.appendChild(u.preview);
+        d.querySelector(".pbar b").style.width = `${Math.round(u.f * 100)}%`; d.querySelector("[data-a]").textContent = t(u.room || "");
+      }, ac.signal);
+      d.querySelector(".dlg").innerHTML = `<h3>${t("Room pictures are ready")}</h3><p>${t("Add the Roost Rooms card to your dashboard to see them.")}</p><div class="row"><button data-x class="go">${t("Done")}</button></div>`;
+      d.querySelector("[data-x]").onclick = () => d.remove(); this._boxMade = n;
+    } catch (err) { d.remove(); if (String(err?.message) !== "cancelled") console.warn("Roost Atelier room pictures:", err); }
+    this._boxBusy = false;
+  }
   // ---------------------------------------------------------------- sections: cut a box out, the plan drawing, saved views
   closeSection() { this.secEl?.remove(); this.secEl = null; this.drawBar(); }
   openSection() {
@@ -149,10 +165,12 @@ export class AtelierView {
       ${e.section ? `<button data-a="whole"><ra-icon icon="mdi:home-outline"></ra-icon><span>${t("Show the whole home")}</span></button>` : ""}
       <button data-a="lines" class="${e.lineStyle ? "on" : ""}"><ra-icon icon="mdi:cube-outline"></ra-icon><span>${t("Line drawing")}<small>${t("White lines on black, lamps that are on glow")}</small></span></button>
       <button data-a="plan" class="${e.planStyle ? "on" : ""}"><ra-icon icon="mdi:floor-plan-draw"></ra-icon><span>${t("Plan drawing")}<small>${t("Like an architect's floor plan")}</small></span></button>
+      ${this._hass?.user?.is_admin && !e.lost ? `<button data-a="boxpics"><ra-icon icon="mdi:image-multiple-outline"></ra-icon><span>${t("Make room pictures")}<small>${t("For the Roost Rooms card on your dashboard")}</small></span></button>` : ""}
       ${views.length || this.onSaveView ? `<h4>${t("Saved views")}</h4>` : ""}
       ${views.map((v, i) => `<button data-view="${i}"><ra-icon icon="mdi:bookmark-view"></ra-icon><span>${esc(v.name)}</span></button>`).join("")}
       ${this.onSaveView ? `<div class="row"><input placeholder="${t("Name this view")}" maxlength="30"><button data-a="save" title="${t("Save this view")}"><ra-icon icon="mdi:content-save-outline"></ra-icon><span>${t("Save")}</span></button></div>` : ""}`;
     el.querySelectorAll("[data-room]").forEach((b) => (b.onclick = () => { e.cutRoom(b.dataset.room); this.openSection(); this.drawBar(); }));
+    el.querySelector('[data-a="boxpics"]')?.addEventListener("click", () => { this.closeSection(); this.makeBoxPictures(); });
     el.querySelector('[data-a="cut"]').onclick = () => this.startCut();
     el.querySelector('[data-a="whole"]')?.addEventListener("click", () => { e.setSection(null); this.closeSection(); });
     el.querySelector('[data-a="lines"]').onclick = () => { e.setLineStyle(!e.lineStyle, true); this.openSection(); this.drawBar(); };

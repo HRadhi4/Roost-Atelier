@@ -368,7 +368,12 @@ export class AtelierEngine {
       this.scene.background = bg; undo?.();
       this.renderer.toneMapping = tm; this.renderer.toneMappingExposure = ex;
       if (this.ao) { this.ao.enabled = ao; this.renderPass.enabled = !ao; } if (this.bloom) this.bloom.enabled = bl;
-    } else if (this.section && this.view !== "walk" && !this.busy) {
+    } else if (this.section && this.view !== "walk" && !this.busy) this.drawSection();
+    else this.composer.render();
+    if (this.camMoved || this.anims.size) { this.camMoved = false; this.projectHotspots(); }
+  }
+  // a cut-out part of the home, drawn like a lit model on a plain backdrop
+  drawSection(opt = {}) {
       // the model stands on a plain soft backdrop, with the ground left out
       const bg = this.scene.background, hidden = []; this.scene.background = this._backdrop ||= new THREE.Color("#8F8B83");
       for (const o of this.root.children) if (o.isMesh && o.visible) { hidden.push(o); o.visible = false; }
@@ -380,7 +385,7 @@ export class AtelierEngine {
       const bs = bloom && [bloom.enabled, bloom.threshold, bloom.strength, bloom.radius], aoI = this.ao?.configuration.intensity;
       // with lamps on the daylight steps back (like early evening), so their warm pools show on the walls
       let anyOn = false; for (const rec of this.devices.values()) if (rec.kind === "light" && rec.light?.intensity > 0) { anyOn = true; break; }
-      const dk = anyOn ? 0.5 : 0.85;
+      const dk = opt.evening != null ? (opt.evening ? 0.5 : 0.85) : anyOn ? 0.5 : 0.85;
       r.toneMappingExposure = ex * 0.66; this.scene.environmentIntensity = ei * dk; this.sun.intensity = si * dk; this.hemi.intensity = hi * dk;
       if (bloom) { bloom.enabled = true; bloom.threshold = 2.2; bloom.strength = 0.5; bloom.radius = 0.55; }
       if (this.ao) this.ao.configuration.intensity = 3.4;
@@ -400,8 +405,6 @@ export class AtelierEngine {
       if (bloom) [bloom.enabled, bloom.threshold, bloom.strength, bloom.radius] = bs; if (this.ao) this.ao.configuration.intensity = aoI;
       r.toneMappingExposure = ex; this.scene.environmentIntensity = ei; this.sun.intensity = si; this.hemi.intensity = hi;
       this.scene.background = bg; for (const o of hidden) o.visible = true;
-    } else this.composer.render();
-    if (this.camMoved || this.anims.size) { this.camMoved = false; this.projectHotspots(); }
   }
   setVisible(v) { this.visible = v; if (v) this.request(true); }
 
@@ -1351,6 +1354,8 @@ export class AtelierEngine {
     p.needsUpdate = true; a.pts.material.opacity = 0.5;
     return rec.air.pts.visible;
   }
+  // every lamp fade finished at once (for pictures that are taken right after a switch)
+  settleLights() { for (const [id, fn] of Object.entries(this._anim || {})) if (id[0] === "l" && this.anims.has(fn)) { for (let k = 0; k < 6 && fn(1); k++); this.anims.delete(fn); } }
   animate(id, fn) { this._anim ||= {}; if (this._anim[id]) this.anims.delete(this._anim[id]); this._anim[id] = fn; this.anims.add(fn); this.request(false); }
 
   // ---------------------------------------------------------------- sun and sky
@@ -1667,7 +1672,7 @@ export class AtelierEngine {
     };
     let lo = 2, hi = iso ? 900 : 80; for (let i = 0; i < 22; i++) { const m = (lo + hi) / 2; if (fits(m)) hi = m; else lo = m; }
     if (iso) { this.camera.far = Math.max(this.camera.far, hi * 2 + 100); this.camera.updateProjectionMatrix(); }
-    this.userMoved = true; this.tweenTo(c.clone().addScaledVector(dir, hi), c, fov, 0.8);
+    this.userMoved = true; this.tweenTo(c.clone().addScaledVector(dir, hi), c, fov, this._instant ? 0 : 0.8);
   }
   // where a pointer lands on the floor (plan metres), for drawing the section box
   floorPoint(cx, cy) {
