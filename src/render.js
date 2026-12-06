@@ -127,6 +127,22 @@ export async function unpackRender(buf) {
   return { meta, images };
 }
 
+// one drawn frame of the page (or a moment, where the page is not being drawn)
+const frame = () => new Promise((r) => { const t = setTimeout(r, 50); requestAnimationFrame(() => { clearTimeout(t); r(); }); });
+// how this computer's graphics chip did last time: the piece size it managed, and how fast it traced overall
+const PACE_KEY = "roost_atelier_render_pace";
+const readPace = () => { try { return JSON.parse(localStorage.getItem(PACE_KEY) || "{}") || {}; } catch { return {}; } };
+function paceMemory(chip) { const m = readPace(); return m.chip === chip ? m.px : 0; }
+function savePace(chip, px) { try { localStorage.setItem(PACE_KEY, JSON.stringify({ ...readPace(), chip, px })); } catch {} }
+function saveRate(rate) { try { localStorage.setItem(PACE_KEY, JSON.stringify({ ...readPace(), rate })); } catch {} }
+export function renderRate() { return readPace().rate || 0; }
+// a layer that is all dark: one black pixel
+let _empty = null;
+async function emptyLayer() {
+  if (!_empty) { const c = document.createElement("canvas"); c.width = c.height = 1; const x = c.getContext("2d"); x.fillStyle = "#000"; x.fillRect(0, 0, 1, 1); _empty = await new Promise((r) => c.toBlob(r, "image/webp", 1)); }
+  return _empty;
+}
+
 // one finished layer (linear light, RGBA float, bottom row first) as a log-scaled WebP image
 async function encodeLayer(px, W, H) {
   // the brightest light worth keeping: a little above the brightest 0.2% (a sun patch, a lamp's glow)
@@ -176,9 +192,31 @@ export class RenderJob {
     const pt = new WebGLPathTracer(renderer);
     const gl = renderer.getContext(), dbg = gl.getExtension("WEBGL_debug_renderer_info"), chip = String(dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
     const weak = /Intel|Iris|UHD|HD Graphics|Mali|Adreno|PowerVR|Apple GPU|SwiftShader|llvmpipe|Radeon\(TM\) Graphics|Vega \d+ Graphics/i.test(chip);
-    // pieces small enough that the graphics chip is never busy for long in one go (a stalled chip is reset by the system)
-    const tiles = Math.max(1, Math.ceil(Math.sqrt((W * H) / (weak ? 60000 : 260000))));
-    pt.tiles.set(tiles, tiles); pt.renderScale = 1; pt.bounces = Q.bounces; pt.transmissiveBounces = 4; pt.filterGlossyFactor = 0.35;
+    // the picture is traced in small pieces, one at a time, each waited for before the next: the graphics chip is
+    // never busy for long in one go (a chip that stalls is reset by the system, which blanks the whole page), and the
+    // screen keeps drawing in between. The pieces start small and are resized to take about 30 ms each.
+    const mem = paceMemory(chip);
+    const maxTiles = Math.max(1, Math.floor(Math.min(W, H) / 24));
+    let tiles = Math.max(1, Math.min(maxTiles, Math.ceil(Math.sqrt((W * H) / (mem || (weak ? 12000 : 40000))))));
+    pt.tiles.set(tiles, tiles); pt.renderScale = 1; pt.bounces = weak ? Math.min(4, Q.bounces) : Q.bounces; pt.transmissiveBounces = weak ? 2 : 4; pt.filterGlossyFactor = 0.35;
+    // a batch of pieces is sent, then waited for on the chip: about 40 ms of work at a time
+    let batch = 1, lastMs = 0;
+    const tick = () => new Promise((r) => { const ch = new MessageChannel(); ch.port1.onmessage = () => r(); ch.port2.postMessage(0); });
+    const gpuWait = async () => {
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
+      const t = performance.now();
+      while (gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED) { await tick(); if (performance.now() - t > 20000) break; }
+      gl.deleteSync(sync);
+      return performance.now() - t;
+    };
+    const pace = (ms) => {
+      lastMs = ms;
+      const per = ms / batch;
+      // one piece alone is too much for the chip: smaller pieces
+      if (per > 60 && tiles < maxTiles) { tiles = Math.min(maxTiles, Math.ceil(tiles * Math.sqrt(per / 30))); pt.tiles.set(tiles, tiles); batch = 1; savePace(chip, Math.round((W * H) / (tiles * tiles))); return; }
+      batch = Math.max(1, Math.min(tiles * tiles, Math.round(batch * Math.min(2, Math.max(0.5, 40 / Math.max(1, ms))))));
+    };
+    this.debug = () => ({ tiles, batch, ms: Math.round(lastMs), spp: pt.samples.toFixed(2), ex: ex.toPrecision(3), chip });
     pt.minSamples = 1; pt.renderDelay = 0; pt.fadeDuration = 0; pt.dynamicLowRes = false;
     pt._pathTracer.material.setDefine("RANDOM_TYPE", 0);
     const black = new GradientEquirectTexture(16); black.topColor.set(0); black.bottomColor.set(0); black.update();
@@ -205,6 +243,8 @@ export class RenderJob {
       renderer.setRenderTarget(meterRT); meterQuad.render(renderer); renderer.readRenderTargetPixels(meterRT, 0, 0, 16, 10, meter); renderer.setRenderTarget(null);
       let s = 0, n = 0; for (let i = 0; i < meter.length; i += 4) { const l = 0.2126 * meter[i] + 0.7152 * meter[i + 1] + 0.0722 * meter[i + 2]; if (l > 0) { s += Math.log(l + 1e-6); n++; } }
       if (n) ex = Math.min(1e4, Math.max(1e-6, 0.2 / Math.exp(s / n)));
+      // this chip could not read the light back: a camera's daylight exposure instead
+      else if (ex === 1) ex = 0.2 / Math.max(1e-3, day.L * 0.35);
     };
     // every lamp's glowing parts (their own glow is put back afterwards)
     const glows = new Map();
@@ -215,8 +255,10 @@ export class RenderJob {
       glows.set(rec.dv.id, list);
     }
     const total = shots.length * layers.length;
-    let doneUnits = 0;
+    let doneUnits = 0, builtView = null, scene = null, sun = null, glowKey = null;
     const unclipped = (fn) => { const cp = renderer.clippingPlanes; renderer.clippingPlanes = []; try { return fn(); } finally { renderer.clippingPlanes = cp; } };
+    // the live 3D view stops drawing meanwhile: the graphics chip is all the render's
+    const wasVisible = e.visible; e.setVisible?.(false);
     try {
       for (let si = 0; si < shots.length; si++) {
         const shot = shots[si], cam = new THREE.PerspectiveCamera(shot.cam.fov, W / H, 0.05, 400);
@@ -225,31 +267,48 @@ export class RenderJob {
         // the home as seen from this spot: full walls and ceilings inside, walls cut low from above
         const prevView = e.view; e.view = shot.view; e._wallsOverride = shot.view === "3d" ? "cut" : "full"; e.applyWalls();
         e.scene.userData.baked = !!e.baked;
+        // the home is prepared for tracing once per kind of view (the slow part, done on the computer, not the chip);
+        // every light layer and every spot of a walk-through then reuses it, only the lights and the camera change
+        if (builtView !== shot.view) {
+          this.onUpdate({ f: doneUnits / total, shot: si, shots: shots.length, layer: 0, layers: layers.length, name: shot.name, elapsed: (performance.now() - t0) / 1000, left: null, preparing: true });
+          await wait(60);
+          scene = photoScene(e.scene, { sun: false, sceneLights: false, lamps });
+          sun = new THREE.DirectionalLight(0xffffff, 0); scene.add(sun, sun.target);
+          unclipped(() => pt.setScene(scene, cam)); builtView = shot.view; glowKey = null;
+          await wait(30);
+        } else pt.setCamera(cam);
         for (let li = 0; li < layers.length; li++) {
           if (this.cancelled) throw new Error("cancelled");
           const L = layers[li];
+          // a room's lamps too far from this spot to light it are not traced (an empty layer keeps the order)
+          if (L.kind === "lamps" && shot.view === "walk" && !walk && !L.rooms.includes(shot.room) && !lamps.some((l) => L.lights.includes(l.id) && Math.hypot(l.p[0] - shot.cam.pos[0], l.p[2] - shot.cam.pos[2]) < 4.5)) {
+            blobs.push(await emptyLayer()); enc.push([1, 1]); doneUnits++; continue;
+          }
           // the glowing bulbs and shades: only those of this layer's lamps glow, at full strength
+          const gk = L.kind === "lamps" ? L.id : "none";
           for (const [id, mats] of glows) for (const g of mats) g.m.emissiveIntensity = L.kind === "lamps" && L.lights.includes(id) ? 2.5 : 0;
-          const scene = photoScene(e.scene, { sun: false, sceneLights: false, lamps: L.kind === "lamps" ? lamps.filter((l) => L.lights.includes(l.id)) : [] });
+          scene.traverse((o) => { if (o.isLight && o.userData.lampId != null) o.intensity = L.kind === "lamps" && L.lights.includes(o.userData.lampId) ? o.userData.I : 0; });
+          sun.intensity = 0;
           scene.environment = black; scene.environmentIntensity = 0; scene.background = null;
           if (L.kind === "sky") {
             const real = e.photoSky(1), tex = real?.tex || e.skyTexture || plainSky, mean = real ? real.mean : tex === plainSky ? 0.8 : e.skyMean || 1;
             scene.environment = tex; scene.environmentIntensity = day.L / mean; scene.background = tex; scene.backgroundIntensity = day.L / mean;
           } else if (L.kind === "sun") {
-            const d = L.time === "golden" ? gold : day, sun = new THREE.DirectionalLight(new THREE.Color().fromArray(d.sunColor), d.E * 0.5);
-            sun.position.fromArray(d.sunPos); sun.target.position.fromArray(d.sunTarget); scene.add(sun, sun.target); sun.target.updateMatrixWorld(); sun.updateMatrixWorld();
+            const d = L.time === "golden" ? gold : day;
+            sun.color.fromArray(d.sunColor); sun.intensity = d.E * 0.5;
+            sun.position.fromArray(d.sunPos); sun.target.position.fromArray(d.sunTarget); sun.target.updateMatrixWorld(); sun.updateMatrixWorld();
           }
-          // a layer that cannot light this picture (the sun from above, a room's lamps far away) is still traced:
-          // it is cheap when dark, and keeps every picture's layers the same
-          unclipped(() => { pt.setScene(scene, cam); pt.reset(); });
+          pt.updateLights(); if (gk !== glowKey) { pt.updateMaterials(); glowKey = gk; } pt.updateEnvironment(); pt.reset();
           let lastT = performance.now();
           while (pt.samples < Q.spp) {
             if (this.cancelled) throw new Error("cancelled");
             // the tracer prepares itself on the graphics chip first; samples count only once it really traces
             if (pt.isCompiling) { await wait(40); continue; }
-            unclipped(() => pt.renderSample());
-            // a short breath now and then, so the progress window stays responsive
-            if (performance.now() - (this._breath || 0) > 120) { this._breath = performance.now(); await wait(12); }
+            unclipped(() => { for (let k = 0; k < batch && pt.samples < Q.spp; k++) pt.renderSample(); });
+            // each batch is waited for on the chip before the next is sent; the page gets a moment now and then
+            pace(await gpuWait());
+            // let the page draw a frame now and then (waiting for the chip alone never gives it the chance)
+            if (performance.now() - (this._breath || 0) > 80) { await frame(); this._breath = performance.now(); }
             if (performance.now() - lastT > 350) {
               lastT = performance.now();
               const f = (doneUnits + Math.min(1, pt.samples / Q.spp)) / total, el = (performance.now() - t0) / 1000;
@@ -272,6 +331,8 @@ export class RenderJob {
         }
         e.view = prevView; e._wallsOverride = null; e.applyWalls(); e.fitSun();
       }
+      // how fast this computer traced, so the next estimate is its own
+      saveRate((Q.spp * W * H * shots.length * layers.length) / Math.max(1, (performance.now() - t0) / 1000));
       const lights = Object.fromEntries(lamps.map((l) => [l.id, l.entity]));
       const meta = {
         v: 1, kind: job.kind, name: job.name || (walk ? "Walk-through" : "Pictures"), created: Date.now(), quality: job.quality, W, H,
@@ -283,7 +344,7 @@ export class RenderJob {
       return packRender(meta, blobs);
     } finally {
       for (const mats of glows.values()) for (const g of mats) g.m.emissiveIntensity = g.was;
-      e.request?.(true);
+      if (wasVisible) e.setVisible?.(true); e.request?.(true);
       pt.dispose(); den.dispose(); add.dispose(); show.dispose(); meterQuad.dispose(); clean.dispose(); acc.dispose(); meterRT.dispose(); black.dispose?.(); plainSky.dispose?.();
       renderer.dispose(); renderer.forceContextLoss?.();
     }

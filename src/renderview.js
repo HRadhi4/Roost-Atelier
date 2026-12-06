@@ -2,7 +2,7 @@
 // they are in Home Assistant right now (or all on, or all off). Mixing the light layers takes a moment; nothing is
 // traced here, so it is smooth on any screen. People who can change the home also start new renders from here.
 import { t, isRtl } from "./i18n.js";
-import { unpackRender, RenderJob, QUALITY } from "./render.js";
+import { unpackRender, RenderJob, QUALITY, renderRate } from "./render.js";
 import { ROOM_TYPES } from "./model.js";
 
 export const RENDER_CSS = `
@@ -31,7 +31,7 @@ export const RENDER_CSS = `
 .rv .card .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .rv .card .warn{background:#2A2140;border:1px solid #6D4BFF;border-radius:12px;padding:10px 12px;color:#E4DCFF}
 .rv .card canvas{position:static!important;inset:auto!important;width:100%!important;height:auto!important;aspect-ratio:16/10;object-fit:contain;border-radius:12px;background:#000;display:block}
-.rv .bar{height:8px;border-radius:6px;background:#262B46;overflow:hidden}.rv .bar b{display:block;height:100%;width:0;background:#8B6CFF}
+.rv .pbar{height:8px;border-radius:6px;background:#262B46;overflow:hidden}.rv .pbar b{display:block;height:100%;width:0;background:#8B6CFF}
 .rv .nums{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;color:#AEB5E0}
 .rv .go{background:#6D4BFF;color:#fff}
 `;
@@ -247,7 +247,10 @@ export class RenderViewer {
       // a rough guide: how long a strong graphics card takes; a laptop's own chip takes several times longer
       const px = kind === "walk" ? Q.wW * Q.wH : Q.W * Q.H, layers = kind === "walk" ? 3 : 3 + Math.min(6, chosen);
       const shots = kind === "walk" ? Math.max(8, Math.round((chosen * 4.5) / Q.step)) : chosen + 1;
-      return fmt(((shots * layers * Q.spp * px) / 1.1e9) * 1.25);
+      // this computer's own speed from its last render, otherwise a mid-range graphics card's; plus getting each kind
+      // of view ready
+      const rate = renderRate() || 6e7;
+      return fmt((shots * layers * Q.spp * px) / rate + (kind === "walk" ? 15 : 25));
     };
     const d = this.dialog(`<h3>${t("New render")}</h3>
       <p>${t("A render is traced light, like V-Ray: it takes a while, but it is done once. After that it can be shown by day, at sunset or at night, with the lamps as they really are, on any screen.")}</p>
@@ -257,7 +260,7 @@ export class RenderViewer {
       <p data-est></p>
       <div class="warn">${t("While it renders, please leave this screen open and don't use Home Assistant on this computer: the graphics card is busy. You can cancel at any time.")}</div>
       <div class="row"><span class="sp"></span><button data-cancel>${t("Cancel")}</button><button class="go" data-start><ra-icon icon="mdi:camera-iris"></ra-icon>${t("Start rendering")}</button></div>`);
-    const upd = () => { d.querySelector("[data-est]").textContent = `${t("About")} ${est()} ${t("on a computer with a graphics card")}`; };
+    const upd = () => { d.querySelector("[data-est]").textContent = `${t("About")} ${est()} ${t(renderRate() ? "on this computer" : "on a computer with a graphics card")}`; };
     d.querySelectorAll("[data-kind]").forEach((b) => (b.onclick = () => { kind = b.dataset.kind; d.querySelectorAll("[data-kind]").forEach((x) => x.classList.toggle("on", x === b)); upd(); }));
     d.querySelectorAll("[data-qual]").forEach((b) => (b.onclick = () => { q = b.dataset.qual; d.querySelectorAll("[data-qual]").forEach((x) => x.classList.toggle("on", x === b)); upd(); }));
     d.querySelectorAll("[data-room]").forEach((c) => (c.onchange = upd)); upd();
@@ -270,15 +273,20 @@ export class RenderViewer {
   async render(job) {
     this.stop();
     const d = this.dialog(`<h3>${t("Rendering")}</h3><div class="warn">${t("Please don't use Home Assistant on this computer until it finishes, and keep this screen open.")}</div>
-      <div data-pv></div><div class="bar"><b></b></div><div class="nums"><span data-a></span><span data-b></span></div><div class="nums"><span data-c></span><span data-d></span></div>
+      <div data-pv></div><div class="pbar"><b></b></div><div class="nums"><span data-a></span><span data-b></span></div><div class="nums"><span data-c></span><span data-d></span></div>
       <div class="row"><span class="sp"></span><button data-stop>${t("Cancel")}</button></div>`);
     let lock = null; try { lock = await navigator.wakeLock?.request("screen"); } catch {}
+    // the clock keeps moving even while the home is being got ready
+    const t0 = performance.now(); let last = null;
+    d.querySelector("[data-a]").textContent = t("Getting the home ready…");
+    const tick = setInterval(() => { d.querySelector("[data-c]").textContent = `${t("Time so far")} ${fmt((performance.now() - t0) / 1000)}`; if (!last) d.querySelector("[data-d]").textContent = t("Working out the time left…"); }, 1000);
     const run = (this.job = new RenderJob(this.o.engine, job, (u) => {
+      last = u;
+      if (window.__atelierDebug && run.debug) { let dbg = d.querySelector("[data-dbg]"); if (!dbg) { dbg = document.createElement("p"); dbg.dataset.dbg = ""; dbg.style.cssText = "font:11px monospace;opacity:.7;word-break:break-all"; d.querySelector(".row").before(dbg); } dbg.textContent = JSON.stringify(run.debug()); }
       const pv = d.querySelector("[data-pv]"); if (u.preview && !pv.firstChild) pv.appendChild(u.preview);
-      d.querySelector(".bar b").style.width = `${(u.f * 100).toFixed(1)}%`;
-      d.querySelector("[data-a]").textContent = `${t(job.kind === "walk" ? "Picture" : "Picture")} ${u.shot + 1} / ${u.shots}${u.name ? ` · ${t(u.name)}` : ""}`;
+      d.querySelector(".pbar b").style.width = `${(u.f * 100).toFixed(1)}%`;
+      d.querySelector("[data-a]").textContent = u.preparing ? t("Getting the home ready…") : `${t("Picture")} ${u.shot + 1} / ${u.shots}${u.name ? ` · ${t(u.name)}` : ""}`;
       d.querySelector("[data-b]").textContent = `${t("Light layer")} ${u.layer + 1} / ${u.layers}`;
-      d.querySelector("[data-c]").textContent = `${t("Time so far")} ${fmt(u.elapsed)}`;
       d.querySelector("[data-d]").textContent = u.left != null ? `${t("About")} ${fmt(u.left)} ${t("left")}` : t("Working out the time left…");
     }));
     d.querySelector("[data-stop]").onclick = () => run.cancel();
@@ -292,7 +300,7 @@ export class RenderViewer {
       const stopped = String(err.message).includes("cancelled");
       d.querySelector(".card").innerHTML = `<h3>${t(stopped ? "Render cancelled" : "The render stopped")}</h3><p>${stopped ? t("Nothing was saved.") : `${t("The graphics card couldn't finish it. Try Quick quality, or fewer rooms.")} (${esc(err.message)})`}</p><div class="row"><span class="sp"></span><button data-ok>${t("OK")}</button></div>`;
       d.querySelector("[data-ok]").onclick = () => d.remove();
-    } finally { this.job = null; try { await lock?.release(); } catch {} }
+    } finally { clearInterval(tick); this.job = null; try { await lock?.release(); } catch {} }
   }
   close() { this.job?.cancel(); this.stop(); for (const f of this.cache?.values() || []) f.forEach((b) => b.close()); this.mixer?.dispose(); this.el.remove(); this.o.onClose?.(); }
 }

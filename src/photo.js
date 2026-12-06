@@ -8,9 +8,10 @@ import { denoise, aiAvailable } from "./ai/denoise.js";
 // The tracer mixes up colours on objects made of several materials, so it gets its own copy of the
 // home where every surface is a separate object with one material.
 // a lamp that shines all round, as two soft half-lights (up and down): the tracer gives soft shadows only to spot lights
-function softPoint(out, color, I, p, radius) {
+function softPoint(out, color, I, p, radius, id) {
   for (const up of [1, -1]) {
     const l = new THREE.SpotLight(color, I, 0, Math.PI / 2 - 0.001, 0.02, 2); l.radius = radius;
+    if (id != null) { l.userData.lampId = id; l.userData.I = I; }
     l.position.set(p[0], p[1], p[2]); l.target.position.set(p[0], p[1] + up, p[2]);
     out.add(l.target); l.target.updateMatrixWorld(); out.add(l); l.updateMatrixWorld();
   }
@@ -53,9 +54,10 @@ export function photoScene(src, { sun = true, lampCap = 0, lamps = null, sceneLi
     // every lamp gives light from a small glowing area (a bulb, a shade), not a single point, so its shadows are soft
     if (L.cone) { I = L.lm / (2 * Math.PI * (1 - Math.cos(L.cone))); l = new THREE.SpotLight(c, I, 0, Math.min(1.4, L.cone * 1.15), 0.5, 2); l.radius = 0.035; }
     else if (L.down >= 0.7) { I = L.lm / Math.PI; l = new THREE.SpotLight(c, I, 0, 1.5, 1, 2); l.radius = 0.07; }
-    else { I = L.lm / (4 * Math.PI); if (lampCap > 0) I *= lampCap / (lampCap + I / 1.44); softPoint(out, c, I, L.p, 0.06); continue; }
+    else { I = L.lm / (4 * Math.PI); if (lampCap > 0) I *= lampCap / (lampCap + I / 1.44); softPoint(out, c, I, L.p, 0.06, L.id); continue; }
     if (lampCap > 0) l.intensity *= lampCap / (lampCap + I / 1.44);
     l.position.set(...L.p); l.updateMatrixWorld();
+    l.userData.lampId = L.id; l.userData.I = l.intensity;
     if (l.isSpotLight) { l.target.position.set(L.p[0] + L.dir[0], L.p[1] + L.dir[1], L.p[2] + L.dir[2]); out.add(l.target); l.target.updateMatrixWorld(); }
     out.add(l);
   }
