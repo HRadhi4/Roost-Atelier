@@ -181,6 +181,91 @@ class PhotoView(HomeAssistantView):
         return web.json_response({"ok": True})
 
 
+MAX_RENDER = 400 * 1024 * 1024
+
+
+class RenderView(HomeAssistantView):
+    """Finished renders (still pictures and walk-throughs), kept as raw light layers so every screen can show
+    them by day, at sunset or at night, with the lights as they really are."""
+
+    url = "/api/roost_atelier/render/{key}"
+    name = "api:roost_atelier:render"
+
+    def _path(self, hass, key: str) -> Path:
+        return folder(hass) / "renders" / f"{key}.rrn"
+
+    async def get(self, request: web.Request, key: str) -> web.StreamResponse:
+        hass = request.app[KEY_HASS]
+        if not PHOTO_KEY.match(key):
+            return web.Response(status=400)
+        path = self._path(hass, key)
+        if not await hass.async_add_executor_job(path.is_file):
+            return web.Response(status=404)
+        return web.FileResponse(path, headers={"Cache-Control": "private, no-cache", "Content-Type": "application/octet-stream", "X-Content-Type-Options": "nosniff"})
+
+    async def post(self, request: web.Request, key: str) -> web.Response:
+        hass = request.app[KEY_HASS]
+        if not request["hass_user"].is_admin:
+            return web.Response(status=403)
+        if not PHOTO_KEY.match(key):
+            return web.Response(status=400)
+        if (request.content_length or 0) > MAX_RENDER:
+            return web.Response(status=413)
+        path = self._path(hass, key)
+        tmp = path.with_suffix(".tmp")
+        await hass.async_add_executor_job(lambda: path.parent.mkdir(parents=True, exist_ok=True))
+        # written as it arrives (a walk-through can be large), then checked and put in place
+        size = 0
+        f = await hass.async_add_executor_job(tmp.open, "wb")
+        try:
+            async for chunk in request.content.iter_chunked(1 << 20):
+                size += len(chunk)
+                if size > MAX_RENDER:
+                    raise ValueError("too large")
+                await hass.async_add_executor_job(f.write, chunk)
+        except ValueError:
+            await hass.async_add_executor_job(f.close)
+            await hass.async_add_executor_job(tmp.unlink)
+            return web.Response(status=413)
+        await hass.async_add_executor_job(f.close)
+        head = await hass.async_add_executor_job(lambda: tmp.read_bytes()[:4] if tmp.stat().st_size >= 8 else b"")
+        if head != b"RRN1":
+            await hass.async_add_executor_job(tmp.unlink)
+            return web.Response(status=400, text="Not a render")
+        await hass.async_add_executor_job(tmp.replace, path)
+        return web.json_response({"stored": size})
+
+    async def delete(self, request: web.Request, key: str) -> web.Response:
+        hass = request.app[KEY_HASS]
+        if not request["hass_user"].is_admin:
+            return web.Response(status=403)
+        if not PHOTO_KEY.match(key):
+            return web.Response(status=400)
+        path = self._path(hass, key)
+        await hass.async_add_executor_job(lambda: path.unlink(missing_ok=True))
+        return web.json_response({"ok": True})
+
+
+class RenderListView(HomeAssistantView):
+    """The renders of one home."""
+
+    url = "/api/roost_atelier/renders/{plan}"
+    name = "api:roost_atelier:renders"
+
+    async def get(self, request: web.Request, plan: str) -> web.Response:
+        hass = request.app[KEY_HASS]
+        if not PHOTO_KEY.match(plan):
+            return web.Response(status=400)
+
+        def scan() -> list[dict]:
+            base = folder(hass) / "renders"
+            if not base.is_dir():
+                return []
+            return [{"key": p.stem, "size": p.stat().st_size, "updated": p.stat().st_mtime} for p in sorted(base.glob(f"{plan}_*.rrn"))]
+
+        return web.json_response(await hass.async_add_executor_job(scan))
+
+
 def list_photos(hass, prefix: str) -> list[dict]:
     base = folder(hass) / "photos"
     if not base.is_dir():
@@ -214,7 +299,7 @@ def cleanup(hass, used: set[str], plan_ids: set[str]) -> dict[str, int]:
     for p in base.iterdir():
         if p.is_file() and NAME.match(p.name) and p.name not in used and p.stat().st_mtime < day_ago:
             drop(p)
-    for sub, suffix in (("light", ".rab.gz"), ("photos", ".jpg")):
+    for sub, suffix in (("light", ".rab.gz"), ("photos", ".jpg"), ("renders", ".rrn")):
         d = base / sub
         if not d.is_dir():
             continue

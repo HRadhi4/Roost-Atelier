@@ -15,7 +15,7 @@ function softPoint(out, color, I, p, radius) {
     out.add(l.target); l.target.updateMatrixWorld(); out.add(l); l.updateMatrixWorld();
   }
 }
-export function photoScene(src, { sun = true, lampCap = 0, lamps = null } = {}) {
+export function photoScene(src, { sun = true, lampCap = 0, lamps = null, sceneLights = true } = {}) {
   const out = new THREE.Scene();
   src.updateMatrixWorld(true);
   src.traverseVisible((o) => {
@@ -33,7 +33,7 @@ export function photoScene(src, { sun = true, lampCap = 0, lamps = null } = {}) 
           add(part, o.material[grp.materialIndex]);
         }
       } else add(o.geometry, o.material);
-    } else if (o.isLight && !o.isAmbientLight && !o.isHemisphereLight && o.intensity > 0 && (sun || !o.isDirectionalLight) && !(lamps && o.userData.lamp)) {
+    } else if (sceneLights && o.isLight && !o.isAmbientLight && !o.isHemisphereLight && o.intensity > 0 && (sun || !o.isDirectionalLight) && !(lamps && o.userData.lamp)) {
       const l = o.clone(false);
       // with baked light the live lamps only carry half their light (their shine); photos need all of it
       if (o.isPointLight && src.userData.baked) l.intensity *= 2;

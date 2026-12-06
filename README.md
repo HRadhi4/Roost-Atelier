@@ -72,6 +72,7 @@ Works on computers, tablets and phones, in English, Arabic (right to left), Span
 3. [Light that looks like your real home](docs/tutorials/03-light.md)
 4. [Put your home on a dashboard](docs/tutorials/04-dashboard.md)
 5. [Sections, plan drawings and devices joined to furniture](docs/tutorials/05-sections.md)
+6. [Renders: realistic pictures and walk-throughs](docs/tutorials/06-renders.md)
 
 ---
 

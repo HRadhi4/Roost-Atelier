@@ -5,6 +5,7 @@ import { KINDS, tapAction } from "./devices.js";
 import { t, isRtl } from "./i18n.js";
 import { CONTROLS_CSS, controlsHtml, bindControls } from "./controls.js";
 import { inside } from "./model.js";
+import { RenderViewer } from "./renderview.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
@@ -81,13 +82,6 @@ export class AtelierView {
     this.engine.on("tap", (hit) => this.tap(hit));
     this.engine.on("hold", (hit) => hit.device && this.more(hit.device));
     this.engine.on("section", () => this.drawBar());
-    // On a strong computer the dashboard shows the real render by itself whenever the view is still (light traced
-    // bounce by bounce, like V-Ray); moving drops back to the live view at once. The Photo button turns it off.
-    this.engine.on("built", () => {
-      if (this._autoTried || this.editing) return; this._autoTried = true;
-      const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
-      if (this.plan?.settings?.trace !== false && this.engine.quality === "high" && !coarse) { this.photoOn = true; this.engine.setPhoto(true); this.drawBar(); }
-    });
     this.engine.on("built", () => { if (this.startView && !this._started) { this._started = true; const v = (this.plan?.settings?.views || []).find((x) => x.name === this.startView); if (v) this.engine.useView(v); } });
     this.engine.on("view", () => { this.drawBar(); if (this.openId) this.open(this.openId); });
     // a tap anywhere else closes the pop-up (the side panel stays until closed)
@@ -108,7 +102,7 @@ export class AtelierView {
     if (wx !== this._wx) { this._wx = wx; this.engine.setWeather(wx); }
     const sun = h.states["sun.sun"];
     if (sun !== this._sun) { this._sun = sun; this.engine.setSun(this.plan.settings?.sun === false ? null : sun); }
-    if (changed) { this._last = states; this.engine.setStates(states); if (this.openId) this.refreshPanel(); }
+    if (changed) { this._last = states; this.engine.setStates(states); if (this.openId) this.refreshPanel(); this.rv?.update(); }
   }
   setPlan(plan, floor = 0) {
     this.plan = plan;
@@ -125,10 +119,19 @@ export class AtelierView {
     const bar = this.root.querySelector(".bar"), v = this.engine.view || "3d";
     const views = [["3d", "mdi:cube-outline", "3D"], ["top", "mdi:floor-plan", "Top"], ["walk", "mdi:walk", "Walk"]];
     bar.innerHTML = `<div class="grp">${views.map(([k, i, l]) => `<button data-v="${k}" class="${v === k ? "on" : ""}" title="${t(l)}"><ra-icon icon="${i}"></ra-icon><span class="lbl">${t(l)}</span></button>`).join("")}</div>
-      <div class="grp"><button data-s class="${this.engine.section || this.engine.planStyle || this.secEl ? "on" : ""}" title="${t("Section")}"><ra-icon icon="mdi:box-cut"></ra-icon><span class="lbl">${t("Section")}</span></button><button data-p class="${this.photoOn ? "on" : ""}" title="${t("Photo")}"><ra-icon icon="mdi:camera-iris"></ra-icon><span class="lbl">${t("Photo")}</span></button></div>`;
+      <div class="grp"><button data-s class="${this.engine.section || this.engine.planStyle || this.secEl ? "on" : ""}" title="${t("Section")}"><ra-icon icon="mdi:box-cut"></ra-icon><span class="lbl">${t("Section")}</span></button><button data-p class="${this.rv ? "on" : ""}" title="${t("Renders")}"><ra-icon icon="mdi:movie-open-outline"></ra-icon><span class="lbl">${t("Renders")}</span></button></div>`;
     bar.querySelectorAll("[data-v]").forEach((b) => (b.onclick = () => { this.engine.userMoved = false; this.engine.frame(b.dataset.v); }));
-    bar.querySelector("[data-p]").onclick = () => { this.photoOn = !this.photoOn; this.engine.setPhoto(this.photoOn); this.drawBar(); };
+    bar.querySelector("[data-p]").onclick = () => (this.rv ? this.rv.close() : this.openRenders());
     bar.querySelector("[data-s]").onclick = () => (this.secEl ? this.closeSection() : this.openSection());
+  }
+  // ---------------------------------------------------------------- renders: finished pictures and walk-throughs
+  openRenders() {
+    if (!this._hass || !this.plan) return;
+    // only someone who can change the home, on a computer (not a phone or tablet), starts a render
+    const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+    const canRender = !!this._hass.user?.is_admin && !coarse && !this.engine.lost;
+    this.rv = new RenderViewer(this.root, { hass: () => this._hass, planId: this.plan.id, floor: this.engine.floorIndex || 0, engine: this.engine, canRender, onClose: () => { this.rv = null; this.drawBar(); } });
+    this.drawBar();
   }
   // ---------------------------------------------------------------- sections: cut a box out, the plan drawing, saved views
   closeSection() { this.secEl?.remove(); this.secEl = null; this.drawBar(); }

@@ -19,7 +19,7 @@ Tap the home's name at the top (on a phone, the house button) to choose where to
 
 - **Left:** the tools. Each one has its name under it.
 - **Middle:** the plan, seen from above. Room names sit on small cards, and every wall shows its length.
-- **Next to it:** the live 3D home. Buttons at the bottom switch between **3D**, **Top**, **Walk** (stand inside a room) and **Photo**.
+- **Next to it:** the live 3D home. Buttons at the bottom switch between **3D**, **Top**, **Walk** (stand inside a room), **Section** and **Renders**.
 - **Right:** the settings for whatever you picked.
 - **Top:** undo and redo, the levels (**G**, **1**, **+**), the layout (plan, both, or 3D), **Try it**, help and settings.
 

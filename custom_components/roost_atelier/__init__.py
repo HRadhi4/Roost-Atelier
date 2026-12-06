@@ -14,7 +14,7 @@ from datetime import timedelta
 
 from .const import DOMAIN, PANEL_URL, URL_BASE
 from .storage import PlanStore
-from .uploads import BakeView, FileView, PhotoView, UploadView, cleanup
+from .uploads import BakeView, FileView, PhotoView, RenderListView, RenderView, UploadView, cleanup
 from .textures import ModelView, SkyView, TextureView
 from . import websocket as ws
 
@@ -39,6 +39,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.http.register_view(FileView())
         hass.http.register_view(BakeView())
         hass.http.register_view(PhotoView())
+        hass.http.register_view(RenderView())
+        hass.http.register_view(RenderListView())
         hass.http.register_view(TextureView())
         hass.http.register_view(SkyView())
         hass.http.register_view(ModelView())

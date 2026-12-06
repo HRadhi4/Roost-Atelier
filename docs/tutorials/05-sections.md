@@ -2,7 +2,7 @@
 
 ## Look into one part of the home
 
-1. In the 3D view, press **Section** (next to Photo).
+1. In the 3D view, press **Section** (next to Renders).
 2. Press **Cut a box**. The view turns to look from above.
 3. Drag over the rooms you want to see. Everything outside the box is cut away and the view comes in close.
 4. To see everything again, open **Section** and press **Show the whole home**.

@@ -200,6 +200,11 @@ const UI = {
   magnify: O(10, 10, 6) + P("M14.5 14.5L21 21"),
   "magnify-plus-outline": O(10, 10, 6) + P("M14.5 14.5L21 21M10 7v6M7 10h6"),
   // a box cut out of the home, the plan drawing, saved views and an opening in a wall
+  // renders: making one, playing a walk-through, and the time of day it is shown at
+  "movie-open-outline": R(3, 8, 18, 12, 1.5) + P("M3 8l3-4h14l-3 4M9 4l-3 4M15 4l-3 4") + P("M10 11.5v5l4-2.5z"),
+  "weather-sunset": P("M3 18h18M6 21h12") + P("M7 18a5 5 0 0 1 10 0") + P("M12 8v3M5.6 10.6l1.8 1.8M18.4 10.6l-1.8 1.8M2 15h2M20 15h2"),
+  "weather-night": P("M19 15.5A8 8 0 0 1 8.5 5a8 8 0 1 0 10.5 10.5z") + D(17, 5, 0.8) + D(20, 9, 0.6),
+  "clock-outline": O(12, 12, 9) + P("M12 7v5l3.5 2"),
   "box-cut": P("M4 8l8-4 8 4v8l-8 4-8-4z") + P("M4 8l8 4 8-4M12 12v8") + P("M2 3l3 3M22 3l-3 3"),
   "floor-plan-draw": R(3, 3, 18, 18, 1) + P("M3 12h7M14 12h7M12 3v6M12 15v6") + P("M10 12a4 4 0 0 1 4-4"),
   "bookmark-view": P("M6 3h12v18l-6-4-6 4z") + O(12, 10, 2.5),
