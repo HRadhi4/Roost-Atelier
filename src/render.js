@@ -371,7 +371,6 @@ export class RenderJob {
     const sx = shotCanvas.getContext("2d", { willReadFrequently: true });
     const grab = () => { sx.imageSmoothingEnabled = true; sx.imageSmoothingQuality = "high"; sx.clearRect(0, 0, W, H); sx.drawImage(r.domElement, 0, 0, W, H); };
     e.setVisible(false); e.busy = true;
-    const bloomWas = e.bloom?.enabled; if (e.bloom) e.bloom.enabled = false;
     // the soft look is the live view's own clean light (as before the stored light is ready): the stored light is
     // set aside meanwhile and put back afterwards
     const hadBake = e.baked && e.bakeMgr.data, tm = r.toneMapping;
@@ -409,7 +408,7 @@ export class RenderJob {
     } finally {
       e.opts.forceTime = was.ft; e.view = was.view; e._wallsOverride = null; e.applyWalls(); e.fitSun();
       cam.position.copy(was.pos); cam.quaternion.copy(was.q); cam.fov = was.fov; cam.updateProjectionMatrix();
-      e.busy = false; if (e.bloom) e.bloom.enabled = bloomWas;
+      e.busy = false;
       if (hadBake) { stage("soft:reapply"); r.toneMapping = tm; e.bakeMgr.apply(e.bakeMgr.data); }
       stage("soft:done");
       e.resize(); if (was.vis) e.setVisible(true); e.request(true);
