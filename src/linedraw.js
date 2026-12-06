@@ -58,20 +58,27 @@ export class LineStyle {
         gl_FragColor = vec4(s / w, 1.0);
       }`, { tM: { value: null }, dir: { value: new THREE.Vector2() } });
     this.mix = quad(`
-      uniform sampler2D tE, tM, tB, tB2; varying vec2 vUv;
+      uniform sampler2D tE, tM, tB, tB2, tG; uniform vec3 lp[12]; uniform float lk[12]; uniform int ln; uniform float zOff, tanF, aspect, any; uniform vec3 warm; varying vec2 vUv;
       void main() {
-        float e = texture2D(tE, vUv).r; vec3 fill = texture2D(tM, vUv).rgb, glow = texture2D(tB, vUv).rgb * 0.9 + texture2D(tB2, vUv).rgb * 1.3;
-        float lit = clamp(max(glow.r, glow.g) * 2.5, 0.0, 1.0);
-        vec3 ink = mix(vec3(0.96), vec3(1.0, 0.93, 0.45), lit * 0.8);
-        vec3 col = fill * 0.92 + glow * 0.55;
-        col = mix(col, ink, e * (1.0 - 0.55 * step(0.2, max(fill.r, fill.g))));
+        float e = texture2D(tE, vUv).r; vec3 fill = texture2D(tM, vUv).rgb, halo = texture2D(tB, vUv).rgb * 0.8 + texture2D(tB2, vUv).rgb * 1.1;
+        // the pool of light each lamp throws on the walls, floor and furniture around it
+        vec4 g = texture2D(tG, vUv); float pool = 0.0;
+        if (g.a < 400.0) {
+          float z = g.a + zOff; vec3 n = g.xyz * 2.0 - 1.0, P = vec3((vUv.x * 2.0 - 1.0) * tanF * aspect * z, (vUv.y * 2.0 - 1.0) * tanF * z, -z);
+          for (int i = 0; i < 12; i++) { if (i >= ln) break; vec3 d = lp[i] - P; float r2 = dot(d, d); pool += lk[i] * max(0.0, dot(n, d * inversesqrt(r2 + 1e-4)) * 0.75 + 0.25) / (1.0 + r2 * 1.6 + r2 * r2 * 0.5); }
+        }
+        pool = 1.0 - exp(-pool * 1.25);
+        vec3 col = warm * pool * (0.25 + 0.75 * pool) * 0.7 + fill * 0.95 + halo * 0.6;
+        float lit = clamp(pool * 1.3 + max(halo.r, halo.g) * 2.0 + any * 0.55, 0.0, 1.0);
+        vec3 ink = mix(vec3(0.95), vec3(1.0, 0.84, 0.48), lit);
+        col = mix(col, ink, e * (1.0 - 0.6 * step(0.2, max(fill.r, fill.g))));
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
-      }`, { tE: { value: null }, tM: { value: null }, tB: { value: null }, tB2: { value: null } });
+      }`, { tE: { value: null }, tM: { value: null }, tB: { value: null }, tB2: { value: null }, tG: { value: null }, lp: { value: Array.from({ length: 12 }, () => new THREE.Vector3()) }, lk: { value: new Array(12).fill(0) }, ln: { value: 0 }, zOff: { value: 0 }, tanF: { value: 1 }, aspect: { value: 1 }, any: { value: 0 }, warm: { value: new THREE.Color(1.0, 0.55, 0.06) } });
     this.quadMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.edge); this.quadMesh.frustumCulled = false;
     this.quadScene = new THREE.Scene(); this.quadScene.add(this.quadMesh); this.quadCam = new THREE.Camera();
     this.black = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide });
-    this.yellow = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.82, 0.08), side: THREE.DoubleSide });
+    this.yellow = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.74, 0.07), side: THREE.DoubleSide });
     this.strip = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.62, 0.56, 0.02), side: THREE.DoubleSide });
   }
   pass(mat, target) { const r = this.e.renderer; this.quadMesh.material = mat; r.setRenderTarget(target); r.render(this.quadScene, this.quadCam); }
@@ -83,7 +90,13 @@ export class LineStyle {
     e.wallsG.traverse((o) => {
       if (!o.isMesh || !o.userData.wall || !o.userData.cutGeo) return;
       let low = true;
-      if (b) { o.geometry = o.userData.fullGeo; o.position.y = o.userData.fullY; o.updateMatrixWorld(); box.setFromObject(o).getCenter(c); c.x = Math.min(b.x1, Math.max(b.x0, c.x)); c.z = Math.min(b.y1, Math.max(b.y0, c.z)); const ex = Math.abs(c.x - cx) / Math.max(0.1, (b.x1 - b.x0) / 2), ez = Math.abs(c.z - cz) / Math.max(0.1, (b.y1 - b.y0) / 2); low = ex > ez ? (c.x - cx) * dx > 0 : (c.z - cz) * dz > 0; }
+      if (b) {
+        o.geometry = o.userData.fullGeo; o.position.y = o.userData.fullY; o.updateMatrixWorld(); box.setFromObject(o);
+        const alongZ = box.max.x - box.min.x < box.max.z - box.min.z; box.getCenter(c);
+        // a wall along one side of the cut-out: low if that side is towards you. One standing inside it: low.
+        const hx = (b.x1 - b.x0) / 2, hz = (b.y1 - b.y0) / 2, off = alongZ ? (c.x - cx) / hx : (c.z - cz) / hz;
+        low = Math.abs(off) < 0.6 ? true : alongZ ? off * dx > 0 : off * dz > 0;
+      }
       if (low) { o.geometry = o.userData.cutGeo; o.position.y = o.userData.cutY; } else { o.geometry = o.userData.fullGeo; o.position.y = o.userData.fullY; }
       o.userData.lineLow = low;
     });
@@ -110,12 +123,23 @@ export class LineStyle {
       on.add(rec);
       if (rec.mount === "ceiling" && e.view !== "walk") { const room = e.roomOf({ x: rec.dv.x, z: rec.dv.y }); if (room) litRooms.add(room); }
     }
-    const glowing = new Set();
-    for (const rec of on) { rec.obj?.traverse((o) => { if (o.isMesh && o.name === "glow") glowing.add(o); }); for (const g of rec.linkGlows || []) glowing.add(g); }
+    const glowing = new Set(), L = [], bb = new THREE.Box3(), bc = new THREE.Vector3(), V = e.camera.matrixWorldInverse;
+    for (const rec of on) {
+      const pend = rec.look === "pendant" || rec.look === "chandelier";
+      if (rec.obj && (rec.mount !== "ceiling" || pend)) {
+        // the shade and bulb: the top of a standing lamp, the bottom of a hanging one
+        bb.setFromObject(rec.obj); const y0 = bb.min.y, h = Math.max(0.01, bb.max.y - bb.min.y), mb = new THREE.Box3();
+        rec.obj.traverse((o) => { if (!o.isMesh) return; if (o.name === "glow") return glowing.add(o); mb.setFromObject(o).getCenter(bc); const f = (bc.y - y0) / h; if (pend ? f < 0.45 : f > 0.62) glowing.add(o); });
+      } else rec.obj?.traverse((o) => { if (o.isMesh && o.name === "glow") glowing.add(o); });
+      for (const g of rec.linkGlows || []) glowing.add(g);
+      // where its light falls from (in the camera's own frame), and how strong
+      const st = e.lightLevel?.(rec) ?? 1, p = (rec.lightPos ? rec.lightPos.clone() : rec.obj ? bb.setFromObject(rec.obj).getCenter(new THREE.Vector3()) : new THREE.Vector3(rec.dv.x, 1.2, rec.dv.y));
+      if (rec.mount === "ceiling" && !pend && e.view !== "walk") p.y = Math.min(p.y, 2.1);
+      if (L.length < 12) L.push({ p: p.applyMatrix4(V), k: (rec.mount === "ceiling" && !pend ? 0.8 : 1) * st });
+    }
     e.scene.traverse((o) => {
       if (!o.isMesh || !o.visible) return;
       if (glowing.has(o)) return put(o, this.yellow);
-      if (o.userData.wall && litRooms.size && this.wallLit(o, litRooms)) return put(o, Array.isArray(o.material) ? o.material.map((m, i) => (i === 2 ? this.strip : this.black)) : this.black);
       put(o, Array.isArray(o.material) ? o.material.map(() => this.black) : this.black);
     });
     e.scene.overrideMaterial = null; r.setClearColor(0x000000, 1); r.setRenderTarget(this.rtM); r.clear(); r.render(e.scene, e.camera);
@@ -129,7 +153,7 @@ export class LineStyle {
     this.pass(this.edge, this.rtE);
     const B = (src, pair, k) => { this.blur.uniforms.tM.value = src; this.blur.uniforms.dir.value.set(k / pair[0].width, 0); this.pass(this.blur, pair[0]); this.blur.uniforms.tM.value = pair[0].texture; this.blur.uniforms.dir.value.set(0, k / pair[0].height); this.pass(this.blur, pair[1]); };
     B(this.rtM.texture, this.rtB, 1.2); B(this.rtB[1].texture, this.rtB2, 1.5);
-    const u = this.mix.uniforms; u.tE.value = this.rtE.texture; u.tM.value = this.rtM.texture; u.tB.value = this.rtB[1].texture; u.tB2.value = this.rtB2[1].texture;
+    const u = this.mix.uniforms; u.tE.value = this.rtE.texture; u.tM.value = this.rtM.texture; u.tB.value = this.rtB[1].texture; u.tB2.value = this.rtB2[1].texture; u.tG.value = this.rtG.texture; u.ln.value = L.length; u.any.value = L.length ? 1 : 0; L.forEach((l, i) => { u.lp.value[i].copy(l.p); u.lk.value[i] = l.k; }); u.zOff.value = GEO.uniforms.zOff.value; u.tanF.value = Math.tan(THREE.MathUtils.degToRad(e.camera.fov / 2)); u.aspect.value = W / H;
     this.pass(this.mix, null);
     r.setClearColor(cc, ca); r.toneMapping = tm;
   }
