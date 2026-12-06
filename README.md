@@ -101,6 +101,8 @@ Free and open source under the [MIT License](LICENSE).
 
 The bundled open-source libraries keep their own licences. See `custom_components/roost_atelier/frontend/THIRD-PARTY-LICENSES.txt`.
 
+Some furniture models come from the [Amazon Berkeley Objects](https://amazon-berkeley-objects.s3.amazonaws.com/index.html) dataset (credit: Amazon.com, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), made smaller for the web. Trees, plants and other furniture come from [Poly Haven](https://polyhaven.com) (CC0).
+
 ## For developers
 
 ```bash

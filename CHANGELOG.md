@@ -3,6 +3,7 @@
 Every version of Roost Atelier, newest first. Update from HACS, then restart Home Assistant.
 
 ## 0.24.0 — 2026-12-05
+- **Real sofas, beds and more.** Sofas, corner sofas, double and single beds, wardrobes, chests of drawers, bar stools, office chairs and desks are now real products scanned by Amazon (Amazon Berkeley Objects, CC BY 4.0). A wide wardrobe is made of several real units side by side. New beds, bar stools and office chairs start at the real pieces' size.
 - **Real furniture.** Armchairs, lounge chairs, dining chairs, poufs, coffee tables, side tables, dining tables, sideboards, TV units, cube shelves and the outdoor table set are now real scanned pieces (Poly Haven, CC0) with their own leather, wood, marble and metal. Each one is made to the exact size you set: only its middle is stretched, so legs, arms and frames keep their real thickness. Turn *Real piece* off in a piece's settings to go back to the simple one in your own fabric and wood.
 - **Soft, filled cushions.** Sofas, corner sofas, beds, the majlis, day beds, chaise longues and outdoor sofas are rebuilt with full, rounded cushions that dome in the middle. Sofas get two scatter cushions in a matching shade; beds get an upholstered headboard with soft channels, a duvet falling over the mattress, a folded-back sheet, sleeping pillows and upright cushions.
 - **One run of wood grain across a front.** Doors, drawers and panels side by side carry one continuous run of grain, like a real veneered wardrobe, instead of each repeating the same patch.

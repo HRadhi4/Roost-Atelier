@@ -43,7 +43,7 @@ import { N8AOPass } from "n8ao";
 import { walls, openingsOn, centroid, inside, planBounds, bounds, ROOM_TYPES, nearestWall } from "./model.js";
 import { floorMaterial, wallMaterial, featureMaterial, solid, wood, glass, metal, fabric, onTextures, terraceMaterial } from "./materials.js";
 import { build as buildItem, dims, DEVICE_LOOKS } from "./furniture.js";
-import { modelCopy, fitModel, FURNITURE } from "./models.js";
+import { modelCopy, fitPiece, FURNITURE } from "./models.js";
 import { wallNudge } from "./collide.js";
 import { deviceKind, lightLook, stateOf, kelvinToHex, pretendNext } from "./devices.js";
 import { BakeManager, refreshBaked } from "./bake/index.js";
@@ -719,7 +719,7 @@ export class AtelierEngine {
   async skinItem(g, it, d) {
     const F = FURNITURE[it.kind];
     let m;
-    if (F) m = await fitModel(F[0], F[1], d.w, d.d, d.h);
+    if (F) m = await fitPiece(F, d.w, d.d, d.h);
     else {
       const list = SKINS[it.kind], pick = list[[...String(it.id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % list.length];
       m = await modelCopy(pick, it.h || d.h, { ownGeometry: true });

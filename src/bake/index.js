@@ -428,35 +428,62 @@ export class BakeManager {
   }
   // a real (scanned) model standing in for a simple piece: each of its points takes the stored light of the
   // nearest point of the simple piece underneath, which is what the bake measured
+  // A real piece takes its light from the simple piece it stands in for. Its shape differs (cushions, gaps, legs),
+  // so each point looks round itself for simple-piece points facing the same way and takes the best lit of them:
+  // a point never picks up the dark of a crevice or of the inside of the simple shape.
   applySkin(skin, proxy) {
-    const pts = [], ids = [], rooms = [], v = new THREE.Vector3();
+    const pts = [], nrm = [], ids = [], rooms = [], v = new THREE.Vector3(), nv = new THREE.Vector3(), nm = new THREE.Matrix3();
     proxy.updateMatrixWorld(true);
     proxy.traverse((m) => {
       if (!m.isMesh || m.userData.skin || !m.geometry.attributes.bakeId) return;
-      const P = m.geometry.attributes.position, B = m.geometry.attributes.bakeId, R = m.geometry.attributes.bakeRoom;
-      for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld); pts.push(v.x, v.y, v.z); ids.push(B.getX(i)); rooms.push(R ? R.getX(i) : 0); }
+      const P = m.geometry.attributes.position, N = m.geometry.attributes.normal, B = m.geometry.attributes.bakeId, R = m.geometry.attributes.bakeRoom;
+      nm.getNormalMatrix(m.matrixWorld);
+      for (let i = 0; i < P.count; i++) {
+        v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld); pts.push(v.x, v.y, v.z);
+        if (N) { nv.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); nrm.push(nv.x, nv.y, nv.z); } else nrm.push(0, 1, 0);
+        ids.push(B.getX(i)); rooms.push(R ? R.getX(i) : 0);
+      }
     });
     if (!ids.length) return false;
+    // how much light each stored point gets in all (every layer added up)
+    const meta = this.data?.meta, by = this.data?.bytes, WR = meta ? meta.W * meta.R : 0, lit = new Map();
+    const bright = (id) => {
+      if (!by) return 1; if (lit.has(id)) return lit.get(id);
+      let t = 0; for (let l = 0; l < meta.L; l++) { const q = (l * WR + id) * 4; if (by[q + 3]) t += Math.max(by[q], by[q + 1], by[q + 2]) * 2 ** (by[q + 3] - 136); }
+      lit.set(id, t); return t;
+    };
     const C = 0.12, key = (x, y, z) => `${Math.floor(x / C)},${Math.floor(y / C)},${Math.floor(z / C)}`, grid = new Map();
     for (let i = 0; i < ids.length; i++) { const k = key(pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2]); (grid.get(k) || grid.set(k, []).get(k)).push(i); }
-    const near = (x, y, z) => {
+    const pick = (x, y, z, nx, ny, nz) => {
       const cx = Math.floor(x / C), cy = Math.floor(y / C), cz = Math.floor(z / C);
+      let best = -1, bs = -1, near = -1, nd = Infinity;
       for (let r = 0; r < 12; r++) {
-        let best = -1, bd = Infinity;
         for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) for (let c = -r; c <= r; c++) {
           if (Math.max(Math.abs(a), Math.abs(b), Math.abs(c)) !== r) continue;
-          const l = grid.get(`${cx + a},${cy + b},${cz + c}`); if (!l) continue;
-          for (const i of l) { const d = (pts[i * 3] - x) ** 2 + (pts[i * 3 + 1] - y) ** 2 + (pts[i * 3 + 2] - z) ** 2; if (d < bd) { bd = d; best = i; } }
+          const lst = grid.get(`${cx + a},${cy + b},${cz + c}`); if (!lst) continue;
+          for (const i of lst) {
+            const d = Math.sqrt((pts[i * 3] - x) ** 2 + (pts[i * 3 + 1] - y) ** 2 + (pts[i * 3 + 2] - z) ** 2);
+            if (d < nd) { nd = d; near = i; }
+            const dot = nrm[i * 3] * nx + nrm[i * 3 + 1] * ny + nrm[i * 3 + 2] * nz; if (dot < 0.25 || d > 0.3) continue;
+            const sc = bright(ids[i]) * dot * (1 - d / 0.35);
+            if (sc > bs) { bs = sc; best = i; }
+          }
         }
-        if (best >= 0) return best;
+        // once a close point is found, look one ring further for a better lit one facing the same way, then stop
+        if (near >= 0 && r >= 2) break;
       }
-      return 0;
+      return best >= 0 ? best : Math.max(0, near);
     };
     skin.updateMatrixWorld(true);
     skin.traverse((o) => {
       if (!o.isMesh) return;
-      const P = o.geometry.attributes.position, bid = new Float32Array(P.count), brm = new Float32Array(P.count);
-      for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld); const j = near(v.x, v.y, v.z); bid[i] = ids[j]; brm[i] = rooms[j]; }
+      const P = o.geometry.attributes.position, N = o.geometry.attributes.normal, bid = new Float32Array(P.count), brm = new Float32Array(P.count);
+      nm.getNormalMatrix(o.matrixWorld);
+      for (let i = 0; i < P.count; i++) {
+        v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld);
+        if (N) nv.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); else nv.set(0, 1, 0);
+        const j = pick(v.x, v.y, v.z, nv.x, nv.y, nv.z); bid[i] = ids[j]; brm[i] = rooms[j];
+      }
       o.geometry.setAttribute("bakeId", new THREE.BufferAttribute(bid, 1)); o.geometry.setAttribute("bakeRoom", new THREE.BufferAttribute(brm, 1));
       if (!o.userData.liveMaterial) o.userData.liveMaterial = o.material;
       const mats = o.userData.liveMaterial; o.material = Array.isArray(mats) ? mats.map((x) => bakedMaterial(x)) : bakedMaterial(mats, false);

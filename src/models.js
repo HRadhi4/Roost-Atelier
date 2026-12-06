@@ -15,6 +15,10 @@ export const FURNITURE = {
   side_table: ["side_table_01", 0], dining_round: ["round_wooden_table_01", 0], dining_table: ["wooden_table_02", 0],
   sideboard: ["modern_wooden_cabinet", 0], tv_unit: ["modern_wooden_cabinet", 0], cube_shelf: ["wooden_display_shelves_01", -90],
   outdoor_dining: ["outdoor_table_chair_set_01", 0],
+  // real products scanned by Amazon (Amazon Berkeley Objects, CC BY 4.0)
+  sofa: ["abo_B07QFP4ZN5", 0], sofa_l: ["abo_B07BWK59ND", 0], bed_double: ["abo_B07B4ZM575", 0], bed_single: ["abo_B07B4ZM575", 0],
+  wardrobe: ["abo_B07GFFPKFV", 0, { tile: true }], dresser: ["abo_B075YZ16V7", 0], bar_stool: ["abo_B07TXPXV12", 0],
+  office_chair: ["abo_B082BLFMRC", 0], desk: ["abo_B07B7DL32P", 0],
 };
 const cache = new Map();
 let loaderP = null;
@@ -66,6 +70,21 @@ export async function modelCopy(key, height, { ownGeometry = false, materials } 
 // a real piece made exactly w × d × h (front towards +z), with its own geometry. Only the middle of the piece is
 // stretched: the outer edges (legs, arms, frames, a table top's thickness) keep their real size, so a longer
 // table gets a longer top, not fatter legs.
+// a tall unit wider than the real one is made of several real units side by side (a wide wardrobe gets more doors,
+// not wider ones)
+export async function fitPiece(F, w, d, h) {
+  const [file, yaw, opt = {}] = F;
+  if (opt.tile) {
+    const m = await loadModel(file); if (!m) return null;
+    const sz = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3()), mw = yaw % 180 ? sz.z : sz.x, n = Math.max(1, Math.round(w / mw));
+    if (n > 1) {
+      const g = new THREE.Group();
+      for (let i = 0; i < n; i++) { const p = await fitModel(file, yaw, w / n - 0.004, d, h); if (!p) return null; p.position.x = -w / 2 + (i + 0.5) * (w / n); g.add(p); }
+      return g;
+    }
+  }
+  return fitModel(file, yaw, w, d, h);
+}
 export async function fitModel(file, yaw, w, d, h) {
   const m = await loadModel(file); if (!m) return null;
   m.updateMatrixWorld(true);
