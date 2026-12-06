@@ -733,6 +733,11 @@ export class AtelierEngine {
         const hinge = new THREE.Group(); hinge.position.set(side * (width / 2 - fw), 0, 0); hinge.name = "leaf"; hinge.userData.side = side; hinge.userData.swing = op.swing >= 0 ? 1 : -1;
         const leaf = new THREE.Mesh(new THREE.BoxGeometry(lw - fw * (op.double ? 1 : 2), op.height - fw, 0.04), mat); leaf.position.set(-side * (lw - fw * (op.double ? 1 : 2)) / 2, (op.height - fw) / 2, 0); leaf.castShadow = true; leaf.receiveShadow = true;
         hinge.add(leaf);
+        // raised panels on both faces (two tall above, two short below), like a real panelled door
+        { const pw = lw - fw * (op.double ? 1 : 2), ph = op.height - fw, cx = -side * pw / 2, cols = pw > 0.6 ? 2 : 1, cw = (pw - 0.1 * (cols + 1)) / cols;
+          for (const [y0, hh] of [[0.14, ph * 0.3], [0.14 + ph * 0.3 + 0.1, ph - ph * 0.3 - 0.36]]) for (let c = 0; c < cols; c++) for (const fz of [-1, 1]) {
+            const pm = new THREE.Mesh(new THREE.BoxGeometry(cw, hh, 0.012), mat); pm.position.set(cx - pw / 2 + 0.1 + cw / 2 + c * (cw + 0.1), y0 + hh / 2, fz * 0.024); pm.castShadow = false; pm.receiveShadow = true; hinge.add(pm);
+          } }
         const handle = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, 0.05), metal("#C9A35A", 0.3)); handle.position.set(-side * (lw - 0.14), 1.0, 0.04); hinge.add(handle);
         g.add(hinge);
       }

@@ -105,6 +105,12 @@ const ITEMS = {
   outdoor_sofa: R(3, 9, 18, 8, 1) + P("M3 13h18M6 9V6h12v3M5 17v2.5M19 17v2.5M7 13V9M17 13V9"),
   bbq: P("M4 10h16a8 8 0 0 1-16 0zM7 16.5L5 21M17 16.5l2 4.5M12 18v3M8 3c-1 1.5 1 2-0 3.5M12 3c-1 1.5 1 2 0 3.5M16 3c-1 1.5 1 2 0 3.5"),
   floor_lamp: P("M8 3h8l2 6H6zM12 9v11M8 21h8"),
+  fireplace: R(3, 4, 18, 3, 0.5) + P("M5 7v13M19 7v13M3 20h18M8 20v-7a4 4 0 0 1 8 0v7M12 19c-1.5 0-2-1-2-2s1-1.5 1-3c1.5 1 3 2 3 3.5S13.5 19 12 19z"),
+  radiator: R(3, 6, 18, 11, 1) + P("M7 6v11M11 6v11M15 6v11M5 17v3M19 17v3"),
+  wall_socket: R(3, 6, 18, 12, 2) + P("M8 10v1.5M6.5 14h3M16 10v1.5M14.5 14h3"),
+  light_switch: R(5, 4, 14, 16, 2) + R(10, 8, 4, 8, 1) + P("M10 12h4"),
+  roman_blind: P("M3 4h18M5 4v5c2.5 1 4.5 1 7 0s4.5-1 7 0V4M5 9v4c2.5 1 4.5 1 7 0s4.5-1 7 0V9M5 13v7h14v-7"),
+  fan_light: P("M12 2v5") + O(12, 9, 2) + P("M10 9C7 7 4 7 2.5 8.5c1 2 4 2.5 7.5 1.5M14 9c3-2 6-2 7.5-.5-1 2-4 2.5-7.5 1.5M9.5 13a2.5 2.5 0 0 0 5 0z"),
   pendant_lamp: P("M12 2v7M6 15a6 6 0 0 1 12 0zM10.5 18a1.5 1.5 0 0 0 3 0"),
   chandelier: P("M12 2v5M5 10c0 3 3 4 7 4s7-1 7-4M5 10V8M19 10V8M12 14v3M9 13.5l-1 3M15 13.5l1 3") + O(5, 7, 1) + O(19, 7, 1) + O(12, 18, 1),
   // everyday pieces added later: living, lights, dining, kitchen, office, hall, laundry, bathroom, fitness, outdoor
