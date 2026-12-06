@@ -36,21 +36,36 @@ export async function makeBoxPictures(engine, hass, planId, onProgress = () => {
       const day = shot({ evening: false }); cx.putImageData(day, 0, 0); const dayB = await jpeg(cv, 0.9);
       const eve = shot({ evening: true }); cx.putImageData(eve, 0, 0); const eveB = await jpeg(cv, 0.9);
       // where every device of the room sits in the picture (0..1), so the card can put its button and its motion there
-      const v = new THREE.Vector3(), box = new THREE.Box3(), devices = [];
+      const v = new THREE.Vector3(), size = new THREE.Vector3(), box = new THREE.Box3(), devices = [], boxes = e.deviceBoxes();
+      // only what belongs to this room: inside it, or on its walls
+      const near = (x, y) => {
+        const P = room.pts; let inside = false, best = Infinity;
+        for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+          const [ax, ay] = P[j], [bx, by] = P[i];
+          if ((ay > y) !== (by > y) && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside;
+          const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+          best = Math.min(best, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+        }
+        return inside || best < 0.4;
+      };
       for (const d of e.devices.values()) {
-        if (!inBox(d)) continue;
-        if (d.obj) box.setFromObject(d.obj).getCenter(v); else v.set(d.dv.x, 1.2, d.dv.y);
-        const size = d.obj ? box.getSize(new THREE.Vector3()) : new THREE.Vector3(0.3, 0.3, 0.3);
+        if (!inBox(d) || d.kind === "person") continue;
+        const bx = boxes[d.dv.id];
+        if (bx) { box.min.set(bx[0], bx[1], bx[2]); box.max.set(bx[3], bx[4], bx[5]); box.getCenter(v); box.getSize(size); }
+        else { v.set(d.dv.x, d.dv.z ?? 1.2, d.dv.y); size.set(0.3, 0.3, 0.3); }
+        if (!near(v.x, v.z) && !near(d.dv.x, d.dv.y)) continue;
         const p = v.clone().project(cam), q = v.clone().add(new THREE.Vector3(0, Math.max(size.x, size.y, size.z) / 2, 0)).project(cam);
+        if (Math.abs(p.x) > 0.98 || Math.abs(p.y) > 0.98) continue;
         devices.push({ id: d.dv.id, entity: d.dv.entity || "", kind: d.kind, look: d.look || "", name: d.dv.name || "", x: +((p.x + 1) / 2).toFixed(4), y: +((1 - p.y) / 2).toFixed(4), r: +Math.max(0.02, Math.abs(q.y - p.y) / 2).toFixed(4) });
       }
-      // one glow per lamp: the evening room with only that lamp on, less the evening room
+      // one glow per lamp: the evening room with only that lamp on, less the evening room (and a little more, so no
+      // faint haze is left round the room)
       let n = 0;
       for (const d of lights.filter(inBox)) {
         if (signal?.aborted) throw new Error("cancelled");
         e.pretend(d.dv.id, true);
         const on = shot({ evening: true }), a = on.data, z = eve.data; let sum = 0;
-        for (let i = 0; i < a.length; i += 4) { const R = Math.max(0, a[i] - z[i]), G = Math.max(0, a[i + 1] - z[i + 1]), B = Math.max(0, a[i + 2] - z[i + 2]); a[i] = R; a[i + 1] = G; a[i + 2] = B; a[i + 3] = 255; sum += R + G + B; }
+        for (let i = 0; i < a.length; i += 4) { const R = Math.max(0, a[i] - z[i] - 4), G = Math.max(0, a[i + 1] - z[i + 1] - 4), B = Math.max(0, a[i + 2] - z[i + 2] - 4); a[i] = R; a[i + 1] = G; a[i + 2] = B; a[i + 3] = 255; sum += R + G + B; }
         e.pretend(d.dv.id, false);
         const dev = devices.find((x) => x.id === d.dv.id);
         if (sum / (W * H) > 0.15 && dev) { cx.putImageData(on, 0, 0); await put(`boxl-${clean(room.id)}-${n}`, await jpeg(cv, 0.82)); dev.glow = n++; onProgress({ f: done / total, room: room.name, preview: cv }); await frame(); }

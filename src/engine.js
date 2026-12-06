@@ -1668,7 +1668,8 @@ export class AtelierEngine {
     const cam = this.camera.clone(); cam.fov = fov; cam.far = 4000; cam.updateProjectionMatrix();
     const v = new THREE.Vector3(), fits = (d) => {
       cam.position.copy(c).addScaledVector(dir, d); cam.lookAt(c); cam.updateMatrixWorld(true);
-      return corners.every((p) => { v.copy(p).project(cam); return Math.abs(v.x) < 0.94 && Math.abs(v.y) < 0.84 && v.z < 1; });
+      const mx = this._instant ? 0.96 : 0.94, my = this._instant ? 0.93 : 0.84; // room pictures for the card fill their frame
+      return corners.every((p) => { v.copy(p).project(cam); return Math.abs(v.x) < mx && Math.abs(v.y) < my && v.z < 1; });
     };
     let lo = 2, hi = iso ? 900 : 80; for (let i = 0; i < 22; i++) { const m = (lo + hi) / 2; if (fits(m)) hi = m; else lo = m; }
     if (iso) { this.camera.far = Math.max(this.camera.far, hi * 2 + 100); this.camera.updateProjectionMatrix(); }
