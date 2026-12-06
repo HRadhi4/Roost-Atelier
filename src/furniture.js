@@ -203,7 +203,7 @@ function diningChair(o) {
 }
 function barStool(o) { const g = new THREE.Group(); C(g, 0.18, 0.17, 0.06, fabric(o.color || "#45464C"), 0, 0.68, 0, 24); C(g, 0.02, 0.02, 0.68, metal("#1B1B1F"), 0, 0, 0, 8); C(g, 0.2, 0.2, 0.02, metal("#1B1B1F"), 0, 0, 0); const r = mesh(new THREE.TorusGeometry(0.15, 0.008, 6, 24), metal("#1B1B1F"), 0, 0.28, 0); r.rotation.x = Math.PI / 2; g.add(r); return g; }
 function bed(o) {
-  const g = new THREE.Group(), wd = wood(o.wood || "oak"), f = fabric(o.color || "#E9E6F0"), frame = fabric(o.head || "#8E8C92"), white = fabric("#F7F5F2");
+  const g = new THREE.Group(), wd = wood(o.wood || "oak"), f = fabric(o.color || "#C8CDBD"), frame = fabric(o.head || "#8E8C92"), white = fabric("#F7F5F2");
   const w = o.w, d = o.d, top = Math.max(0.9, o.h);
   legs(g, w, d, 0.08, 0.08, wd, 0.02);
   // upholstered base, and a headboard of soft vertical channels
@@ -217,6 +217,8 @@ function bed(o) {
   S(g, w + 0.03, 0.3, dz, 0.06, 0.03, f, 0, 0.29, d / 2 - dz / 2 + 0.015);
   S(g, w + 0.04, 0.05, 0.2, 0.025, 0.018, white, 0, 0.57, d / 2 - dz + 0.1);
   S(g, w + 0.06, 0.035, d * 0.24, 0.015, 0.01, fabric(o.throw || "#6D5BB0"), 0, 0.585, d / 2 - d * 0.14);
+  // a quilted look: soft ridges across the comforter
+  for (let i = 1; i < 4; i++) S(g, w + 0.035, 0.012, 0.03, 0.006, 0.004, f, 0, 0.588, d / 2 - dz + 0.2 + (i * (dz - 0.3)) / 4);
   // sleeping pillows, and two upright cushions in front of them
   const n = w > 1.3 ? 2 : 1, pw = Math.min(0.68, w / n - 0.08);
   for (let i = 0; i < n; i++) {
@@ -296,7 +298,28 @@ function bathtub(o) {
   return g;
 }
 function shower(o) { const g = new THREE.Group(); B(g, o.w, 0.04, o.d, 0.01, porcelain(), 0, 0, 0); const gl = glass(); const p1 = mesh(new THREE.BoxGeometry(o.w, 1.95, 0.01), gl, 0, 1.0, o.d / 2); g.add(p1); C(g, 0.012, 0.012, 1.2, chrome(), o.w / 2 - 0.12, 0.9, -o.d / 2 + 0.04, 8); C(g, 0.1, 0.1, 0.015, chrome(), o.w / 2 - 0.25, 2.05, -o.d / 2 + 0.2, 24); return g; }
-function toilet(o) { const g = new THREE.Group(), p = porcelain(); B(g, 0.38, 0.4, 0.5, 0.15, p, 0, 0, 0.04); B(g, 0.4, 0.04, 0.5, 0.18, p, 0, 0.4, 0.05); B(g, 0.38, 0.38, 0.16, 0.04, p, 0, 0.42, -0.24); B(g, 0.06, 0.012, 0.03, 0.006, chrome(), 0, 0.81, -0.24); return g; }
+function toilet(o) {
+  // a close-coupled toilet: an oval bowl that narrows to its foot, a rim, a seat with its lid down, and a cistern
+  const g = new THREE.Group(), p = porcelain(), seatM = solid("#FBFBFA", { rough: 0.25, clear: 0.6 }), V = (x, y) => new THREE.Vector2(x, y);
+  const lathe = (pts, sx, sz, x, y, z, mat = p) => { const m = mesh(new THREE.LatheGeometry(pts, 40), mat, x, y, z); m.scale.set(sx, 1, sz); g.add(m); return m; };
+  // the foot and the bowl (wider at the top, longer front to back)
+  lathe([V(0, 0), V(0.115, 0), V(0.12, 0.02), V(0.1, 0.1), V(0.105, 0.2), V(0.15, 0.3), V(0.185, 0.37), V(0.19, 0.395), V(0.17, 0.4), V(0.15, 0.39), V(0.12, 0.3), V(0.05, 0.22), V(0, 0.21)], 1, 1.32, 0, 0, 0.07);
+  // water in the bowl
+  const wtr = mesh(new THREE.CircleGeometry(0.075, 28), solid("#CFE3EA", { rough: 0.05, clear: 1 }), 0, 0.235, 0.09); wtr.rotation.x = -Math.PI / 2; wtr.scale.set(1, 1.3, 1); g.add(wtr);
+  // the seat (a ring) and the closed lid over it
+  const seat = mesh(new THREE.TorusGeometry(0.15, 0.028, 12, 44), seatM, 0, 0.412, 0.07); seat.rotation.x = Math.PI / 2; seat.scale.set(1.12, 1.42, 0.45); g.add(seat);
+  lathe([V(0, 0.018), V(0.12, 0.018), V(0.17, 0.012), V(0.182, 0.004), V(0.18, 0), V(0, 0)], 1.02, 1.3, 0, 0.428, 0.07, seatM);
+  // hinges, and the block that joins bowl and cistern
+  for (const sx of [-1, 1]) C(g, 0.012, 0.012, 0.03, chrome(), sx * 0.075, 0.415, -0.165, 12);
+  B(g, 0.3, 0.4, 0.14, 0.05, p, 0, 0, -0.2);
+  // the cistern, a little wider at the top, with its lid and the flush button
+  B(g, 0.37, 0.36, 0.17, 0.035, p, 0, 0.4, -0.235);
+  B(g, 0.39, 0.035, 0.19, 0.016, p, 0, 0.755, -0.235);
+  C(g, 0.026, 0.026, 0.008, chrome(), 0, 0.79, -0.235, 24); C(g, 0.011, 0.011, 0.004, chrome(), -0.008, 0.798, -0.235, 16);
+  // the two floor fixings
+  for (const sx of [-1, 1]) C(g, 0.009, 0.009, 0.012, chrome(), sx * 0.1, 0.03, 0.02, 10).rotation.z = Math.PI / 2;
+  return g;
+}
 function basin(o) { const g = new THREE.Group(); B(g, o.w, 0.5, o.d, 0.01, wood(o.wood || "walnut"), 0, 0.3, 0); B(g, o.w, 0.03, o.d, 0.008, marbleTop(), 0, 0.8, 0); C(g, 0.2, 0.17, 0.12, porcelain(), 0, 0.83, 0.02, 32); C(g, 0.012, 0.012, 0.22, chrome(), 0, 0.83, -o.d / 2 + 0.07, 8); B(g, o.w * 0.8, 0.7, 0.02, 0.01, solid("#D8E4EA", { rough: 0.02, metal: 1 }), 0, 1.15, -o.d / 2 + 0.01); return g; }
 function mirror(o) { const g = new THREE.Group(); B(g, o.w, o.h, 0.03, 0.01, brass(), 0, 0, 0); B(g, o.w - 0.05, o.h - 0.05, 0.01, 0.005, solid("#D8E4EA", { rough: 0.02, metal: 1 }), 0, 0.025, 0.015); return g; }
 function bench(o) { const g = new THREE.Group(); B(g, o.w, 0.05, o.d, 0.01, wood(o.wood || "oak"), 0, 0.4, 0); for (const s of [-1, 1]) B(g, 0.05, 0.4, o.d - 0.04, 0.01, wood(o.wood || "oak"), s * (o.w / 2 - 0.08), 0, 0); return g; }
