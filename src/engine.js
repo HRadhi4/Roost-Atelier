@@ -1,6 +1,7 @@
 // The 3D home: builds the model from the plan, lights it like the real thing, and keeps it smooth.
 // It only draws when something changes (or moves), lowers its sharpness while you drag, and can refine
 // into a photo-real image when left alone (photo mode).
+import { LineStyle } from "./linedraw.js";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
@@ -351,6 +352,8 @@ export class AtelierEngine {
     if (this.baked) { GARDEN.gSunDir.value.copy(this.sun.position).sub(this.sun.target.position).normalize().transformDirection(this.camera.matrixWorldInverse); }
     if (this.shadowsDirty) { this.renderer.shadowMap.needsUpdate = true; this.shadowsDirty = false; }
     if (this.baked) this.bakeMgr.mix(this.renderer);
+    // the line drawing: white lines on black, what is on glows
+    if (this.lineStyle && !this.busy) { (this.lineDraw ||= new LineStyle(this)).draw(); this.renderer.setRenderTarget(null); if (this.camMoved || this.anims.size) { this.camMoved = false; this.projectHotspots(); } return; }
     // the plan drawing is flat ink on paper: no light, no tone, no shading in the corners
     if (this.planStyle) {
       const tm = this.renderer.toneMapping, ex = this.renderer.toneMappingExposure, ao = this.ao?.enabled, bl = this.bloom?.enabled;
@@ -1618,6 +1621,7 @@ export class AtelierEngine {
   }
   // the plan drawing, seen from above like an architect's floor plan: walls cut and filled dark, floors and furniture
   // plain white with thin outlines, door swings drawn on the floor, no garden
+  setLineStyle(on) { this.lineStyle = !!on; if (!on) this.applyWalls(); this.request(true); this.emit("section", this.section); }
   setPlanStyle(on) {
     this.planStyle = !!on;
     this.root.getObjectByName("planLines")?.removeFromParent();
