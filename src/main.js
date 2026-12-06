@@ -17,7 +17,7 @@ class RoostAtelierCard extends HTMLElement {
   static getConfigElement() { return document.createElement("roost-atelier-card-editor"); }
   setConfig(c) {
     const old = this._config; this._config = { height: 420, view: "3d", toolbar: true, hotspots: true, photo: false, quality: "auto", language: "auto", ...c };
-    if (this._view && old && (old.plan !== c.plan || old.toolbar !== c.toolbar || old.quality !== c.quality || old.view !== c.view || old.room !== c.room || old.floor !== c.floor || old.tap !== c.tap || old.hotspots !== c.hotspots || old.start_view !== c.start_view)) { this._view.dispose(); this._view = null; this._booted = false; this.boot(); }
+    if (this._view && old && (old.plan !== c.plan || old.toolbar !== c.toolbar || old.quality !== c.quality || old.view !== c.view || old.room !== c.room || JSON.stringify(old.box) !== JSON.stringify(c.box) || old.floor !== c.floor || old.tap !== c.tap || old.hotspots !== c.hotspots || old.start_view !== c.start_view)) { this._view.dispose(); this._view = null; this._booted = false; this.boot(); }
     if (this.card) this.card.style.height = this.height();
   }
   height() { const h = this._config.height; return typeof h === "number" ? `${h}px` : h || "420px"; }
@@ -54,7 +54,7 @@ class RoostAtelierCard extends HTMLElement {
       if (!id) { this.card.innerHTML = `<div class="av"><div class="empty">${t("No homes yet")}<br>Atelier → ${t("New home")}</div></div>`; this._booted = false; return; }
       const plan = await getPlan(this._hass, id);
       if (moved) { this.card.innerHTML = `<div class="av"><div class="empty">${t("The pictures of your home are now shown by the Roost Home Tour card in Roost Cards.")}</div></div>`; this._booted = false; return; }
-      this._view = new AtelierView(this.card, { toolbar: this._config.toolbar, hotspots: this._config.hotspots, view: this._config.view, photo: this._config.photo, quality: this._config.quality, tap: this._config.tap || "controls", startView: this._config.start_view, onMoreInfo: (e) => fire(this, "hass-more-info", { entityId: e }) });
+      this._view = new AtelierView(this.card, { toolbar: this._config.toolbar, hotspots: this._config.hotspots, view: this._config.view, box: this._config.box, photo: this._config.photo, quality: this._config.quality, tap: this._config.tap || "controls", startView: this._config.start_view, onMoreInfo: (e) => fire(this, "hass-more-info", { entityId: e }) });
       this._view.setPlan(plan, this._config.floor || 0);
       this._view.hass = this._hass;
       this._planId = id; this._updated = plan.updated; this._tries = 0;

@@ -51,6 +51,9 @@ export const VIEW_CSS = `
 .av .secpop button{all:unset;cursor:pointer;display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:12px;color:#EEF0FF;line-height:1.3;transition:background .12s}
 .av .secpop button:hover{background:rgba(255,255,255,.07)}
 .av .secpop button.on{background:rgba(109,75,255,.35)}
+.av .secpop .rooms{display:flex;flex-wrap:wrap;gap:6px;padding:4px 4px 8px}
+.av .secpop .rooms button{padding:7px 12px;border-radius:999px;background:rgba(255,255,255,.07);font-size:12.5px}
+.av .secpop .rooms button.on{background:#6D4BFF}
 .av .secpop button span{flex:1;min-width:0;overflow-wrap:anywhere}
 .av .secpop button small{display:block;color:#9AA3D9;font-size:11px}
 .av .secpop ra-icon{--mdc-icon-size:20px;flex:none}
@@ -65,8 +68,8 @@ ${CONTROLS_CSS}
 `;
 
 export class AtelierView {
-  constructor(host, { onMoreInfo, toolbar = true, hotspots = true, editing = false, view = "3d", photo = false, quality = "auto", canBake, store, tap = "controls", onSaveView, startView } = {}) {
-    this.onSaveView = onSaveView; this.startView = startView;
+  constructor(host, { onMoreInfo, toolbar = true, hotspots = true, editing = false, view = "3d", photo = false, quality = "auto", canBake, store, tap = "controls", onSaveView, startView, box } = {}) {
+    this.onSaveView = onSaveView; this.startView = startView; this.box = box;
     this.host = host; this.onMoreInfo = onMoreInfo; this.tapMode = editing ? "toggle" : tap; this.editing = editing;
     host.innerHTML = `<div class="av" dir="${isRtl() ? "rtl" : "ltr"}"><div class="hot"></div><div class="prog hide"><span>${t("Making photo")}</span><i><b></b></i></div>${toolbar ? `<div class="bar"></div>` : ""}</div>`;
     this.root = host.firstElementChild; this.hotEl = this.root.querySelector(".hot");
@@ -82,6 +85,7 @@ export class AtelierView {
     this.engine.on("tap", (hit) => this.tap(hit));
     this.engine.on("hold", (hit) => hit.device && this.more(hit.device));
     this.engine.on("section", () => this.drawBar());
+    this.engine.on("built", () => { if (this.box && !this._boxed) { this._boxed = true; this.engine.cutRoom(...[].concat(this.box)); } });
     this.engine.on("built", () => { if (this.startView && !this._started) { this._started = true; const v = (this.plan?.settings?.views || []).find((x) => x.name === this.startView); if (v) this.engine.useView(v); } });
     this.engine.on("view", () => { this.drawBar(); if (this.openId) this.open(this.openId); });
     // a tap anywhere else closes the pop-up (the side panel stays until closed)
@@ -140,6 +144,7 @@ export class AtelierView {
     const e = this.engine, views = this.plan?.settings?.views || [];
     const el = document.createElement("div"); el.className = "secpop"; this.secEl = el;
     el.innerHTML = `<h4>${t("Section")}</h4>
+      <div class="rooms">${(e.floor?.rooms || []).filter((r) => !r.outdoor).map((r) => `<button data-room="${esc(r.id)}" class="${e.boxRoom === r.id ? "on" : ""}">${esc(t(r.name))}</button>`).join("")}</div>
       <button data-a="cut"><ra-icon icon="mdi:box-cut"></ra-icon><span>${t("Cut a box")}<small>${t("Drag over the part of the home you want to see")}</small></span></button>
       ${e.section ? `<button data-a="whole"><ra-icon icon="mdi:home-outline"></ra-icon><span>${t("Show the whole home")}</span></button>` : ""}
       <button data-a="lines" class="${e.lineStyle ? "on" : ""}"><ra-icon icon="mdi:cube-outline"></ra-icon><span>${t("Line drawing")}<small>${t("White lines on black, lamps that are on glow")}</small></span></button>
@@ -147,6 +152,7 @@ export class AtelierView {
       ${views.length || this.onSaveView ? `<h4>${t("Saved views")}</h4>` : ""}
       ${views.map((v, i) => `<button data-view="${i}"><ra-icon icon="mdi:bookmark-view"></ra-icon><span>${esc(v.name)}</span></button>`).join("")}
       ${this.onSaveView ? `<div class="row"><input placeholder="${t("Name this view")}" maxlength="30"><button data-a="save" title="${t("Save this view")}"><ra-icon icon="mdi:content-save-outline"></ra-icon><span>${t("Save")}</span></button></div>` : ""}`;
+    el.querySelectorAll("[data-room]").forEach((b) => (b.onclick = () => { e.cutRoom(b.dataset.room); this.openSection(); this.drawBar(); }));
     el.querySelector('[data-a="cut"]').onclick = () => this.startCut();
     el.querySelector('[data-a="whole"]')?.addEventListener("click", () => { e.setSection(null); this.closeSection(); });
     el.querySelector('[data-a="lines"]').onclick = () => { e.setLineStyle(!e.lineStyle, true); this.openSection(); this.drawBar(); };

@@ -1629,6 +1629,7 @@ export class AtelierEngine {
   // ---------------------------------------------------------------- sections: a box cut out of the home, and the plan drawing
   // a box (metres, plan x and y): everything outside it is cut away, so only that part of the home shows, opened up
   setSection(box) {
+    if (!box) this.boxRoom = null;
     this.section = box && box.x1 - box.x0 > 0.3 && box.y1 - box.y0 > 0.3 ? box : null;
     this.renderer.clippingPlanes = this.section ? [
       new THREE.Plane(new THREE.Vector3(1, 0, 0), -this.section.x0), new THREE.Plane(new THREE.Vector3(-1, 0, 0), this.section.x1),
@@ -1640,6 +1641,14 @@ export class AtelierEngine {
     this.updateHot(); this.request(true); this.emit("section", this.section);
   }
   // the camera comes in close on the cut part, keeping the way it looks
+  // the box cut round one room (by its id or name), or round several: the room and the walls that close it
+  cutRoom(...ids) {
+    const rooms = this.floor.rooms.filter((r) => ids.some((i) => r.id === i || String(r.name).toLowerCase() === String(i).toLowerCase())); if (!rooms.length) return false;
+    const xs = rooms.flatMap((r) => r.pts.map((p) => p[0])), ys = rooms.flatMap((r) => r.pts.map((p) => p[1])), m = 0.27;
+    this.boxRoom = rooms.length === 1 ? rooms[0].id : null;
+    if (this.view === "walk" || this.view === "top") this.frame("3d", true);
+    this.setSection({ x0: Math.min(...xs) - m, x1: Math.max(...xs) + m, y0: Math.min(...ys) - m, y1: Math.max(...ys) + m }); this.frameSection(); return true;
+  }
   frameSection() { if (this.section) this.frameBox(this.section, 2.7, true); }
   frameBox(b, top, model = false) {
     const iso = this.lineStyle || model, c = new THREE.Vector3((b.x0 + b.x1) / 2, iso ? top / 2 : 0.5, (b.y0 + b.y1) / 2);
