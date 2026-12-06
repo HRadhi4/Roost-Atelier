@@ -44,7 +44,7 @@ export class LineStyle {
         for (int i = 0; i < 4; i++) {
           vec2 d = i == 0 ? vec2(1.0, 0.0) : i == 1 ? vec2(0.0, 1.0) : i == 2 ? vec2(1.0, 1.0) : vec2(1.0, -1.0);
           vec4 a = texture2D(tG, vUv + d * px), b = texture2D(tG, vUv - d * px);
-          float n = max(distance(c.xyz, a.xyz), distance(c.xyz, b.xyz));
+          float n = distance(a.xyz, b.xyz);  // across the pixel: a lone speck where two surfaces overlap draws nothing
           float z = abs(a.a + b.a - 2.0 * c.a) / zs;
           e = max(e, max(smoothstep(0.22, 0.42, n), smoothstep(0.02, 0.05, z)));
         }
@@ -65,10 +65,10 @@ export class LineStyle {
         vec4 g = texture2D(tG, vUv); float pool = 0.0;
         if (g.a < 400.0) {
           float z = g.a + zOff; vec3 n = g.xyz * 2.0 - 1.0, P = vec3((vUv.x * 2.0 - 1.0) * tanF * aspect * z, (vUv.y * 2.0 - 1.0) * tanF * z, -z);
-          for (int i = 0; i < 12; i++) { if (i >= ln) break; vec3 d = lp[i] - P; float r2 = dot(d, d); pool += lk[i] * max(0.0, dot(n, d * inversesqrt(r2 + 1e-4)) * 0.75 + 0.25) / (1.0 + r2 * 1.6 + r2 * r2 * 0.5); }
+          for (int i = 0; i < 12; i++) { if (i >= ln) break; vec3 d = lp[i] - P; float r2 = dot(d, d); pool += lk[i] * max(0.0, dot(n, d * inversesqrt(r2 + 1e-4)) * 0.75 + 0.25) / (1.0 + r2 * 2.6 + r2 * r2 * 0.8); }
         }
-        pool = 1.0 - exp(-pool * 1.25);
-        vec3 col = warm * pool * (0.25 + 0.75 * pool) * 0.7 + fill * 0.95 + halo * 0.6;
+        pool = 1.0 - exp(-pool * 2.2);
+        vec3 col = warm * pool * (0.3 + 0.7 * pool) * 0.95 + fill * 0.95 + halo * 0.6;
         float lit = clamp(pool * 1.3 + max(halo.r, halo.g) * 2.0 + any * 0.55, 0.0, 1.0);
         vec3 ink = mix(vec3(0.95), vec3(1.0, 0.84, 0.48), lit);
         col = mix(col, ink, e * (1.0 - 0.6 * step(0.2, max(fill.r, fill.g))));

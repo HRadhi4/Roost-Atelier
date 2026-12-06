@@ -119,7 +119,7 @@ export class AtelierView {
     const bar = this.root.querySelector(".bar"), v = this.engine.view || "3d";
     const views = [["3d", "mdi:cube-outline", "3D"], ["top", "mdi:floor-plan", "Top"], ["walk", "mdi:walk", "Walk"]];
     bar.innerHTML = `<div class="grp">${views.map(([k, i, l]) => `<button data-v="${k}" class="${v === k ? "on" : ""}" title="${t(l)}"><ra-icon icon="${i}"></ra-icon><span class="lbl">${t(l)}</span></button>`).join("")}</div>
-      <div class="grp"><button data-s class="${this.engine.section || this.engine.planStyle || this.secEl ? "on" : ""}" title="${t("Section")}"><ra-icon icon="mdi:box-cut"></ra-icon><span class="lbl">${t("Section")}</span></button><button data-p class="${this.rv ? "on" : ""}" title="${t("Renders")}"><ra-icon icon="mdi:movie-open-outline"></ra-icon><span class="lbl">${t("Renders")}</span></button></div>`;
+      <div class="grp"><button data-s class="${this.engine.section || this.engine.planStyle || this.engine.lineStyle || this.secEl ? "on" : ""}" title="${t("Section")}"><ra-icon icon="mdi:box-cut"></ra-icon><span class="lbl">${t("Section")}</span></button><button data-p class="${this.rv ? "on" : ""}" title="${t("Renders")}"><ra-icon icon="mdi:movie-open-outline"></ra-icon><span class="lbl">${t("Renders")}</span></button></div>`;
     bar.querySelectorAll("[data-v]").forEach((b) => (b.onclick = () => { this.engine.userMoved = false; this.engine.frame(b.dataset.v); }));
     bar.querySelector("[data-p]").onclick = () => (this.rv ? this.rv.close() : this.openRenders());
     bar.querySelector("[data-s]").onclick = () => (this.secEl ? this.closeSection() : this.openSection());
@@ -142,12 +142,14 @@ export class AtelierView {
     el.innerHTML = `<h4>${t("Section")}</h4>
       <button data-a="cut"><ra-icon icon="mdi:box-cut"></ra-icon><span>${t("Cut a box")}<small>${t("Drag over the part of the home you want to see")}</small></span></button>
       ${e.section ? `<button data-a="whole"><ra-icon icon="mdi:home-outline"></ra-icon><span>${t("Show the whole home")}</span></button>` : ""}
+      <button data-a="lines" class="${e.lineStyle ? "on" : ""}"><ra-icon icon="mdi:cube-outline"></ra-icon><span>${t("Line drawing")}<small>${t("White lines on black, lamps that are on glow")}</small></span></button>
       <button data-a="plan" class="${e.planStyle ? "on" : ""}"><ra-icon icon="mdi:floor-plan-draw"></ra-icon><span>${t("Plan drawing")}<small>${t("Like an architect's floor plan")}</small></span></button>
       ${views.length || this.onSaveView ? `<h4>${t("Saved views")}</h4>` : ""}
       ${views.map((v, i) => `<button data-view="${i}"><ra-icon icon="mdi:bookmark-view"></ra-icon><span>${esc(v.name)}</span></button>`).join("")}
       ${this.onSaveView ? `<div class="row"><input placeholder="${t("Name this view")}" maxlength="30"><button data-a="save" title="${t("Save this view")}"><ra-icon icon="mdi:content-save-outline"></ra-icon><span>${t("Save")}</span></button></div>` : ""}`;
     el.querySelector('[data-a="cut"]').onclick = () => this.startCut();
     el.querySelector('[data-a="whole"]')?.addEventListener("click", () => { e.setSection(null); this.closeSection(); });
+    el.querySelector('[data-a="lines"]').onclick = () => { e.setLineStyle(!e.lineStyle, true); this.openSection(); this.drawBar(); };
     el.querySelector('[data-a="plan"]').onclick = () => { e.setPlanStyle(!e.planStyle); if (e.planStyle && e.view !== "top") e.frame("top"); this.openSection(); this.drawBar(); };
     el.querySelectorAll("[data-view]").forEach((b) => (b.onclick = () => { e.useView(views[+b.dataset.view]); this.closeSection(); }));
     el.querySelector('[data-a="save"]')?.addEventListener("click", () => {

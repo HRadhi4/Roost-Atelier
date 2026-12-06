@@ -1553,7 +1553,7 @@ export class AtelierEngine {
       v.copy(hs.pos).project(this.camera);
       const toP = hs.pos.clone().sub(this.camera.position);
       const sb = this.section, inBox = !sb || (hs.pos.x >= sb.x0 && hs.pos.x <= sb.x1 && hs.pos.z >= sb.y0 && hs.pos.z <= sb.y1);
-      const vis = inBox && v.z < 1 && toP.dot(camDir) > 0 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && (this.view !== "walk" || this.roomOf(hs.pos) === this.walkRoomId || toP.length() < 4);
+      const vis = !this.lineStyle && inBox && v.z < 1 && toP.dot(camDir) > 0 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && (this.view !== "walk" || this.roomOf(hs.pos) === this.walkRoomId || toP.length() < 4);
       out.push({ ...hs, x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h, visible: vis });
     }
     // buttons that land on top of each other (lights in a row seen from the side, two TVs on one wall) are
@@ -1595,23 +1595,29 @@ export class AtelierEngine {
       new THREE.Plane(new THREE.Vector3(1, 0, 0), -this.section.x0), new THREE.Plane(new THREE.Vector3(-1, 0, 0), this.section.x1),
       new THREE.Plane(new THREE.Vector3(0, 0, 1), -this.section.y0), new THREE.Plane(new THREE.Vector3(0, 0, -1), this.section.y1),
     ] : [];
+    const want = !!this.section && this.linePref() && !this.opts.editing; if (want !== !!this.lineStyle && (this.section || this._lineAuto)) { this._lineAuto = want; this.lineStyle = want; if (!want) { this.applyWalls(); this.frame(this.view); } }
     this.updateHot(); this.request(true); this.emit("section", this.section);
   }
   // the camera comes in close on the cut part, keeping the way it looks
-  frameSection() {
-    const b = this.section; if (!b) return;
-    const c = new THREE.Vector3((b.x0 + b.x1) / 2, 0.5, (b.y0 + b.y1) / 2);
-    // seen a little lower than the overview (more like standing at the edge of the room), from the same side
-    const d0 = new THREE.Vector3().subVectors(this.camera.position, this.controls.target), az = Math.atan2(d0.x, d0.z), elv = THREE.MathUtils.degToRad(38);
+  frameSection() { if (this.section) this.frameBox(this.section, this.lineStyle ? 2.7 : 0.9); }
+  frameBox(b, top) {
+    const iso = this.lineStyle, c = new THREE.Vector3((b.x0 + b.x1) / 2, iso ? top / 2 : 0.5, (b.y0 + b.y1) / 2);
+    // seen a little lower than the overview (more like standing at the edge of the room), from the same side; the
+    // line drawing is seen from the nearest corner at the classic drawing angle, with almost no perspective
+    const d0 = new THREE.Vector3().subVectors(this.camera.position, this.controls.target); let az = Math.atan2(d0.x, d0.z);
+    if (iso) az = (Math.round((az - Math.PI / 4) / (Math.PI / 2)) * Math.PI) / 2 + Math.PI / 4;
+    const elv = THREE.MathUtils.degToRad(iso ? 35.264 : 38), fov = iso ? 7 : this.camera.fov;
     const dir = new THREE.Vector3(Math.sin(az) * Math.cos(elv), Math.sin(elv), Math.cos(az) * Math.cos(elv));
     // the closest the camera can come with every corner of the cut box still on the screen (with a small margin)
-    const corners = []; for (const x of [b.x0, b.x1]) for (const y of [0, 0.9]) for (const z of [b.y0, b.y1]) corners.push(new THREE.Vector3(x, y, z));
-    const cam = this.camera.clone(), v = new THREE.Vector3(), fits = (d) => {
+    const corners = []; for (const x of [b.x0, b.x1]) for (const y of [0, top]) for (const z of [b.y0, b.y1]) corners.push(new THREE.Vector3(x, y, z));
+    const cam = this.camera.clone(); cam.fov = fov; cam.far = 4000; cam.updateProjectionMatrix();
+    const v = new THREE.Vector3(), fits = (d) => {
       cam.position.copy(c).addScaledVector(dir, d); cam.lookAt(c); cam.updateMatrixWorld(true);
-      return corners.every((p) => { v.copy(p).project(cam); return Math.abs(v.x) < 0.96 && Math.abs(v.y) < 0.9 && v.z < 1; });
+      return corners.every((p) => { v.copy(p).project(cam); return Math.abs(v.x) < 0.94 && Math.abs(v.y) < 0.84 && v.z < 1; });
     };
-    let lo = 2, hi = 80; for (let i = 0; i < 18; i++) { const m = (lo + hi) / 2; if (fits(m)) hi = m; else lo = m; }
-    this.userMoved = true; this.tweenTo(c.clone().addScaledVector(dir, hi), c, this.camera.fov, 0.8);
+    let lo = 2, hi = iso ? 900 : 80; for (let i = 0; i < 22; i++) { const m = (lo + hi) / 2; if (fits(m)) hi = m; else lo = m; }
+    if (iso) { this.camera.far = Math.max(this.camera.far, hi * 2 + 100); this.camera.updateProjectionMatrix(); }
+    this.userMoved = true; this.tweenTo(c.clone().addScaledVector(dir, hi), c, fov, 0.8);
   }
   // where a pointer lands on the floor (plan metres), for drawing the section box
   floorPoint(cx, cy) {
@@ -1621,7 +1627,18 @@ export class AtelierEngine {
   }
   // the plan drawing, seen from above like an architect's floor plan: walls cut and filled dark, floors and furniture
   // plain white with thin outlines, door swings drawn on the floor, no garden
-  setLineStyle(on) { this.lineStyle = !!on; if (!on) this.applyWalls(); this.request(true); this.emit("section", this.section); }
+  // the line drawing (white lines on black, lamps glowing): the default look of a cut-out part of the home
+  linePref() { try { return localStorage.getItem("roost_atelier_lines") !== "0"; } catch { return true; } }
+  setLineStyle(on, remember = false) {
+    this.lineStyle = !!on;
+    if (remember) try { localStorage.setItem("roost_atelier_lines", on ? "1" : "0"); } catch {}
+    if (on && this.planStyle) this.setPlanStyle(false);
+    if (!on) { this.applyWalls(); if (this.view !== "walk") { const { fov } = this.pose(this.view, this.walkRoom); this.camera.fov = fov; this.camera.updateProjectionMatrix(); } }
+    if (this.view !== "walk") { if (this.section) this.frameSection(); else if (on) this.frameLines(); else this.frame(this.view); }
+    this.updateHot?.(); this.shadowsDirty = true; this.request(true); this.emit("section", this.section);
+  }
+  // the whole home seen like the drawing: from a corner, with no perspective
+  frameLines() { const bb = new THREE.Box3().setFromObject(this.rooms); this.frameBox({ x0: bb.min.x - 0.3, x1: bb.max.x + 0.3, y0: bb.min.z - 0.3, y1: bb.max.z + 0.3 }, 1.1); }
   setPlanStyle(on) {
     this.planStyle = !!on;
     this.root.getObjectByName("planLines")?.removeFromParent();
