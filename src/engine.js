@@ -677,8 +677,15 @@ export class AtelierEngine {
       // the sill sits just above the wall under the window (never at exactly the same height, which flickers) and is
       // split into small pieces so its stored light is smooth instead of dark blotches from its hidden ends
       const sill = new THREE.Mesh(new THREE.BoxGeometry(width, 0.03, t + 0.08, seg(width) * 2, 1, 2), solid("#EDEAE4", { rough: 0.3 })); sill.position.set(0, op.sill + 0.005, 0); g.add(sill);
-      const pane = new THREE.Mesh(new THREE.PlaneGeometry(width - fw * 2, op.height - fw * 2), glass()); pane.position.set(0, op.sill + op.height / 2, 0); pane.userData.glass = true; g.add(pane);
-      const mull = new THREE.Mesh(new THREE.BoxGeometry(0.03, op.height - fw * 2, 0.04), frameM); mull.position.set(0, op.sill + op.height / 2, 0); if (width > 1.2) g.add(mull);
+      // the glass in one or two sashes, hinged at the frame, that swing open when tapped in Walk
+      const two = width > 1.2, inner = width - fw * 2, sw = two ? inner / 2 : inner, ph = op.height - fw * 2;
+      for (const side of two ? [-1, 1] : [op.swing >= 0 ? -1 : 1]) {
+        const hinge = new THREE.Group(); hinge.position.set(side * (inner / 2), op.sill + op.height / 2, 0); hinge.name = "sash"; hinge.userData.side = side; hinge.userData.swing = op.swing >= 0 ? 1 : -1;
+        const pane = new THREE.Mesh(new THREE.PlaneGeometry(sw - 0.02, ph - 0.02), glass()); pane.position.set(-side * (sw / 2), 0, 0); pane.userData.glass = true; pane.material = pane.material.clone(); pane.material.side = THREE.DoubleSide; hinge.add(pane);
+        // a thin frame round the sash
+        for (const [w2, h2, x2, y2] of [[sw, 0.03, -side * sw / 2, ph / 2 - 0.015], [sw, 0.03, -side * sw / 2, -ph / 2 + 0.015], [0.03, ph, -side * 0.015, 0], [0.03, ph, -side * (sw - 0.015), 0]]) { const b = new THREE.Mesh(new THREE.BoxGeometry(w2, h2, 0.035), frameM); b.position.set(x2, y2, 0); hinge.add(b); }
+        g.add(hinge);
+      }
     } else if (op.type === "slider") {
       for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(width / 2 - fw, op.height - fw * 2, 0.02), glass()); p.position.set(s * width / 4, op.sill + op.height / 2, s * 0.02); p.name = s < 0 ? "slideL" : "slideR"; p.userData.glass = true; g.add(p); const fr = new THREE.Mesh(new THREE.BoxGeometry(width / 2 - fw, op.height - fw * 2, 0.025), frameM); fr.scale.set(1, 1, 1); }
     } else if (op.type === "door") {
@@ -1472,11 +1479,27 @@ export class AtelierEngine {
     if (this._held) { this._held = false; return; }
     if (!d || d.moved > 8 || performance.now() - d.t > 500) return;
     const hit = this.pick(e);
+    if (hit?.opening) { this.swingOpening(hit.group); return; }
     if (hit) this.emit("tap", hit);
     if (this.view === "walk" && hit?.room && !hit.device) {
       const p = hit.point, dir = new THREE.Vector3().subVectors(this.controls.target, this.camera.position);
       const to = new THREE.Vector3(p.x, 1.35, p.z); this.tweenTo(to, to.clone().add(dir), this.camera.fov, 0.7);
     }
+  }
+  // a door or window opened or closed by hand (only on this screen, nothing is saved)
+  swingOpening(g) {
+    const open = (g.userData.handOpen = !g.userData.handOpen);
+    const slide = g.getObjectByName("slideL"), base = slide && (slide.userData.x0 ??= slide.position.x);
+    this.animate(`o${g.userData.opening}`, (dt) => {
+      let done = true;
+      g.traverse((o) => {
+        if (o.name !== "leaf" && o.name !== "sash") return;
+        const tgt = (open ? (o.name === "leaf" ? 1.4 : 1.1) : 0) * o.userData.side * o.userData.swing, cur = o.rotation.y, nx = cur + Math.sign(tgt - cur) * Math.min(Math.abs(tgt - cur), dt * 2.2);
+        o.rotation.y = nx; if (Math.abs(tgt - nx) > 0.001) done = false;
+      });
+      if (slide) { const w = g.userData.width || 1.6, tgt = base + (open ? w * 0.45 : 0), cur = slide.position.x, nx = cur + Math.sign(tgt - cur) * Math.min(Math.abs(tgt - cur), dt * 1.2); slide.position.x = nx; if (Math.abs(tgt - nx) > 0.001) done = false; }
+      this.shadowsDirty = true; return !done;
+    });
   }
   pick(e) {
     const r = this.renderer.domElement.getBoundingClientRect();
@@ -1487,7 +1510,17 @@ export class AtelierEngine {
       let o = h.object; while (o && !o.userData.device && !o.userData.item && !o.userData.room && !o.userData.opening) o = o.parent;
       if (!o) continue;
       if (o.userData.device) return { device: o.userData.device, point: h.point };
-      if (o.userData.opening) { const rec = [...this.devices.values()].find((x) => x.door === o || x.window?.panels?.[0]?.parent === o); if (rec) return { device: rec.dv.id, point: h.point }; continue; }
+      if (o.userData.opening) {
+        // walking round the home, a door or window opens and closes by hand: the glass and frame of a window (its
+        // curtain still switches the curtain), or a door with no device behind it
+        const byHand = this.view === "walk" && (!this.opts.editing || this.testing);
+        const curtain = [...this.devices.values()].find((x) => x.window?.panels?.includes(h.object));
+        if (curtain) return { device: curtain.dv.id, point: h.point };
+        if (byHand && (o.getObjectByName("sash") || o.getObjectByName("slideL"))) return { opening: o.userData.opening, group: o, point: h.point };
+        const rec = [...this.devices.values()].find((x) => x.door === o || x.window?.panels?.[0]?.parent === o); if (rec) return { device: rec.dv.id, point: h.point };
+        if (byHand && (o.getObjectByName("leaf") || o.getObjectByName("sash") || o.getObjectByName("slideL"))) return { opening: o.userData.opening, group: o, point: h.point };
+        continue;
+      }
       if (o.userData.item) {
         // a piece of furniture a device belongs to switches that device (while editing, it is picked as furniture)
         const live = !this.opts.editing || this.testing;

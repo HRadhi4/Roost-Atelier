@@ -115,7 +115,9 @@ function mixFor(meta, cond, lights, hass) {
   });
   return { w, key: m.key };
 }
-const condKey = (meta, cond, lights, hass) => JSON.stringify(mixFor(meta, cond, lights, hass).w.map((x) => x.map((v) => v.toFixed(3))));
+// the soft style keeps three finished looks per picture: the one for this light is shown as it is
+function toonLook(cond, hass) { if (cond !== "live") return cond === "golden" ? 1 : cond === "night" ? 2 : 0; const el = sunElevation(hass); return el >= 12 ? 0 : el >= -4 ? 1 : 2; }
+const condKey = (meta, cond, lights, hass) => meta.style === "toon" ? `toon${toonLook(cond, hass)}` : JSON.stringify(mixFor(meta, cond, lights, hass).w.map((x) => x.map((v) => v.toFixed(3))));
 
 // ---------------------------------------------------------------- the window
 // opts: { hass: () => hass, planId, floor, engine, canRender, onClose }
@@ -164,7 +166,7 @@ export class RenderViewer {
   drawFoot() {
     const m = this.meta;
     this.foot.innerHTML = `<div class="grp">${CONDS.map(([k, i, l]) => `<button data-c="${k}" class="${this.cond === k ? "on" : ""}"><ra-icon icon="${i}"></ra-icon>${t(l)}</button>`).join("")}</div>
-      <div class="grp">${LIGHTS.map(([k, i, l]) => `<button data-l="${k}" class="${this.lights === k ? "on" : ""}"><ra-icon icon="${i}"></ra-icon>${t(l)}</button>`).join("")}</div>
+      ${m.style === "toon" ? "" : `<div class="grp">${LIGHTS.map(([k, i, l]) => `<button data-l="${k}" class="${this.lights === k ? "on" : ""}"><ra-icon icon="${i}"></ra-icon>${t(l)}</button>`).join("")}</div>`}
       ${m.kind === "walk" ? `<button data-play><ra-icon icon="${this.playing ? "mdi:pause" : "mdi:play"}"></ra-icon>${t(this.playing ? "Pause" : "Play")}</button><input type="range" min="0" max="${m.shots.length - 1}" step="0.01" value="${this.pos || 0}">` : `<span class="sp"></span>`}
       ${this.o.canRender ? `<button data-del title="${t("Delete this render")}"><ra-icon icon="mdi:delete-outline"></ra-icon></button>` : ""}`;
     this.foot.querySelectorAll("[data-c]").forEach((b) => (b.onclick = () => { this.cond = b.dataset.c; this.drawFoot(); this.refresh(); }));
@@ -179,6 +181,7 @@ export class RenderViewer {
     return Promise.all(this.images.slice(i * n, i * n + n).map((b) => createImageBitmap(b)));
   }
   async compose(i) {
+    if (this.meta.style === "toon") return createImageBitmap(this.images[i * this.meta.layers.length + toonLook(this.cond, this.hass)]);
     const m = this.meta, n = m.layers.length, { w, key } = mixFor(m, this.cond, this.lights, this.hass), bms = await this.bitmaps(i);
     this.mixer.layers(bms); bms.forEach((b) => b.close());
     this.mixer.set(w, m.enc.slice(i * n, i * n + n));
@@ -197,8 +200,8 @@ export class RenderViewer {
       const n = m.shots.length, frames = new Array(n);
       // one exposure from a few pictures along the way
       this.ex = undefined; let s = 0, k = 0;
-      for (const f of [0.2, 0.5, 0.8]) { const i = Math.round(f * (n - 1)); const { key } = mixFor(m, this.cond, this.lights, this.hass); const bms = await this.bitmaps(i); this.mixer.layers(bms); bms.forEach((b) => b.close()); this.mixer.set(mixFor(m, this.cond, this.lights, this.hass).w, m.enc.slice(i * m.layers.length, (i + 1) * m.layers.length)); s += Math.log(key / this.mixer.meter()); k++; }
-      this.ex = Math.exp(s / k);
+      if (m.style !== "toon") for (const f of [0.2, 0.5, 0.8]) { const i = Math.round(f * (n - 1)); const { key } = mixFor(m, this.cond, this.lights, this.hass); const bms = await this.bitmaps(i); this.mixer.layers(bms); bms.forEach((b) => b.close()); this.mixer.set(mixFor(m, this.cond, this.lights, this.hass).w, m.enc.slice(i * m.layers.length, (i + 1) * m.layers.length)); s += Math.log(key / this.mixer.meter()); k++; }
+      if (k) this.ex = Math.exp(s / k);
       for (let i = 0; i < n; i++) {
         if (tok !== this._tok) return;
         this.capText(`${t("Getting the film ready")} ${Math.round((i / n) * 100)}%`);
@@ -241,7 +244,7 @@ export class RenderViewer {
   settings() {
     const e = this.o.engine, rooms = e.floor.rooms.filter((r) => !ROOM_TYPES[r.type]?.outdoor);
     const name = (r) => r.name || t(ROOM_TYPES[r.type]?.name || "Room");
-    let kind = "stills", q = "good";
+    let kind = "stills", q = "good", style = "real";
     const est = () => {
       const Q = QUALITY[q], chosen = d.querySelectorAll("[data-room]:checked").length;
       // a rough guide: how long a strong graphics card takes; a laptop's own chip takes several times longer
@@ -249,25 +252,29 @@ export class RenderViewer {
       const shots = kind === "walk" ? Math.max(8, Math.round((chosen * 4.5) / Q.step)) : chosen + 1;
       // this computer's own speed from its last render, otherwise a mid-range graphics card's; plus getting each kind
       // of view ready
+      if (style === "toon") return fmt(shots * 3 * 0.7 + 5);
       const rate = renderRate() || 6e7;
       return fmt((shots * layers * Q.spp * px) / rate + (kind === "walk" ? 15 : 25));
     };
     const d = this.dialog(`<h3>${t("New render")}</h3>
       <p>${t("A render is traced light, like V-Ray: it takes a while, but it is done once. After that it can be shown by day, at sunset or at night, with the lamps as they really are, on any screen.")}</p>
+      <div class="row grp" data-st>${[["real", "Realistic"], ["toon", "Soft"]].map(([k, l]) => `<button data-style="${k}" class="${k === style ? "on" : ""}">${t(l)}</button>`).join("")}</div>
+      <p data-sth></p>
       <div class="row grp" data-k>${[["stills", "Pictures"], ["walk", "Walk-through"]].map(([k, l]) => `<button data-kind="${k}" class="${k === kind ? "on" : ""}">${t(l)}</button>`).join("")}</div>
       <div class="rooms">${rooms.map((r) => `<label><input type="checkbox" data-room="${esc(r.id)}" checked>${esc(name(r))}</label>`).join("")}</div>
       <div class="row grp" data-q>${[["draft", "Quick"], ["good", "Good"], ["best", "Best"]].map(([k, l]) => `<button data-qual="${k}" class="${k === q ? "on" : ""}">${t(l)}</button>`).join("")}</div>
       <p data-est></p>
       <div class="warn">${t("While it renders, please leave this screen open and don't use Home Assistant on this computer: the graphics card is busy. You can cancel at any time.")}</div>
       <div class="row"><span class="sp"></span><button data-cancel>${t("Cancel")}</button><button class="go" data-start><ra-icon icon="mdi:camera-iris"></ra-icon>${t("Start rendering")}</button></div>`);
-    const upd = () => { d.querySelector("[data-est]").textContent = `${t("About")} ${est()} ${t(renderRate() ? "on this computer" : "on a computer with a graphics card")}`; };
+    const upd = () => { d.querySelector("[data-sth]").textContent = t(style === "toon" ? "The clean, soft look of the 3D view. Ready in seconds, by day, at sunset and at night." : "Real traced light: the most lifelike, takes minutes."); d.querySelector("[data-est]").textContent = `${t("About")} ${est()} ${t(renderRate() ? "on this computer" : "on a computer with a graphics card")}`; };
+    d.querySelectorAll("[data-style]").forEach((b) => (b.onclick = () => { style = b.dataset.style; d.querySelectorAll("[data-style]").forEach((x) => x.classList.toggle("on", x === b)); upd(); }));
     d.querySelectorAll("[data-kind]").forEach((b) => (b.onclick = () => { kind = b.dataset.kind; d.querySelectorAll("[data-kind]").forEach((x) => x.classList.toggle("on", x === b)); upd(); }));
     d.querySelectorAll("[data-qual]").forEach((b) => (b.onclick = () => { q = b.dataset.qual; d.querySelectorAll("[data-qual]").forEach((x) => x.classList.toggle("on", x === b)); upd(); }));
     d.querySelectorAll("[data-room]").forEach((c) => (c.onchange = upd)); upd();
     d.querySelector("[data-cancel]").onclick = () => d.remove();
     d.querySelector("[data-start]").onclick = () => {
       const ids = [...d.querySelectorAll("[data-room]:checked")].map((c) => c.dataset.room); if (!ids.length) return;
-      d.remove(); this.render({ kind, quality: q, rooms: ids, name: kind === "walk" ? "Walk-through" : ids.length === rooms.length ? "Whole home" : rooms.filter((r) => ids.includes(r.id)).map(name).join(", ") });
+      d.remove(); this.render({ kind, style, quality: q, rooms: ids, name: kind === "walk" ? "Walk-through" : ids.length === rooms.length ? "Whole home" : rooms.filter((r) => ids.includes(r.id)).map(name).join(", ") });
     };
   }
   async render(job) {
@@ -286,7 +293,7 @@ export class RenderViewer {
       const pv = d.querySelector("[data-pv]"); if (u.preview && !pv.firstChild) pv.appendChild(u.preview);
       d.querySelector(".pbar b").style.width = `${(u.f * 100).toFixed(1)}%`;
       d.querySelector("[data-a]").textContent = u.preparing ? t("Getting the home ready…") : `${t("Picture")} ${u.shot + 1} / ${u.shots}${u.name ? ` · ${t(u.name)}` : ""}`;
-      d.querySelector("[data-b]").textContent = `${t("Light layer")} ${u.layer + 1} / ${u.layers}`;
+      d.querySelector("[data-b]").textContent = `${t(job.style === "toon" ? "Look" : "Light layer")} ${u.layer + 1} / ${u.layers}`;
       d.querySelector("[data-d]").textContent = u.left != null ? `${t("About")} ${fmt(u.left)} ${t("left")}` : t("Working out the time left…");
     }));
     d.querySelector("[data-stop]").onclick = () => run.cancel();

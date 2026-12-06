@@ -172,6 +172,7 @@ export class RenderJob {
   constructor(engine, job, onUpdate) { this.e = engine; this.job = job; this.onUpdate = onUpdate || (() => {}); this.cancelled = false; }
   cancel() { this.cancelled = true; }
   async run() {
+    if (this.job.style === "toon") return this.runToon();
     const e = this.e, job = this.job, Q = typeof job.quality === "object" ? job.quality : QUALITY[job.quality] || QUALITY.good;
     const rooms = indoor(e.floor).filter((r) => !job.rooms || job.rooms.includes(r.id));
     if (!rooms.length) throw new Error("No rooms to render");
@@ -347,6 +348,63 @@ export class RenderJob {
       if (wasVisible) e.setVisible?.(true); e.request?.(true);
       pt.dispose(); den.dispose(); add.dispose(); show.dispose(); meterQuad.dispose(); clean.dispose(); acc.dispose(); meterRT.dispose(); black.dispose?.(); plainSky.dispose?.();
       renderer.dispose(); renderer.forceContextLoss?.();
+    }
+  }
+
+  // ---------------------------------------------------------------- the soft style
+  // Drawn the quick way, like the live 3D view (no traced light): clean and soft, ready in seconds. Each picture is kept as three finished looks: by day, at sunset and at night.
+  async runToon() {
+    const e = this.e, job = this.job, Q = typeof job.quality === "object" ? job.quality : QUALITY[job.quality] || QUALITY.good;
+    const rooms = indoor(e.floor).filter((r) => !job.rooms || job.rooms.includes(r.id));
+    if (!rooms.length) throw new Error("No rooms to render");
+    const walk = job.kind === "walk", W = walk ? Q.wW : Q.W, H = walk ? Q.wH : Q.H;
+    const shots = walk ? walkShots(e, rooms, Q.step * 0.8).shots : stillShots(e, rooms, W, H);
+    const looks = [{ id: "day", kind: "look", time: "noon" }, { id: "golden", kind: "look", time: "golden" }, { id: "night", kind: "look", time: "night" }];
+    await e.ensureSky();
+    const r = e.renderer, cam = e.camera, t0 = performance.now();
+    const was = { pos: cam.position.clone(), q: cam.quaternion.clone(), fov: cam.fov, view: e.view, ft: e.opts.forceTime, vis: e.visible, devs: e.devG.visible, tgt: e.controls?.target?.clone() };
+    const blobs = [], enc = [], total = shots.length * looks.length;
+    const shotCanvas = document.createElement("canvas"); shotCanvas.width = W; shotCanvas.height = H;
+    const sx = shotCanvas.getContext("2d", { willReadFrequently: true });
+    const grab = () => { sx.imageSmoothingEnabled = true; sx.imageSmoothingQuality = "high"; sx.clearRect(0, 0, W, H); sx.drawImage(r.domElement, 0, 0, W, H); };
+    e.setVisible(false); e.busy = true;
+    // the soft look is the live view's own clean light (as before the stored light is ready): the stored light is
+    // set aside meanwhile and put back afterwards
+    const hadBake = e.baked && e.bakeMgr.data, tm = r.toneMapping;
+    if (e.baked) { e.bakeMgr.restoreLive(); e.rebaking = false; r.toneMapping = THREE.ACESFilmicToneMapping; for (const rec of e.devices.values()) e.lightIntensity?.(rec); }
+    try {
+      // drawn twice as big and shrunk smoothly, so edges come out clean
+      const k = Math.max(1, Math.min(2, Math.floor((r.capabilities.maxTextureSize || 4096) / Math.max(W, H))));
+      r.setPixelRatio(1); r.setSize(W * k, H * k, false); e.composer.setPixelRatio(1); e.composer.setSize(W * k, H * k);
+      for (let si = 0; si < shots.length; si++) {
+        const shot = shots[si];
+        cam.fov = shot.cam.fov; cam.aspect = W / H; cam.position.fromArray(shot.cam.pos); cam.lookAt(new THREE.Vector3().fromArray(shot.cam.target)); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+        e.view = shot.view; e._wallsOverride = shot.view === "3d" ? "cut" : "full"; e.applyWalls();
+        for (let li = 0; li < looks.length; li++) {
+          if (this.cancelled) throw new Error("cancelled");
+          e.opts.forceTime = looks[li].time; e.fitSun();
+          if (e.baked) { for (let k = 0; k < 6; k++) e.bakeWeights(0.05); e.bakeMgr.mix(r); }
+          r.shadowMap.needsUpdate = true;
+          e.composer.render(); grab();
+          blobs.push(await new Promise((res) => shotCanvas.toBlob(res, "image/webp", 0.9))); enc.push([0, 0]);
+          const done = si * looks.length + li + 1, el = (performance.now() - t0) / 1000;
+          this.onUpdate({ f: done / total, shot: si, shots: shots.length, layer: li, layers: looks.length, name: shot.name, elapsed: el, left: (el / done) * (total - done), preview: shotCanvas });
+          await frame();
+        }
+      }
+      e.opts.forceTime = was.ft;
+      const meta = {
+        v: 1, style: "toon", kind: job.kind, name: job.name || (walk ? "Walk-through" : "Pictures"), created: Date.now(), quality: job.quality, W, H,
+        shots: shots.map((s) => ({ name: s.name, view: s.view, room: s.room, cam: s.cam })), layers: looks, enc, lights: {}, light: null,
+        fps: walk ? 5 : 0, seconds: Math.round((performance.now() - t0) / 1000),
+      };
+      return packRender(meta, blobs);
+    } finally {
+      e.opts.forceTime = was.ft; e.view = was.view; e._wallsOverride = null; e.applyWalls(); e.fitSun();
+      cam.position.copy(was.pos); cam.quaternion.copy(was.q); cam.fov = was.fov; cam.updateProjectionMatrix();
+      e.busy = false;
+      if (hadBake) { r.toneMapping = tm; e.bakeMgr.apply(e.bakeMgr.data); }
+      e.resize(); if (was.vis) e.setVisible(true); e.request(true);
     }
   }
 }
