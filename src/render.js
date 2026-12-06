@@ -373,7 +373,7 @@ export class RenderJob {
     e.setVisible(false); e.busy = true;
     // the soft look is the live view's own clean light (as before the stored light is ready): the stored light is
     // set aside meanwhile and put back afterwards
-    const hadBake = e.baked && e.bakeMgr.data, tm = r.toneMapping;
+    const hadBake = e.baked && e.bakeMgr.data, tm = r.toneMapping, ex0 = r.toneMappingExposure, glowCap = new Map();
     stage("soft:start");
     if (e.baked) { stage("soft:restoreLive"); e.bakeMgr.restoreLive(); e.rebaking = false; r.toneMapping = THREE.ACESFilmicToneMapping; for (const rec of e.devices.values()) e.lightIntensity?.(rec); }
     try {
@@ -390,6 +390,9 @@ export class RenderJob {
           e.opts.forceTime = looks[li].time; e.fitSun(); e.updateDevices?.(false);
           if (e.baked) { for (let k = 0; k < 6; k++) e.bakeWeights(0.05); e.bakeMgr.mix(r); }
           r.shadowMap.needsUpdate = true;
+          // glowing bulbs and shades kept to a soft glow (with the stored light they shine in real units, which would
+          // flood this picture with glare)
+          e.scene.traverse((o) => { const ms = o.isMesh && (Array.isArray(o.material) ? o.material : [o.material]); if (ms) for (const m of ms) if (m && m.emissiveIntensity > 2.5) { if (!glowCap.has(m)) glowCap.set(m, m.emissiveIntensity); m.emissiveIntensity = 2.5; } });
           stage(`soft:${si}/${li} draw`); e.composer.render(); stage(`soft:${si}/${li} grab`); grab();
           { const im = sx.getImageData(0, 0, W, H); grade(im.data, looks[li].id); sx.putImageData(im, 0, 0); }
           blobs.push(await new Promise((res) => shotCanvas.toBlob(res, "image/webp", 0.9))); enc.push([0, 0]);
@@ -409,7 +412,8 @@ export class RenderJob {
       e.opts.forceTime = was.ft; e.view = was.view; e._wallsOverride = null; e.applyWalls(); e.fitSun();
       cam.position.copy(was.pos); cam.quaternion.copy(was.q); cam.fov = was.fov; cam.updateProjectionMatrix();
       e.busy = false;
-      if (hadBake) { stage("soft:reapply"); r.toneMapping = tm; e.bakeMgr.apply(e.bakeMgr.data); }
+      for (const [m, v] of glowCap) m.emissiveIntensity = v;
+      if (hadBake) { stage("soft:reapply"); r.toneMapping = tm; r.toneMappingExposure = ex0; e.bakeMgr.apply(e.bakeMgr.data); e.expo = 0; }
       stage("soft:done");
       e.resize(); if (was.vis) e.setVisible(true); e.request(true);
     }
