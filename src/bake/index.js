@@ -113,7 +113,7 @@ varying vec3 vBaked; varying vec2 vLm;`).replace("#include <begin_vertex>", `#in
 export { encode };
 
 // ---------------------------------------------------------------- running the bake
-function workerUrl() { return new URL(`./bake-worker.js?v=${__VERSION__}`, import.meta.url); }
+function workerUrl() { return new URL(`./bake-worker.js?v=${__VERSION__}-${__BUILD__}`, import.meta.url); }
 export async function runBake(prep, { sunDirs, onProgress, signal, metaFor }) {
   const { n, pos, nrm, alb, index, lights, windows, rep, vpos } = prep, L = lights.length + windows.length + 1 + sunDirs.length;
   const cores = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1)), W = Math.max(1, Math.min(cores, Math.ceil(n / 4000)));

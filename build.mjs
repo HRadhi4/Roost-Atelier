@@ -7,7 +7,7 @@ rmSync(out, { recursive: true, force: true }); mkdirSync(out, { recursive: true 
 const res = await build({
   entryPoints: { "roost-atelier": "src/main.js", "chunks/bake-worker": "src/bake/worker.js", "chunks/detect-worker": "src/ai/detect-worker.js" }, bundle: true, splitting: true, format: "esm", outdir: out,
   chunkNames: "chunks/[name]-[hash]", minify: !process.env.DEV, sourcemap: !!process.env.DEV, target: "es2022", legalComments: "none", metafile: true,
-  alias: { postprocessing: "./build/pp-stub.js" }, define: { __VERSION__: JSON.stringify(version) }, logLevel: "warning",
+  alias: { postprocessing: "./build/pp-stub.js" }, define: { __VERSION__: JSON.stringify(version), __BUILD__: JSON.stringify(Date.now().toString(36)) }, logLevel: "warning",
 });
 copyFileSync("node_modules/pdfjs-dist/build/pdf.worker.min.mjs", `${out}/chunks/pdf.worker.min.mjs`);
 // sky panoramas for photo mode (CC0, Poly Haven)
