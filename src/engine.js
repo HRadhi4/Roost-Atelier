@@ -352,6 +352,8 @@ export class AtelierEngine {
     if (this.baked) { GARDEN.gSunDir.value.copy(this.sun.position).sub(this.sun.target.position).normalize().transformDirection(this.camera.matrixWorldInverse); }
     if (this.shadowsDirty) { this.renderer.shadowMap.needsUpdate = true; this.shadowsDirty = false; }
     if (this.baked) this.bakeMgr.mix(this.renderer);
+    // a cut-out part of the home stands like a model: back walls tall, the walls towards you cut low
+    if (this.section && this.view !== "walk" && !this.busy && !this.planStyle) this.dollWalls();
     // the line drawing: white lines on black, what is on glows
     if (this.lineStyle && !this.busy) { (this.lineDraw ||= new LineStyle(this)).draw(); this.renderer.setRenderTarget(null); if (this.camMoved || this.anims.size) { this.camMoved = false; this.projectHotspots(); } return; }
     // the plan drawing is flat ink on paper: no light, no tone, no shading in the corners
@@ -366,6 +368,17 @@ export class AtelierEngine {
       this.scene.background = bg; undo?.();
       this.renderer.toneMapping = tm; this.renderer.toneMappingExposure = ex;
       if (this.ao) { this.ao.enabled = ao; this.renderPass.enabled = !ao; } if (this.bloom) this.bloom.enabled = bl;
+    } else if (this.section && this.view !== "walk" && !this.busy) {
+      // the model stands on a plain soft backdrop, with the ground left out
+      const bg = this.scene.background, hidden = []; this.scene.background = this._backdrop ||= new THREE.Color("#3A3936");
+      for (const o of this.root.children) if (o.isMesh && o.visible) { hidden.push(o); o.visible = false; }
+      // drawn like a studio model: no haze of glow, a calmer exposure so white walls keep their shading
+      const bl = this.bloom?.enabled, ex = this.renderer.toneMappingExposure, ei = this.scene.environmentIntensity;
+      if (this.bloom) this.bloom.enabled = false;
+      if (!this.baked) { this.renderer.toneMappingExposure = ex * 0.6; this.scene.environmentIntensity = ei * 0.8; }
+      this.composer.render();
+      if (this.bloom) this.bloom.enabled = bl; this.renderer.toneMappingExposure = ex; this.scene.environmentIntensity = ei;
+      this.scene.background = bg; for (const o of hidden) o.visible = true;
     } else this.composer.render();
     if (this.camMoved || this.anims.size) { this.camMoved = false; this.projectHotspots(); }
   }
@@ -1595,13 +1608,15 @@ export class AtelierEngine {
       new THREE.Plane(new THREE.Vector3(1, 0, 0), -this.section.x0), new THREE.Plane(new THREE.Vector3(-1, 0, 0), this.section.x1),
       new THREE.Plane(new THREE.Vector3(0, 0, 1), -this.section.y0), new THREE.Plane(new THREE.Vector3(0, 0, -1), this.section.y1),
     ] : [];
+    const gd = this.root.getObjectByName("garden"); if (gd) gd.visible = !this.section && !this.planStyle;
+    this._doll = null; if (!this.section) this.applyWalls();
     const want = !!this.section && this.linePref() && !this.opts.editing; if (want !== !!this.lineStyle && (this.section || this._lineAuto)) { this._lineAuto = want; this.lineStyle = want; if (!want) { this.applyWalls(); this.frame(this.view); } }
     this.updateHot(); this.request(true); this.emit("section", this.section);
   }
   // the camera comes in close on the cut part, keeping the way it looks
-  frameSection() { if (this.section) this.frameBox(this.section, this.lineStyle ? 2.7 : 0.9); }
-  frameBox(b, top) {
-    const iso = this.lineStyle, c = new THREE.Vector3((b.x0 + b.x1) / 2, iso ? top / 2 : 0.5, (b.y0 + b.y1) / 2);
+  frameSection() { if (this.section) this.frameBox(this.section, 2.7, true); }
+  frameBox(b, top, model = false) {
+    const iso = this.lineStyle || model, c = new THREE.Vector3((b.x0 + b.x1) / 2, iso ? top / 2 : 0.5, (b.y0 + b.y1) / 2);
     // seen a little lower than the overview (more like standing at the edge of the room), from the same side; the
     // line drawing is seen from the nearest corner at the classic drawing angle, with almost no perspective
     const d0 = new THREE.Vector3().subVectors(this.camera.position, this.controls.target); let az = Math.atan2(d0.x, d0.z);
@@ -1628,7 +1643,7 @@ export class AtelierEngine {
   // the plan drawing, seen from above like an architect's floor plan: walls cut and filled dark, floors and furniture
   // plain white with thin outlines, door swings drawn on the floor, no garden
   // the line drawing (white lines on black, lamps glowing): the default look of a cut-out part of the home
-  linePref() { try { return localStorage.getItem("roost_atelier_lines") !== "0"; } catch { return true; } }
+  linePref() { try { return localStorage.getItem("roost_atelier_lines") === "1"; } catch { return false; } }
   setLineStyle(on, remember = false) {
     this.lineStyle = !!on;
     if (remember) try { localStorage.setItem("roost_atelier_lines", on ? "1" : "0"); } catch {}
@@ -1636,6 +1651,23 @@ export class AtelierEngine {
     if (!on) { this.applyWalls(); if (this.view !== "walk") { const { fov } = this.pose(this.view, this.walkRoom); this.camera.fov = fov; this.camera.updateProjectionMatrix(); } }
     if (this.view !== "walk") { if (this.section) this.frameSection(); else if (on) this.frameLines(); else this.frame(this.view); }
     this.updateHot?.(); this.shadowsDirty = true; this.request(true); this.emit("section", this.section);
+  }
+  dollWalls() {
+    const b = this.section, cx = (b.x0 + b.x1) / 2, cz = (b.y0 + b.y1) / 2, dx = this.camera.position.x - cx, dz = this.camera.position.z - cz;
+    const key = `${b.x0},${b.x1},${b.y0},${b.y1},${dx > 0},${dz > 0},${this.version || 0}`; if (key === this._doll) return; this._doll = key;
+    const box = new THREE.Box3(), c = new THREE.Vector3(), hx = (b.x1 - b.x0) / 2, hz = (b.y1 - b.y0) / 2;
+    this.wallsG.traverse((o) => {
+      if (!o.isMesh || !o.userData.wall || !o.userData.cutGeo) return;
+      o.geometry = o.userData.fullGeo; o.position.y = o.userData.fullY; o.updateMatrixWorld(); box.setFromObject(o);
+      const alongZ = box.max.x - box.min.x < box.max.z - box.min.z; box.getCenter(c);
+      // a wall along one side of the cut-out: low if that side is towards you. One standing inside it: low.
+      const off = alongZ ? (c.x - cx) / hx : (c.z - cz) / hz, low = Math.abs(off) < 0.6 ? true : alongZ ? off * dx > 0 : off * dz > 0;
+      if (low) { o.geometry = o.userData.cutGeo; o.position.y = o.userData.cutY; }
+      o.visible = !(low && o.userData.y0 >= CUT); o.userData.lineLow = low;
+      if (o.userData.cuttable) o.material.clippingPlanes = low ? [this.cutPlane] : null;
+    });
+    // what hangs on or stands in a low wall (windows, doors, curtains) is cut with it
+    this.shadowsDirty = true;
   }
   // the whole home seen like the drawing: from a corner, with no perspective
   frameLines() { const bb = new THREE.Box3().setFromObject(this.rooms); this.frameBox({ x0: bb.min.x - 0.3, x1: bb.max.x + 0.3, y0: bb.min.z - 0.3, y1: bb.max.z + 0.3 }, 1.1); }

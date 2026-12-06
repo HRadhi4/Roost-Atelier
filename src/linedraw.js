@@ -84,23 +84,7 @@ export class LineStyle {
   pass(mat, target) { const r = this.e.renderer; this.quadMesh.material = mat; r.setRenderTarget(target); r.render(this.quadScene, this.quadCam); }
   // back walls stand at full height and the ones towards you are cut low, like a doll's house (when one part of the
   // home is cut out); the whole home keeps every wall cut low
-  walls() {
-    const e = this.e, b = e.section; if (e.view === "walk") return;
-    const cx = b ? (b.x0 + b.x1) / 2 : null, cz = b ? (b.y0 + b.y1) / 2 : null, dx = e.camera.position.x - cx, dz = e.camera.position.z - cz, box = new THREE.Box3(), c = new THREE.Vector3();
-    e.wallsG.traverse((o) => {
-      if (!o.isMesh || !o.userData.wall || !o.userData.cutGeo) return;
-      let low = true;
-      if (b) {
-        o.geometry = o.userData.fullGeo; o.position.y = o.userData.fullY; o.updateMatrixWorld(); box.setFromObject(o);
-        const alongZ = box.max.x - box.min.x < box.max.z - box.min.z; box.getCenter(c);
-        // a wall along one side of the cut-out: low if that side is towards you. One standing inside it: low.
-        const hx = (b.x1 - b.x0) / 2, hz = (b.y1 - b.y0) / 2, off = alongZ ? (c.x - cx) / hx : (c.z - cz) / hz;
-        low = Math.abs(off) < 0.6 ? true : alongZ ? off * dx > 0 : off * dz > 0;
-      }
-      if (low) { o.geometry = o.userData.cutGeo; o.position.y = o.userData.cutY; } else { o.geometry = o.userData.fullGeo; o.position.y = o.userData.fullY; }
-      o.userData.lineLow = low;
-    });
-  }
+  walls() { const e = this.e; if (e.view === "walk") return; if (e.section) e.dollWalls(); }
   draw() {
     const e = this.e, r = e.renderer, size = r.getDrawingBufferSize(new THREE.Vector2()), ss = Math.max(size.x, size.y) > 2200 ? 1 : 2, W = Math.round(size.x * ss), H = Math.round(size.y * ss);
     if (this.rtG.width !== W || this.rtG.height !== H) { this.rtG.setSize(W, H); this.rtE.setSize(W, H); this.rtM.setSize(Math.round(W / 2), Math.round(H / 2)); this.rtB[0].setSize(Math.round(W / 4), Math.round(H / 4)); this.rtB[1].setSize(Math.round(W / 4), Math.round(H / 4)); this.rtB2 ||= [0, 1].map(() => new THREE.WebGLRenderTarget(2, 2, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false })); for (const t of this.rtB2) t.setSize(Math.round(W / 10), Math.round(H / 10)); }
