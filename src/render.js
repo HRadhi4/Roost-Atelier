@@ -127,6 +127,9 @@ export async function unpackRender(buf) {
   return { meta, images };
 }
 
+// what the page was doing last (shown when the graphics chip is lost, on the test page)
+export const stage = (s) => { try { window.__atelierStage = s; } catch {} };
+function weakChip(r) { try { const gl = r.getContext(), ext = gl.getExtension("WEBGL_debug_renderer_info"); return /intel|iris|uhd|swiftshader|llvmpipe|mali|adreno|powervr/i.test(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); } catch { return false; } }
 // one drawn frame of the page (or a moment, where the page is not being drawn)
 const frame = () => new Promise((r) => { const t = setTimeout(r, 50); requestAnimationFrame(() => { clearTimeout(t); r(); }); });
 // how this computer's graphics chip did last time: the piece size it managed, and how fast it traced overall
@@ -371,10 +374,12 @@ export class RenderJob {
     // the soft look is the live view's own clean light (as before the stored light is ready): the stored light is
     // set aside meanwhile and put back afterwards
     const hadBake = e.baked && e.bakeMgr.data, tm = r.toneMapping;
-    if (e.baked) { e.bakeMgr.restoreLive(); e.rebaking = false; r.toneMapping = THREE.ACESFilmicToneMapping; for (const rec of e.devices.values()) e.lightIntensity?.(rec); }
+    stage("soft:start");
+    if (e.baked) { stage("soft:restoreLive"); e.bakeMgr.restoreLive(); e.rebaking = false; r.toneMapping = THREE.ACESFilmicToneMapping; for (const rec of e.devices.values()) e.lightIntensity?.(rec); }
     try {
       // drawn twice as big and shrunk smoothly, so edges come out clean
-      const k = Math.max(1, Math.min(2, Math.floor((r.capabilities.maxTextureSize || 4096) / Math.max(W, H))));
+      // (not on a chip built into the processor: one big picture at a time is enough work for it)
+      const k = weakChip(r) ? 1 : Math.max(1, Math.min(2, Math.floor((r.capabilities.maxTextureSize || 4096) / Math.max(W, H))));
       r.setPixelRatio(1); r.setSize(W * k, H * k, false); e.composer.setPixelRatio(1); e.composer.setSize(W * k, H * k);
       for (let si = 0; si < shots.length; si++) {
         const shot = shots[si];
@@ -382,10 +387,11 @@ export class RenderJob {
         e.view = shot.view; e._wallsOverride = shot.view === "3d" ? "cut" : "full"; e.applyWalls();
         for (let li = 0; li < looks.length; li++) {
           if (this.cancelled) throw new Error("cancelled");
-          e.opts.forceTime = looks[li].time; e.fitSun();
+          e.opts.forceTime = looks[li].time; e.fitSun(); e.updateDevices?.(false);
           if (e.baked) { for (let k = 0; k < 6; k++) e.bakeWeights(0.05); e.bakeMgr.mix(r); }
           r.shadowMap.needsUpdate = true;
-          e.composer.render(); grab();
+          stage(`soft:${si}/${li} draw`); e.composer.render(); stage(`soft:${si}/${li} grab`); grab();
+          if (looks[li].id !== "day") { const im = sx.getImageData(0, 0, W, H); grade(im.data, looks[li].id); sx.putImageData(im, 0, 0); }
           blobs.push(await new Promise((res) => shotCanvas.toBlob(res, "image/webp", 0.9))); enc.push([0, 0]);
           const done = si * looks.length + li + 1, el = (performance.now() - t0) / 1000;
           this.onUpdate({ f: done / total, shot: si, shots: shots.length, layer: li, layers: looks.length, name: shot.name, elapsed: el, left: (el / done) * (total - done), preview: shotCanvas });
@@ -403,8 +409,24 @@ export class RenderJob {
       e.opts.forceTime = was.ft; e.view = was.view; e._wallsOverride = null; e.applyWalls(); e.fitSun();
       cam.position.copy(was.pos); cam.quaternion.copy(was.q); cam.fov = was.fov; cam.updateProjectionMatrix();
       e.busy = false;
-      if (hadBake) { r.toneMapping = tm; e.bakeMgr.apply(e.bakeMgr.data); }
+      if (hadBake) { stage("soft:reapply"); r.toneMapping = tm; e.bakeMgr.apply(e.bakeMgr.data); }
+      stage("soft:done");
       e.resize(); if (was.vis) e.setVisible(true); e.request(true);
     }
+  }
+}
+
+// the colour of the hour for the soft style: warm and a little lower at sunset; at night deep blue and dark, except
+// where the lamps shine (the brightest parts keep a warm glow)
+function grade(px, look) {
+  const night = look === "night";
+  const tint = night ? [0.3, 0.36, 0.62] : [1.05, 0.88, 0.72];
+  for (let i = 0; i < px.length; i += 4) {
+    const r = px[i] / 255, g = px[i + 1] / 255, b = px[i + 2] / 255, mx = Math.max(r, g, b);
+    const warm = night ? Math.min(1, Math.max(0, (mx - 0.82) / 0.15)) : 0;
+    const k = night ? 0.85 : 0.95;
+    px[i] = 255 * Math.min(1, r * k * (tint[0] + (1.0 - tint[0]) * warm));
+    px[i + 1] = 255 * Math.min(1, g * k * (tint[1] + (0.85 - tint[1]) * warm));
+    px[i + 2] = 255 * Math.min(1, b * k * (tint[2] + (0.6 - tint[2]) * warm));
   }
 }

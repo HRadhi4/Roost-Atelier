@@ -274,7 +274,7 @@ export class RenderViewer {
     d.querySelector("[data-cancel]").onclick = () => d.remove();
     d.querySelector("[data-start]").onclick = () => {
       const ids = [...d.querySelectorAll("[data-room]:checked")].map((c) => c.dataset.room); if (!ids.length) return;
-      d.remove(); this.render({ kind, style, quality: q, rooms: ids, name: kind === "walk" ? "Walk-through" : ids.length === rooms.length ? "Whole home" : rooms.filter((r) => ids.includes(r.id)).map(name).join(", ") });
+      d.remove(); this.render({ kind, style, quality: q, rooms: ids, name: kind === "walk" ? "Walk-through" : ids.length === rooms.length ? "All rooms" : rooms.filter((r) => ids.includes(r.id)).map(name).join(", ") });
     };
   }
   async render(job) {

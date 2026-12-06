@@ -5,8 +5,10 @@
 // Each lamp, window and sun position is kept as its own layer, so they can be mixed later instantly.
 import * as THREE from "three";
 import { MeshBVH } from "three-mesh-bvh";
+import { neighbours, smooth, fillGrid, blurGrid, stats, encode, decode } from "./post.js";
 
 let S = null; // state for this worker
+let P = null; // state of the finishing worker
 
 function rng(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; }; }
 const ray = new THREE.Ray(), o = new THREE.Vector3(), d = new THREE.Vector3();
@@ -177,6 +179,36 @@ self.onmessage = (ev) => {
   const m = ev.data;
   try {
     if (m.cmd === "init") { init(m); const D = direct(m.range); postMessage({ cmd: "direct", D }, [D.buffer]); const bad = trace(m.range); postMessage({ cmd: "traced", bad }, [bad.buffer]); }
+    // the finishing worker: it keeps the light itself, so the page only passes it along
+    else if (m.cmd === "post-init") { P = { prep: m.prep, L: m.L, soft: m.soft, nb: neighbours(m.prep) }; postMessage({ cmd: "post-init" }); }
+    else if (m.cmd === "post-D") {
+      const { prep, L, soft } = P, D = m.D, near = neighbours(prep, 0.16, 0.035), Ds = smooth(D, near, L);
+      // (only the light points at the corners of shapes; the fine grid keeps its sharp shadows)
+      const lim = Math.min(prep.n, prep.lmStart ?? prep.n);
+      for (let k = 0; k < lim; k++) for (let l = 0; l < soft; l++) { const i = (k * L + l) * 3; D[i] = Ds[i]; D[i + 1] = Ds[i + 1]; D[i + 2] = Ds[i + 2]; }
+      P.D = D; const E = D.slice(); postMessage({ cmd: "post-D", E }, [E.buffer]);
+    }
+    else if (m.cmd === "post-G") {
+      const G = smooth(m.G, P.nb, P.L), D = P.D, E = new Float32Array(D.length);
+      for (let i = 0; i < E.length; i++) E[i] = D[i] + G[i];
+      P.G = G; P.E = E; const out = E.slice(); postMessage({ cmd: "post-G", E: out }, [out.buffer]);
+    }
+    else if (m.cmd === "post-final") {
+      // sun layers keep only the bounce (in walk-through the sun itself is drawn live with sharp shadows);
+      // the sun's direct light is kept as extra layers for the overview, where walls are cut and ceilings hidden
+      const { prep, L } = P, { D, G, E } = P, n = prep.n, sOff = m.sOff, K = L - sOff, L2 = L + K, F = new Float32Array(n * L2 * 3);
+      for (let k = 0; k < n; k++) for (let l = 0; l < L; l++) {
+        const i = (k * L + l) * 3, o = (k * L2 + l) * 3;
+        if (l < sOff) { F[o] = E[i]; F[o + 1] = E[i + 1]; F[o + 2] = E[i + 2]; }
+        else { F[o] = G[i]; F[o + 1] = G[i + 1]; F[o + 2] = G[i + 2]; const d = (k * L2 + l + K) * 3; F[d] = D[i]; F[d + 1] = D[i + 1]; F[d + 2] = D[i + 2]; }
+      }
+      P.D = P.G = P.E = null;
+      fillGrid(F, L2, prep, m.bad);
+      blurGrid(F, L2, prep);
+      const meta = { ...m.meta, L: L2, stats: stats(prep, F, L2) };
+      const buf = encode(meta, F), parsed = decode(buf), keep = buf.slice(0);
+      postMessage({ cmd: "post-final", buf: keep, meta: parsed.meta, bytes: parsed.bytes, L: L2 }, [keep, parsed.bytes.buffer]);
+    }
     else if (m.cmd === "pass") { const G = pass(m.E); postMessage({ cmd: "pass", G }, [G.buffer]); }
   } catch (err) { postMessage({ cmd: "error", error: String(err?.stack || err) }); }
 };

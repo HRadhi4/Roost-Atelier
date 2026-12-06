@@ -68,7 +68,7 @@ class RoostAtelierCard extends HTMLElement {
         this._refresh = setTimeout(() => getPlan(this._hass, id).then((p) => { this._updated = p.updated; this._view?.setPlan(p, this._config.floor || 0); }), 1500);
       }, { type: "roost_atelier/subscribe" });
     } catch (err) {
-      this.card.innerHTML = `<div class="av"><div class="empty">${t("Offline")}</div></div>`; this._booted = false;
+      this.card.innerHTML = `<div class="av"><div class="empty">${t("Offline")}${window.__atelierDebug ? `<br><small style="font:11px monospace;opacity:.7">${String(err?.message || err).slice(0, 160)} · ${window.__atelierLost || ""}</small>` : ""}</div></div>`; this._booted = false;
       console.warn("Roost Atelier:", err);
       // the graphics chip was just reset (the browser gives 3D back after a moment): tried again a few times
       if ((this._tries = (this._tries || 0) + 1) <= 6) { clearTimeout(this._retry); this._retry = setTimeout(() => this.boot(), 3000 * this._tries); }

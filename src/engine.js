@@ -219,7 +219,7 @@ export class AtelierEngine {
     this.renderer.domElement.style.cssText = "display:block;width:100%;height:100%;touch-action:none;outline:none";
     host.appendChild(this.renderer.domElement);
     // the browser can take the graphics away (too many 3D views, a driver hiccup): say so, so the view can be rebuilt
-    this.renderer.domElement.addEventListener("webglcontextlost", (e) => { e.preventDefault(); this.lost = true; this.emit("lost"); });
+    this.renderer.domElement.addEventListener("webglcontextlost", (e) => { e.preventDefault(); this.lost = true; try { window.__atelierLost = `lost during ${window.__atelierStage || "?"} (view ${this.view}, baked ${!!this.baked})`; } catch {} this.emit("lost"); });
     this.quality = this.opts.quality === "auto" ? pickQuality(this.renderer) : this.opts.quality;
 
     this.scene = new THREE.Scene();
@@ -325,6 +325,7 @@ export class AtelierEngine {
     requestAnimationFrame(this.loop);
     const now = performance.now(), raw = (now - this._t) / 1000 || 0, dt = Math.min(0.05, raw); this._t = now;
     if (!this.visible) return;
+    if (!this.busy) try { window.__atelierStage = `frame ${this.view}${this.baked ? " baked" : ""}`; } catch {}
     // camera moves keep to the clock, so a slow device still finishes them on time
     if (this.tween) this.stepTween(Math.min(0.25, raw));
     const damping = this.controls.enabled && this.controls.update();
