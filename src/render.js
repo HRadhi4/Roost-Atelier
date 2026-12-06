@@ -371,6 +371,7 @@ export class RenderJob {
     const sx = shotCanvas.getContext("2d", { willReadFrequently: true });
     const grab = () => { sx.imageSmoothingEnabled = true; sx.imageSmoothingQuality = "high"; sx.clearRect(0, 0, W, H); sx.drawImage(r.domElement, 0, 0, W, H); };
     e.setVisible(false); e.busy = true;
+    const bloomWas = e.bloom?.enabled; if (e.bloom) e.bloom.enabled = false;
     // the soft look is the live view's own clean light (as before the stored light is ready): the stored light is
     // set aside meanwhile and put back afterwards
     const hadBake = e.baked && e.bakeMgr.data, tm = r.toneMapping;
@@ -391,7 +392,7 @@ export class RenderJob {
           if (e.baked) { for (let k = 0; k < 6; k++) e.bakeWeights(0.05); e.bakeMgr.mix(r); }
           r.shadowMap.needsUpdate = true;
           stage(`soft:${si}/${li} draw`); e.composer.render(); stage(`soft:${si}/${li} grab`); grab();
-          if (looks[li].id !== "day") { const im = sx.getImageData(0, 0, W, H); grade(im.data, looks[li].id); sx.putImageData(im, 0, 0); }
+          { const im = sx.getImageData(0, 0, W, H); grade(im.data, looks[li].id); sx.putImageData(im, 0, 0); }
           blobs.push(await new Promise((res) => shotCanvas.toBlob(res, "image/webp", 0.9))); enc.push([0, 0]);
           const done = si * looks.length + li + 1, el = (performance.now() - t0) / 1000;
           this.onUpdate({ f: done / total, shot: si, shots: shots.length, layer: li, layers: looks.length, name: shot.name, elapsed: el, left: (el / done) * (total - done), preview: shotCanvas });
@@ -408,7 +409,7 @@ export class RenderJob {
     } finally {
       e.opts.forceTime = was.ft; e.view = was.view; e._wallsOverride = null; e.applyWalls(); e.fitSun();
       cam.position.copy(was.pos); cam.quaternion.copy(was.q); cam.fov = was.fov; cam.updateProjectionMatrix();
-      e.busy = false;
+      e.busy = false; if (e.bloom) e.bloom.enabled = bloomWas;
       if (hadBake) { stage("soft:reapply"); r.toneMapping = tm; e.bakeMgr.apply(e.bakeMgr.data); }
       stage("soft:done");
       e.resize(); if (was.vis) e.setVisible(true); e.request(true);
@@ -416,17 +417,32 @@ export class RenderJob {
   }
 }
 
-// the colour of the hour for the soft style: warm and a little lower at sunset; at night deep blue and dark, except
-// where the lamps shine (the brightest parts keep a warm glow)
+// the colour of the hour for the soft style. First the picture gets some life, like a photo edited for a magazine:
+// deeper darks, a gentle S-curve and richer colour (the live view is drawn pale and bright, to be easy to read).
+// Then the hour: warm and a little lower at sunset; at night deep blue and dark, except where the lamps shine.
 function grade(px, look) {
-  const night = look === "night";
-  const tint = night ? [0.3, 0.36, 0.62] : [1.05, 0.88, 0.72];
+  const night = look === "night", sunset = look === "golden";
+  const tint = night ? [0.3, 0.36, 0.62] : sunset ? [1.05, 0.87, 0.72] : [1, 1, 1];
+  // a lookup for the tone curve (the same for each colour)
+  const curve = new Float32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let v = i / 255;
+    v = Math.max(0, (v - 0.08) / 0.92);                       // the darkest grey becomes black
+    v = Math.pow(v, 1.35);                                     // a little deeper overall (the view is drawn bright)
+    v = v + 0.5 * v * (1 - v) * (2 * v - 1);        // a soft S: shadows down, highlights up
+    curve[i] = Math.min(1, Math.max(0, v));
+  }
+  const sat = night ? 1.2 : 1.45, wb = look === "day" ? [1.015, 1, 0.97] : [1, 1, 1];
   for (let i = 0; i < px.length; i += 4) {
-    const r = px[i] / 255, g = px[i + 1] / 255, b = px[i + 2] / 255, mx = Math.max(r, g, b);
-    const warm = night ? Math.min(1, Math.max(0, (mx - 0.82) / 0.15)) : 0;
-    const k = night ? 0.85 : 0.95;
-    px[i] = 255 * Math.min(1, r * k * (tint[0] + (1.0 - tint[0]) * warm));
-    px[i + 1] = 255 * Math.min(1, g * k * (tint[1] + (0.85 - tint[1]) * warm));
-    px[i + 2] = 255 * Math.min(1, b * k * (tint[2] + (0.6 - tint[2]) * warm));
+    let r = curve[px[i]], g = curve[px[i + 1]], b = curve[px[i + 2]];
+    // richer colour: each channel pushed away from the grey of the same brightness
+    const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    r = (y + (r - y) * sat) * wb[0]; g = (y + (g - y) * sat) * wb[1]; b = (y + (b - y) * sat) * wb[2];
+    if (look !== "day") {
+      const mx = Math.max(px[i], px[i + 1], px[i + 2]) / 255;
+      const warm = night ? Math.min(1, Math.max(0, (mx - 0.82) / 0.15)) : 0, k = night ? 0.85 : 0.97;
+      r *= k * (tint[0] + (1.0 - tint[0]) * warm); g *= k * (tint[1] + (0.85 - tint[1]) * warm); b *= k * (tint[2] + (0.6 - tint[2]) * warm);
+    }
+    px[i] = 255 * Math.min(1, Math.max(0, r)); px[i + 1] = 255 * Math.min(1, Math.max(0, g)); px[i + 2] = 255 * Math.min(1, Math.max(0, b));
   }
 }
