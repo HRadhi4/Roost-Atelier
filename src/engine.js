@@ -370,14 +370,35 @@ export class AtelierEngine {
       if (this.ao) { this.ao.enabled = ao; this.renderPass.enabled = !ao; } if (this.bloom) this.bloom.enabled = bl;
     } else if (this.section && this.view !== "walk" && !this.busy) {
       // the model stands on a plain soft backdrop, with the ground left out
-      const bg = this.scene.background, hidden = []; this.scene.background = this._backdrop ||= new THREE.Color("#3A3936");
+      const bg = this.scene.background, hidden = []; this.scene.background = this._backdrop ||= new THREE.Color("#8F8B83");
       for (const o of this.root.children) if (o.isMesh && o.visible) { hidden.push(o); o.visible = false; }
-      // drawn like a studio model: no haze of glow, a calmer exposure so white walls keep their shading
-      const bl = this.bloom?.enabled, ex = this.renderer.toneMappingExposure, ei = this.scene.environmentIntensity;
-      if (this.bloom) this.bloom.enabled = false;
-      if (!this.baked) { this.renderer.toneMappingExposure = ex * 0.6; this.scene.environmentIntensity = ei * 0.8; }
+      // drawn like a studio model, always with the view's own clean light (the stored light is set aside meanwhile)
+      if (this.baked) { this._secBake = this.renderer.toneMapping; this.bakeMgr.restoreLive(); this.rebaking = false; this.renderer.toneMapping = THREE.ACESFilmicToneMapping; for (const rec of this.devices.values()) this.lightIntensity(rec); this.fitSun(); this.updateDevices(false); }
+      // a calm exposure so white walls keep their shading, softer daylight so the lamps show, deeper corner shadows,
+      // and a glow only round what really shines
+      const r = this.renderer, bloom = this.bloom, ex = r.toneMappingExposure, ei = this.scene.environmentIntensity, si = this.sun.intensity, hi = this.hemi.intensity;
+      const bs = bloom && [bloom.enabled, bloom.threshold, bloom.strength, bloom.radius], aoI = this.ao?.configuration.intensity;
+      // with lamps on the daylight steps back (like early evening), so their warm pools show on the walls
+      let anyOn = false; for (const rec of this.devices.values()) if (rec.kind === "light" && rec.light?.intensity > 0) { anyOn = true; break; }
+      const dk = anyOn ? 0.5 : 0.85;
+      r.toneMappingExposure = ex * 0.66; this.scene.environmentIntensity = ei * dk; this.sun.intensity = si * dk; this.hemi.intensity = hi * dk;
+      if (bloom) { bloom.enabled = true; bloom.threshold = 2.2; bloom.strength = 0.5; bloom.radius = 0.55; }
+      if (this.ao) this.ao.configuration.intensity = 3.4;
+      // lamps that are on: their light and their glow are stronger and warmer here, like a lit model
+      const lamps = [];
+      for (const rec of this.devices.values()) {
+        if (rec.kind !== "light" || !rec.light || !(rec.light.intensity > 0)) continue;
+        lamps.push([rec.light, rec.light.intensity, null]); rec.light.intensity *= 7; lamps.push([rec.light, rec.light.distance, 'd']); rec.light.distance = 5; lamps.push([rec.light, rec.light.color.getHex(), 'c']); rec.light.color.lerp(new THREE.Color('#FFB45A'), 0.55);
+        rec.obj?.traverse((o) => { if (o.name === "glow" && o.material?.emissiveIntensity > 0) { lamps.push([null, o.material.emissiveIntensity, o.material]); o.material.emissiveIntensity = Math.max(o.material.emissiveIntensity, 6); } });
+      }
+      // the cut tops of the walls are light, like card
+      const caps = []; this._capM ||= new THREE.MeshStandardMaterial({ color: "#E9E4DA", roughness: 0.9 });
+      this.wallsG.traverse((o) => { if (o.isMesh && o.userData.wall && Array.isArray(o.material) && o.material[2] && o.material[2] !== this._capM) { caps.push([o, o.material[2]]); o.material[2] = this._capM; } });
       this.composer.render();
-      if (this.bloom) this.bloom.enabled = bl; this.renderer.toneMappingExposure = ex; this.scene.environmentIntensity = ei;
+      for (const [o, m] of caps) o.material[2] = m;
+      for (const [l, v, m] of lamps.reverse()) { if (m === 'd') l.distance = v; else if (m === 'c') l.color.setHex(v); else if (l) l.intensity = v; else m.emissiveIntensity = v; }
+      if (bloom) [bloom.enabled, bloom.threshold, bloom.strength, bloom.radius] = bs; if (this.ao) this.ao.configuration.intensity = aoI;
+      r.toneMappingExposure = ex; this.scene.environmentIntensity = ei; this.sun.intensity = si; this.hemi.intensity = hi;
       this.scene.background = bg; for (const o of hidden) o.visible = true;
     } else this.composer.render();
     if (this.camMoved || this.anims.size) { this.camMoved = false; this.projectHotspots(); }
@@ -1609,7 +1630,7 @@ export class AtelierEngine {
       new THREE.Plane(new THREE.Vector3(0, 0, 1), -this.section.y0), new THREE.Plane(new THREE.Vector3(0, 0, -1), this.section.y1),
     ] : [];
     const gd = this.root.getObjectByName("garden"); if (gd) gd.visible = !this.section && !this.planStyle;
-    this._doll = null; if (!this.section) this.applyWalls();
+    this._doll = null; if (!this.section) { this.applyWalls(); if (this._secBake != null && this.bakeMgr.data) { this.renderer.toneMapping = this._secBake; this.bakeMgr.apply(this.bakeMgr.data); this.expo = 0; this.fitSun(); } this._secBake = null; }
     const want = !!this.section && this.linePref() && !this.opts.editing; if (want !== !!this.lineStyle && (this.section || this._lineAuto)) { this._lineAuto = want; this.lineStyle = want; if (!want) { this.applyWalls(); this.frame(this.view); } }
     this.updateHot(); this.request(true); this.emit("section", this.section);
   }
