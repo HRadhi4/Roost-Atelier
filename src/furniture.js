@@ -80,7 +80,7 @@ function sofa(o, arms = true) {
   }
   if (arms) for (const sg of [-1, 1]) S(g, arm, 0.42, d, 0.07, 0.012, f, sg * (w / 2 - arm / 2), leg + 0.16, 0);
   // two scatter cushions in the corners
-  if (w > 1.3) { const ac = fabric(accent(o.color)); for (const sg of [-1, 1]) { const p = S(g, 0.44, 0.42, 0.05, 0.025, 0.07, ac, sg * (seatW / 2 - 0.26), leg + 0.36, -d / 2 + 0.38); p.rotation.set(-0.3, sg * -0.25, sg * 0.06); } }
+  if (w > 1.3) { const ac = fabric(accent(o.color)); for (const sg of [-1, 1]) { const p = S(g, 0.44, 0.42, 0.1, 0.045, 0.085, ac, sg * (seatW / 2 - 0.26), leg + 0.36, -d / 2 + 0.38); p.rotation.set(-0.3, sg * -0.25, sg * 0.06); } }
   return g;
 }
 function sofaL(o) {
@@ -252,8 +252,8 @@ function bed(o) {
   const n = w > 1.3 ? 2 : 1, pw = Math.min(0.68, w / n - 0.08);
   for (let i = 0; i < n; i++) {
     const x = -w / 2 + (i + 0.5) * (w / n);
-    const p = S(g, pw, 0.07, 0.44, 0.03, 0.065, white, x, 0.53, -d / 2 + 0.33); p.rotation.x = -0.22;
-    const c = S(g, Math.min(0.48, pw - 0.1), 0.42, 0.05, 0.025, 0.07, fabric(o.throw || "#6D5BB0"), x, 0.54, -d / 2 + 0.6); c.rotation.x = -0.32;
+    const p = S(g, pw, 0.13, 0.42, 0.06, 0.09, white, x, 0.545, -d / 2 + 0.33); p.rotation.x = -0.2; // plump, never flat
+    const c = S(g, Math.min(0.48, pw - 0.1), 0.42, 0.1, 0.045, 0.085, fabric(o.throw || "#6D5BB0"), x, 0.54, -d / 2 + 0.6); c.rotation.x = -0.32;
   }
   return g;
 }
