@@ -214,6 +214,7 @@ const UI = {
   "box-cut": P("M4 8l8-4 8 4v8l-8 4-8-4z") + P("M4 8l8 4 8-4M12 12v8") + P("M2 3l3 3M22 3l-3 3"),
   "floor-plan-draw": R(3, 3, 18, 18, 1) + P("M3 12h7M14 12h7M12 3v6M12 15v6") + P("M10 12a4 4 0 0 1 4-4"),
   "bookmark-view": P("M6 3h12v18l-6-4-6 4z") + O(12, 10, 2.5),
+  "two-walls": P("M12 4v10M12 4L4 8v10l8-4M12 4l8 4v10l-8-4") + P("M4 18l8 4 8-4"),
   "wall-gap": P("M3 5h6v14H3zM15 5h6v14h-6z") + P("M9 19h6") + P("M11 9l-1 2 1 2M13 9l1 2-1 2"),
   "content-save-outline": P("M5 3h11l3 3v15H5z") + P("M8 3v5h7V3M8 21v-6h8v6"),
   "help-circle-outline": O(12, 12, 9.5) + P("M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.6v.6") + D(12, 17, 1),

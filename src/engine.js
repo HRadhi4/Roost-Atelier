@@ -248,6 +248,7 @@ export class AtelierEngine {
 
     this.root = new THREE.Group(); this.scene.add(this.root);
     this.cutPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), CUT);
+    this.twoWalls = this.twoWallsPref();
     this.devices = new Map(); this.anims = new Set(); this.hot = [];
     this.states = {}; this.dirty = true; this.shadowsDirty = true; this.alive = true; this.visible = true;
     this.listeners = {};
@@ -946,6 +947,9 @@ export class AtelierEngine {
     if (this._sb && this._sb.visible !== on) { this._sb.visible = on; this.shadowsDirty = true; }
   }
   applyWalls() {
+    // what "Two walls only" took away comes back; the room view takes it away again if it is still on
+    for (const g of this.wallsG?.children || []) if (g.userData.dollHid) { g.visible = true; g.userData.dollHid = false; }
+    for (const d of this.devices?.values() || []) if (d.obj?.userData.dollHid) { d.obj.visible = true; d.obj.userData.dollHid = false; }
     const mode = this.view === "walk" ? "full" : (this._wallsOverride || this.plan?.settings?.walls || this.opts.walls);
     this.wallsG.traverse((o) => {
       if (!o.isMesh) return;
@@ -1688,6 +1692,12 @@ export class AtelierEngine {
   // the plan drawing, seen from above like an architect's floor plan: walls cut and filled dark, floors and furniture
   // plain white with thin outlines, door swings drawn on the floor, no garden
   // the line drawing (white lines on black, lamps glowing): the default look of a cut-out part of the home
+  twoWallsPref() { try { return localStorage.getItem("roost_atelier_two_walls") === "1"; } catch { return false; } }
+  setTwoWalls(on) {
+    this.twoWalls = !!on; try { localStorage.setItem("roost_atelier_two_walls", on ? "1" : "0"); } catch {}
+    this._doll = null; if (this.section && this.view !== "walk") { this.applyWalls(); this.dollWalls(); }
+    this.shadowsDirty = true; this.request(true);
+  }
   linePref() { try { return localStorage.getItem("roost_atelier_lines") === "1"; } catch { return false; } }
   setLineStyle(on, remember = false) {
     this.lineStyle = !!on;
@@ -1699,7 +1709,8 @@ export class AtelierEngine {
   }
   dollWalls() {
     const b = this.section, cx = (b.x0 + b.x1) / 2, cz = (b.y0 + b.y1) / 2, dx = this.camera.position.x - cx, dz = this.camera.position.z - cz;
-    const key = `${b.x0},${b.x1},${b.y0},${b.y1},${dx > 0},${dz > 0},${this.version || 0}`; if (key === this._doll) return; this._doll = key;
+    const two = !!this.twoWalls;
+    const key = `${b.x0},${b.x1},${b.y0},${b.y1},${dx > 0},${dz > 0},${this.version || 0},${two}`; if (key === this._doll) return; this._doll = key;
     const box = new THREE.Box3(), c = new THREE.Vector3(), hx = (b.x1 - b.x0) / 2, hz = (b.y1 - b.y0) / 2;
     this.wallsG.traverse((o) => {
       if (!o.isMesh || !o.userData.wall || !o.userData.cutGeo) return;
@@ -1708,9 +1719,22 @@ export class AtelierEngine {
       // a wall along one side of the cut-out: low if that side is towards you. One standing inside it: low.
       const off = alongZ ? (c.x - cx) / hx : (c.z - cz) / hz, low = Math.abs(off) < 0.6 ? true : alongZ ? off * dx > 0 : off * dz > 0;
       if (low) { o.geometry = o.userData.cutGeo; o.position.y = o.userData.cutY; }
-      o.visible = !(low && o.userData.y0 >= CUT); o.userData.lineLow = low;
+      // "Two walls only": the walls towards you are taken away whole, so only the two behind the room stand
+      o.visible = !(low && (two || o.userData.y0 >= CUT)); o.userData.lineLow = low;
       if (o.userData.cuttable) o.material.clippingPlanes = low ? [this.cutPlane] : null;
     });
+    // their doors, windows and curtains go with them
+    const front = (obj) => { box.setFromObject(obj); if (box.isEmpty()) return false; box.getCenter(c); const ox = (c.x - cx) / hx, oz = (c.z - cz) / hz; return Math.abs(ox) > Math.abs(oz) ? Math.abs(ox) > 0.6 && ox * dx > 0 : Math.abs(oz) > 0.6 && oz * dz > 0; };
+    for (const g of this.wallsG.children) {
+      let wall = false; g.traverse((o) => { if (o.userData.wall) wall = true; }); if (wall) continue;
+      if (g.userData.dollHid) { g.visible = true; g.userData.dollHid = false; }
+      if (two && g.visible && front(g)) { g.visible = false; g.userData.dollHid = true; }
+    }
+    for (const d of this.devices.values()) {
+      if (!d.obj || d.kind !== "curtain") continue;
+      if (d.obj.userData.dollHid) { d.obj.visible = true; d.obj.userData.dollHid = false; }
+      if (two && d.obj.visible && front(d.obj)) { d.obj.visible = false; d.obj.userData.dollHid = true; }
+    }
     // what hangs on or stands in a low wall (windows, doors, curtains) is cut with it
     this.shadowsDirty = true;
   }

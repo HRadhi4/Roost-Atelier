@@ -2,6 +2,9 @@
 
 Every version of Roost Atelier, newest first. Update from HACS, then restart Home Assistant.
 
+## Not released yet
+- **Two walls only.** A new switch in **Section**. Room views and the room pictures for your dashboard lose the walls nearest to you, with their doors, windows and curtains, so only the two walls behind the room stand and nothing hides the furniture. Press **Make room pictures** again to make the pictures this way.
+
 ## 0.25.0 — 2026-12-07
 - **Section: one tap per room.** The Section panel now has a button for every room. Tap one and the box is cut round that room by itself, shown like a little model: seen from a corner, back walls tall, front walls cut low, on a plain backdrop. Lamps that are on glow warm and the daylight steps back.
 - **Room pictures for your dashboard.** A new **Make room pictures** button in Section makes a picture of every room as that little model, by day and in the evening, plus one glow picture for each lamp. The new **Roost Atelier Rooms** card in [Roost Cards](https://github.com/HRadhi4/Roost-card) shows them: the real lamps glow when they are on, the AC blows, the fan turns, and you tap anything to switch it.

@@ -164,6 +164,7 @@ export class AtelierView {
       <button data-a="cut"><ra-icon icon="mdi:box-cut"></ra-icon><span>${t("Cut a box")}<small>${t("Drag over the part of the home you want to see")}</small></span></button>
       ${e.section ? `<button data-a="whole"><ra-icon icon="mdi:home-outline"></ra-icon><span>${t("Show the whole home")}</span></button>` : ""}
       <button data-a="lines" class="${e.lineStyle ? "on" : ""}"><ra-icon icon="mdi:cube-outline"></ra-icon><span>${t("Line drawing")}<small>${t("White lines on black, lamps that are on glow")}</small></span></button>
+      <button data-a="two" class="${e.twoWalls ? "on" : ""}"><ra-icon icon="mdi:two-walls"></ra-icon><span>${t("Two walls only")}<small>${t("Room views and room pictures lose the walls nearest to you")}</small></span></button>
       <button data-a="plan" class="${e.planStyle ? "on" : ""}"><ra-icon icon="mdi:floor-plan-draw"></ra-icon><span>${t("Plan drawing")}<small>${t("Like an architect's floor plan")}</small></span></button>
       ${this._hass?.user?.is_admin && !e.lost ? `<button data-a="boxpics"><ra-icon icon="mdi:image-multiple-outline"></ra-icon><span>${t("Make room pictures")}<small>${t("For the Roost Atelier Rooms card on your dashboard")}</small></span></button>` : ""}
       ${views.length || this.onSaveView ? `<h4>${t("Saved views")}</h4>` : ""}
@@ -174,6 +175,7 @@ export class AtelierView {
     el.querySelector('[data-a="cut"]').onclick = () => this.startCut();
     el.querySelector('[data-a="whole"]')?.addEventListener("click", () => { e.setSection(null); this.closeSection(); });
     el.querySelector('[data-a="lines"]').onclick = () => { e.setLineStyle(!e.lineStyle, true); this.openSection(); this.drawBar(); };
+    el.querySelector('[data-a="two"]').onclick = () => { e.setTwoWalls(!e.twoWalls); this.openSection(); };
     el.querySelector('[data-a="plan"]').onclick = () => { e.setPlanStyle(!e.planStyle); if (e.planStyle && e.view !== "top") e.frame("top"); this.openSection(); this.drawBar(); };
     el.querySelectorAll("[data-view]").forEach((b) => (b.onclick = () => { e.useView(views[+b.dataset.view]); this.closeSection(); }));
     el.querySelector('[data-a="save"]')?.addEventListener("click", () => {
