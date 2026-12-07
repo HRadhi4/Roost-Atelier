@@ -45,7 +45,7 @@ import { walls, openingsOn, centroid, inside, planBounds, bounds, ROOM_TYPES, ne
 import { floorMaterial, wallMaterial, featureMaterial, solid, wood, glass, metal, fabric, onTextures, terraceMaterial } from "./materials.js";
 import { build as buildItem, dims, DEVICE_LOOKS } from "./furniture.js";
 import { modelCopy, fitPiece, FURNITURE } from "./models.js";
-import { wallNudge } from "./collide.js";
+import { wallNudge, curtainSolids, solidNudge } from "./collide.js";
 import { deviceKind, lightLook, stateOf, kelvinToHex, pretendNext } from "./devices.js";
 import { BakeManager, refreshBaked } from "./bake/index.js";
 import { emittersFor, lampModel, aimModel, anchorOf } from "./lights.js";
@@ -410,7 +410,7 @@ export class AtelierEngine {
 
   // ---------------------------------------------------------------- building the home
   setPlan(plan, floorIndex = 0) {
-    this._wallList = null;
+    this._wallList = null; this._solids = null;
     // the same home again (a save that changed nothing here, another level edited): nothing to rebuild
     const { time: _time, hdr: _hdr, ...looks } = plan.settings || {}, sig = JSON.stringify([plan.id, floorIndex, plan.settings?.levels ? plan.floors : plan.floors[floorIndex] || plan.floors[0], looks, plan.north, plan.materials]);
     void _time;
@@ -756,7 +756,9 @@ export class AtelierEngine {
     const y = d.mount === "ceiling" ? H : d.mount === "wall" ? d.z : 0;
     // never sunk into a wall: drawn against its face
     const [nx, ny] = d.mount === "ceiling" ? [0, 0] : wallNudge(it, this._wallList ||= walls(this.floor), this.floor.rooms);
-    g.position.set(it.x + nx, y, it.y + ny); g.rotation.y = ((it.rot || 0) * Math.PI) / 180;
+    // nor through a curtain: drawn in front of it
+    const [sx, sy] = d.mount === "ceiling" ? [0, 0] : solidNudge({ ...it, x: it.x + nx, y: it.y + ny }, this._solids ||= curtainSolids(this.floor));
+    g.position.set(it.x + nx + sx, y, it.y + ny + sy); g.rotation.y = ((it.rot || 0) * Math.PI) / 180;
     g.traverse((o) => { if (o.isMesh) o.userData.item = it.id; });
     // columns are cut at waist height with the walls in the overview; beams overhead are hidden there like ceilings
     if (FULL_HEIGHT.has(it.kind)) g.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.userData.cuttable = true; } });

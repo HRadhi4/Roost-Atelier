@@ -1,8 +1,10 @@
 // Furniture is solid: two pieces can't share the same space. Footprints are turned rectangles; pieces
 // at different heights (a shelf over a desk) or made to tuck in (chairs under tables) are allowed.
 import { dims } from "./furniture.js";
+import { nearestWall } from "./model.js";
 
 const TUCK_IN = /^(dining_chair|bar_stool|office_chair|ottoman)$/, TUCK_UNDER = /^(dining_table|desk|kitchen_island|kitchen_base|console)$/;
+const NO_WALL = /^(rug|column|stairs|beam|curtain)$/;
 const IGNORE = /^(rug|tree|plant|plant_small)$/; // rugs lie under things; leaves can brush past
 
 export function box(it) {
@@ -49,17 +51,43 @@ export function overlaps(items) {
   return out;
 }
 // slide `it` out of everything it overlaps; returns false if it can't find room
-export function settle(it, items, gap = 0.01) {
+// What hangs in front of a wall is solid too: a curtain takes about 20 cm of the room in front of its window, so a
+// sofa or a bed stands in front of it, never through it. One turned rectangle per curtain, as high as it hangs.
+export function curtainSolids(floor) {
+  const out = [];
+  for (const d of floor.devices || []) {
+    if (d.kind !== "curtain") continue;
+    const o = (floor.openings || []).filter((p) => p.type === "window" || p.type === "slider").sort((a, b) => Math.hypot(a.x - d.x, a.y - d.y) - Math.hypot(b.x - d.x, b.y - d.y))[0];
+    if (!o || Math.hypot(o.x - d.x, o.y - d.y) > 1.2) continue;
+    const nw = nearestWall(floor, [o.x, o.y], 0.3); if (!nw) continue;
+    const c = Math.cos(nw.angle), sn = Math.sin(nw.angle);
+    out.push({ x: o.x, y: o.y, hw: (o.width + 0.4) / 2, hd: 0.22, ux: [c, sn], uz: [-sn, c], z0: 0, z1: (o.sill || 0) + (o.height || 2) + 0.25 });
+  }
+  return out;
+}
+// how far a piece must move to stand clear of those (nothing when it is lower or higher than them, or lies flat)
+function solidPush(it, solids, gap) {
+  if (!solids?.length || NO_WALL.test(it.kind)) return null;
+  let worst = null;
+  for (const P of parts(it)) { if (P.mount === "ceiling") continue; for (const S of solids) { if (P.z0 >= S.z1 - 0.02 || P.z1 <= S.z0 + 0.02) continue; const p = sat(S, P, gap); if (p && (!worst || p.depth > worst.depth)) worst = p; } }
+  return worst;
+}
+export function solidNudge(it, solids) {
+  let x = 0, y = 0;
+  for (let k = 0; k < 3; k++) { const p = solidPush({ ...it, x: it.x + x, y: it.y + y }, solids, 0.005); if (!p || p.depth > 0.6) break; x += p.x; y += p.y; }
+  return [x, y];
+}
+export function settle(it, items, gap = 0.01, solids = null) {
   for (let k = 0; k < 8; k++) {
     let moved = false;
+    { const p = solidPush(it, solids, gap); if (p) { it.x = Math.round((it.x + p.x) * 1000) / 1000; it.y = Math.round((it.y + p.y) * 1000) / 1000; moved = true; } }
     for (const o of items) { if (o === it) continue; const p = push(o, it, gap); if (p) { it.x = Math.round((it.x + p.x) * 1000) / 1000; it.y = Math.round((it.y + p.y) * 1000) / 1000; moved = true; } }
     if (!moved) return true;
   }
-  return !items.some((o) => o !== it && push(o, it));
+  return !items.some((o) => o !== it && push(o, it)) && !solidPush(it, solids, 0);
 }
 // Walls are solid too: a piece standing against a wall is drawn touching the wall's face, never sunk into it
 // (walls are built on the room's outline, half their thickness on each side). Returns how far to move it.
-const NO_WALL = /^(rug|column|stairs|beam|curtain)$/;
 function inPoly(x, y, pts) { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; }
 export function wallNudge(it, wallList, rooms = []) {
   if (NO_WALL.test(it.kind)) return [0, 0];

@@ -11,7 +11,7 @@ import { WALL_LOOKS } from "./lights.js";
 import { autoPlace } from "./autoplace.js";
 import { matchPhoto } from "./calibrate.js";
 import { RoomPhotographer } from "./photos.js";
-import { settle } from "./collide.js";
+import { settle, curtainSolids } from "./collide.js";
 import { AtelierView, VIEW_CSS } from "./view.js";
 import { check } from "./check.js";
 import { ItemPreview } from "./preview.js";
@@ -1054,23 +1054,14 @@ export class AtelierEditor {
     }
     if (d.kind === "item") {
       const it = d.obj, dm = dims(it); let x = snap(P[0] + d.off[0]), y = snap(P[1] + d.off[1]);
-      if (dm.mount !== "ceiling" && it.kind !== "rug") {
-        // pieces near a wall turn to face the room and sit flat against it
-        const back = [x - Math.sin((it.rot * Math.PI) / 180) * dm.d / 2, y - Math.cos((it.rot * Math.PI) / 180) * dm.d / 2];
-        const nw = nearestWall(f, [x, y], Math.max(dm.d, dm.w) / 2 + 0.25);
-        if (nw && nw.d > 1e-3 && !nw.w.parapet) {
-          const nx = (x - nw.q[0]) / nw.d, ny = (y - nw.q[1]) / nw.d, wallRot = Math.round((Math.atan2(nx, ny) * 180) / Math.PI);
-          const gap = dm.d / 2 + nw.w.thick / 2 + (dm.mount === "wall" ? 0 : 0.01);
-          if (nw.d < gap + 0.3) { it.rot = wallRot; x = round(nw.q[0] + nx * gap, 3); y = round(nw.q[1] + ny * gap, 3); this.guide = `M${nw.w.a[0]} ${nw.w.a[1]}L${nw.w.b[0]} ${nw.w.b[1]}`; }
-        }
-        void back;
-      }
       it.x = x; it.y = y;
-      // solid furniture: slide out of anything it would sink into, or stay where it last fitted
-      if (settle(it, f.items)) d.ok = [it.x, it.y, it.rot]; else if (d.ok) [it.x, it.y, it.rot] = d.ok;
+      // pieces near a wall turn to face the room and sit flat against it
+      { const nw = this.faceWall(it, 0.3); if (nw) this.guide = `M${nw.w.a[0]} ${nw.w.a[1]}L${nw.w.b[0]} ${nw.w.b[1]}`; }
+      // solid furniture: slide out of anything it would sink into (other pieces, a curtain), or stay where it last fitted
+      if (settle(it, f.items, 0.01, curtainSolids(f))) d.ok = [it.x, it.y, it.rot]; else if (d.ok) [it.x, it.y, it.rot] = d.ok;
       return this.changed(true, true);
     }
-    if (d.kind === "rot") { const it = d.obj; let a = (Math.atan2(-(P[0] - it.x), -(P[1] - it.y)) * 180) / Math.PI; it.rot = (Math.round(a / 15) * 15 + 360) % 360; if (settle(it, f.items)) d.ok = [it.x, it.y, it.rot]; else if (d.ok) [it.x, it.y, it.rot] = d.ok; return this.changed(true, true); }
+    if (d.kind === "rot") { const it = d.obj; let a = (Math.atan2(-(P[0] - it.x), -(P[1] - it.y)) * 180) / Math.PI; it.rot = (Math.round(a / 15) * 15 + 360) % 360; if (settle(it, f.items, 0.01, curtainSolids(f))) d.ok = [it.x, it.y, it.rot]; else if (d.ok) [it.x, it.y, it.rot] = d.ok; return this.changed(true, true); }
     if (d.kind === "aim") { d.obj.tx = round(P[0], 3); d.obj.ty = round(P[1], 3); return this.changed(); }
     if (d.kind === "dev") {
       let x = round(snap(P[0] + d.off[0]), 3), y = round(snap(P[1] + d.off[1]), 3);
@@ -1142,6 +1133,15 @@ export class AtelierEditor {
     const op = { id: uid("o"), type, x: round(nw.w.a[0] + ux * snap(tt), 3), y: round(nw.w.a[1] + uy * snap(tt), 3), width, height: type === "window" ? 1.5 : type === "door" ? 2.1 : 2.2, sill: type === "window" ? 0.9 : 0, swing: 1, ...(full ? { full: true } : {}) };
     this.snapshot(); this.floor.openings.push(op); this.sel = { t: "op", id: op.id }; this.changed(); this.inspector();
   }
+  // a piece close to a wall turns to face the room and sits flat against the wall (reach: how close counts)
+  faceWall(it, reach = 0.3) {
+    const dm = dims(it); if (dm.mount === "ceiling" || it.kind === "rug") return null;
+    const nw = nearestWall(this.floor, [it.x, it.y], Math.max(dm.d, dm.w) / 2 + 0.25 + reach); if (!nw || nw.d <= 1e-3 || nw.w.parapet) return null;
+    const nx = (it.x - nw.q[0]) / nw.d, ny = (it.y - nw.q[1]) / nw.d, gap = dm.d / 2 + nw.w.thick / 2 + (dm.mount === "wall" ? 0 : 0.01);
+    if (nw.d >= gap + reach) return null;
+    it.rot = Math.round((Math.atan2(nx, ny) * 180) / Math.PI); it.x = round(nw.q[0] + nx * gap, 3); it.y = round(nw.q[1] + ny * gap, 3);
+    return nw;
+  }
   addThing(kind, P, isDevice) {
     this.snapshot();
     this.remember(isDevice ? "dev" : "item", kind);
@@ -1159,6 +1159,13 @@ export class AtelierEditor {
       if (kind === "light" && d.look === "linear" && d.style === "washer") { const nw = nearestWall(this.floor, P, 3); if (nw) { const nx = (P[0] - nw.q[0]) / (nw.d || 1), ny = (P[1] - nw.q[1]) / (nw.d || 1); d.rot = Math.round((Math.atan2(nx, ny) * 180) / Math.PI); d.x = round(nw.q[0] + nx * (nw.w.thick / 2 + 0.12), 3); d.y = round(nw.q[1] + ny * (nw.w.thick / 2 + 0.12), 3); } }
       if (kind === "ac" || kind === "radar") { const nw = nearestWall(this.floor, P, 3); if (nw) { const nx = (P[0] - nw.q[0]) / (nw.d || 1), ny = (P[1] - nw.q[1]) / (nw.d || 1); d.rot = Math.round((Math.atan2(nx, ny) * 180) / Math.PI); d.x = round(nw.q[0] + nx * (nw.w.thick / 2 + (kind === "ac" ? 0.13 : 0.02)), 3); d.y = round(nw.q[1] + ny * (nw.w.thick / 2 + (kind === "ac" ? 0.13 : 0.02)), 3); } }
       if (kind === "curtain" || kind === "door") { const o = this.floor.openings.filter((o) => (kind === "door" ? o.type === "door" : o.type === "window" || o.type === "slider")).sort((a, b) => Math.hypot(a.x - P[0], a.y - P[1]) - Math.hypot(b.x - P[0], b.y - P[1]))[0]; if (o) { d.x = o.x; d.y = o.y; } }
+      // a TV device always has a TV to show: on the TV unit it was dropped on, or on the nearest wall
+      if (kind === "tv" && !this.floor.items.some((it) => ["tv", "tv_stand", "tv_wall"].includes(it.kind) && Math.hypot(it.x - P[0], it.y - P[1]) < 1.5)) {
+        const unit = this.floor.items.filter((it) => it.kind === "tv_unit" && Math.hypot(it.x - P[0], it.y - P[1]) < 1.2).sort((a, b) => Math.hypot(a.x - P[0], a.y - P[1]) - Math.hypot(b.x - P[0], b.y - P[1]))[0];
+        const set = { id: uid("i"), kind: unit ? "tv_stand" : "tv", x: unit ? unit.x : d.x, y: unit ? unit.y : d.y, rot: unit ? unit.rot || 0 : 0 };
+        if (!unit) this.faceWall(set, 3);
+        this.floor.items.push(set); P = [set.x, set.y];
+      }
       // dropped onto the furniture it belongs to (a TV on the TV, a lamp on a floor lamp): joined to it at once
       const fits = { tv: ["tv", "tv_stand", "tv_wall", "tv_unit"], light: ["floor_lamp", "table_lamp", "pendant_lamp", "chandelier", "wall_lamp"] }[kind];
       const host = fits && this.floor.items.filter((it) => fits.includes(it.kind) && Math.hypot(it.x - P[0], it.y - P[1]) < 0.7).sort((a, b) => fits.indexOf(a.kind) - fits.indexOf(b.kind) || Math.hypot(a.x - P[0], a.y - P[1]) - Math.hypot(b.x - P[0], b.y - P[1]))[0];
@@ -1168,7 +1175,9 @@ export class AtelierEditor {
       const L = LIBRARY[kind], it = { id: uid("i"), kind, x: round(snap(P[0]), 3), y: round(snap(P[1]), 3), rot: 0 };
       if (kind === "stairs") it.h = this.floor.height || 2.8;
       if (L[6] === "ceiling") it.mount = "ceiling";
-      this.floor.items.push(it); settle(it, this.floor.items); this.sel = { t: "item", id: it.id };
+      // near a wall it turns to face the room and sits against it, like a piece moved there by hand
+      this.faceWall(it, 0.45);
+      this.floor.items.push(it); settle(it, this.floor.items, 0.01, curtainSolids(this.floor)); this.sel = { t: "item", id: it.id };
     }
     this.tool = "select"; this.drawNav(); this.changed(true, false, !isDevice); this.inspector();
   }

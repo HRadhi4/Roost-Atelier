@@ -126,6 +126,7 @@ const rgb = (r, g, b) => `rgb(${Math.max(0, Math.min(255, r | 0))},${Math.max(0,
 export const FLOORS = {
   oak: ["Light oak", planks("#B98A5E", 0.18), 1.6, 0.55],
   walnut: ["Walnut", planks("#6A4630", 0.2), 1.6, 0.5],
+  darkoak: ["Dark oak planks", planks("#3D2C22", 0.16), 1.6, 0.5],
   herringbone: ["Herringbone oak", planks("#B38459", 0.2, { herring: true }), 1.2, 0.5],
   porcelain: ["Grey porcelain 60×60", tiles("#C9C6C0", "#9A968F", 4, 0.06), 2.4, 0.3],
   sand: ["Sand stone 60×60", tiles("#D8C7A6", "#A8977A", 4, 0.08), 2.4, 0.6],
@@ -138,7 +139,7 @@ export const FLOORS = {
 };
 export const WALLS = {
   "warm-white": ["Warm white", "#F3EFE8"], "pure-white": ["White", "#FAFAF8"], greige: ["Greige", "#D9D1C5"], sand: ["Sand", "#E5D6BD"],
-  sage: ["Sage", "#B9C4B0"], sky: ["Soft blue", "#C9D6E2"], blush: ["Blush", "#E9D3CC"], charcoal: ["Charcoal", "#4A4B50"], navy: ["Navy", "#2E3A57"],
+  sage: ["Sage", "#B9C4B0"], olive: ["Soft olive", "#95A083"], sky: ["Soft blue", "#C9D6E2"], blush: ["Blush", "#E9D3CC"], charcoal: ["Charcoal", "#4A4B50"], navy: ["Navy", "#2E3A57"],
 };
 export const FABRICS = {
   linen: "#D8CFC0", grey: "#8E8C92", charcoal: "#45464C", navy: "#2F3E5C", sage: "#8FA08A", terracotta: "#B8674A", mustard: "#C9A040", blush: "#D9AFA3", cream: "#EEE6D8", plum: "#6A4766",
@@ -356,17 +357,18 @@ export function fabric(color = "#8E8C92") {
 export function wood(kind = "oak", color) {
   const k = `wood:${kind}:${color || ""}`;
   if (matCache.has(k)) return matCache.get(k);
-  const base = { oak: "#B98A5E", walnut: "#6A4630", ash: "#D2B48E", ebony: "#3A2A22", white: "#EDEAE4" }[kind] || kind;
+  const base = { oak: "#B98A5E", pine: "#BE8146", walnut: "#6A4630", ash: "#D2B48E", ebony: "#3A2A22", white: "#EDEAE4" }[kind] || kind;
   const p = painted(`woodgrain:${base}`, planks(base, 0.08, { plank: 2 }));
   const m = new THREE.MeshPhysicalMaterial({ color: color || "#ffffff", map: tex(p.map, true, 1.2), roughnessMap: tex(p.rough, false, 1.2), roughness: 0.55, clearcoat: 0.2, clearcoatRoughness: 0.3 });
   m.userData.tile = 1.2; m.userData.wood = true;
   m.userData.shared = true; matCache.set(k, m);
   // real scanned wood (its own colour, unless a colour was chosen: then only its grain and relief)
-  if (WOOD_REAL[kind]) useReal(m, null, WOOD_REAL[kind], !!color, 0.8);
+  if (kind === "pine") { useReal(m, null, WOOD_REAL.oak, true, 0.8); }
+  else if (WOOD_REAL[kind]) useReal(m, null, WOOD_REAL[kind], !!color, 0.8);
   else useReal(m, null, ["painted_plaster_wall", 1.5], true, 0.25);
   return m;
 }
-export const WOODS = { oak: ["Light oak", "#B98A5E"], ash: ["Ash", "#D2B48E"], walnut: ["Walnut", "#6A4630"], ebony: ["Dark wood", "#3A2A22"], white: ["White", "#EDEAE4"] };
+export const WOODS = { oak: ["Light oak", "#B98A5E"], pine: ["Honey pine", "#BE8146"], ash: ["Ash", "#D2B48E"], walnut: ["Walnut", "#6A4630"], ebony: ["Dark wood", "#3A2A22"], white: ["White", "#EDEAE4"] };
 export const METALS = { "#1B1B1F": "Black metal", "#C9A35A": "Brass", "#E6E8EB": "Chrome", "#8A7F72": "Bronze" };
 export function solid(color, { rough = 0.5, metal = 0, clear = 0, emissive, emissiveIntensity = 0, transmission = 0, opacity = 1, side } = {}) {
   const k = `solid:${color}:${rough}:${metal}:${clear}:${emissive}:${transmission}:${opacity}:${side}`;
