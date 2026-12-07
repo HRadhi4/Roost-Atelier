@@ -952,6 +952,7 @@ export class AtelierEngine {
     this.root?.getObjectByName("dollBase")?.removeFromParent(); this._doll = null;
     for (const g of this.wallsG?.children || []) if (g.userData.dollHid) { g.visible = true; g.userData.dollHid = false; }
     for (const d of this.devices?.values() || []) if (d.obj?.userData.dollHid) { d.obj.visible = true; d.obj.userData.dollHid = false; }
+    for (const g of this.items?.children || []) if (g.userData.dollHid) { g.visible = true; g.userData.dollHid = false; }
     const mode = this.view === "walk" ? "full" : (this._wallsOverride || this.plan?.settings?.walls || this.opts.walls);
     this.wallsG.traverse((o) => {
       if (!o.isMesh) return;
@@ -1715,7 +1716,15 @@ export class AtelierEngine {
     const key = `${b.x0},${b.x1},${b.y0},${b.y1},${dx > 0},${dz > 0},${this.version || 0},${two}`; if (key === this._doll) return; this._doll = key;
     const box = new THREE.Box3(), c = new THREE.Vector3(), hx = (b.x1 - b.x0) / 2, hz = (b.y1 - b.y0) / 2;
     this.wallsG.traverse((o) => {
-      if (!o.isMesh || !o.userData.wall || !o.userData.cutGeo) return;
+      if (!o.isMesh || !o.userData.wall) return;
+      if (!o.userData.cutGeo) {
+        // a piece with no waist-high cut of its own. Above a door or window: it shows on the walls that stand whole
+        // and is left out of the low ones. Under a window: it stays, unless "Two walls only" takes its wall away.
+        o.updateMatrixWorld(); box.setFromObject(o); const az = box.max.x - box.min.x < box.max.z - box.min.z; box.getCenter(c);
+        const f = az ? (c.x - cx) / hx : (c.z - cz) / hz, lowP = Math.abs(f) < 0.6 || (az ? f * dx > 0 : f * dz > 0);
+        o.visible = o.userData.y0 >= CUT ? !lowP : !(two && lowP);
+        return;
+      }
       o.geometry = o.userData.fullGeo; o.position.y = o.userData.fullY; o.updateMatrixWorld(); box.setFromObject(o);
       const alongZ = box.max.x - box.min.x < box.max.z - box.min.z; box.getCenter(c);
       // a wall along one side of the cut-out: low if that side is towards you. One standing inside it: low.
@@ -1725,6 +1734,21 @@ export class AtelierEngine {
       o.visible = !(low && (two || o.userData.y0 >= CUT)); o.userData.lineLow = low;
       if (o.userData.cuttable) o.material.clippingPlanes = low ? [this.cutPlane] : null;
     });
+    // a room on its own shows only what is in it: the neighbours' furniture and devices that reach into the cut are left out
+    const room = this.boxRoom ? this.floor.rooms.find((r) => r.id === this.boxRoom) : null;
+    const mine = (x, y) => {
+      if (!room?.pts?.length) return true; const P = room.pts; let inside = false, best = Infinity;
+      for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+        const [ax, ay] = P[j], [bx, by] = P[i];
+        if ((ay > y) !== (by > y) && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside;
+        const ex = bx - ax, ey = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey || 1)));
+        best = Math.min(best, Math.hypot(x - ax - t * ex, y - ay - t * ey));
+      }
+      return inside || best < 0.12;
+    };
+    const hide = (obj, off) => { if (obj.userData.dollHid) { obj.visible = true; obj.userData.dollHid = false; } if (off && obj.visible) { obj.visible = false; obj.userData.dollHid = true; } };
+    for (const g of this.items?.children || []) { const it = g.userData.item && this.floor.items.find((i) => i.id === g.userData.item); if (it) hide(g, !mine(it.x, it.y)); }
+    for (const d of this.devices.values()) if (d.obj && d.kind !== "curtain") hide(d.obj, !mine(d.dv.x, d.dv.y));
     // and the room stands on a dark base, like a model on its stand
     this.root.getObjectByName("dollBase")?.removeFromParent();
     if (two) {
