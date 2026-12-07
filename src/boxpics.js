@@ -1,5 +1,5 @@
 // Room boxes for the dashboard card: one picture of every room cut out like a model (by day and in the evening), and
-// one glow picture for each lamp in it (only what that lamp adds). The card (Roost Room Box, in Roost Cards) lays the
+// one glow picture for each lamp in it (only what that lamp adds). The card (Roost Atelier Rooms, in Roost Cards) lays the
 // glows of the lamps that are on over the room, so it shows the real lights without drawing any 3D.
 import * as THREE from "three";
 import { withCamera } from "./still.js";

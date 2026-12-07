@@ -24,13 +24,13 @@ It works like a street-view tour of your home: tap a room to step in, drag to lo
 
 ## Every room as a little model
 
-There is a second kind of picture, made for the **Roost Room Box** card: each room cut out like a little model, with lamps that really glow.
+There is a second kind of picture, made for the **Roost Atelier Rooms** card: each room cut out like a little model, with lamps that really glow.
 
 1. In the 3D view, open **Section**.
 2. Press **Make room pictures** and wait until it says they are ready. It makes each room by day and in the evening, and one glow picture for every lamp.
-3. On your dashboard, press **Add card**, search for **Roost Room Box** and add it.
+3. On your dashboard, press **Add card**, search for **Roost Atelier Rooms** and add it.
 
-<img src="../media/room-box.gif" width="360" alt="Roost Room Box: a room as a little model, its lamp glowing when switched on">
+<img src="../media/atelier-rooms.gif" width="360" alt="Roost Atelier Rooms: a room as a little model, its lamp glowing when switched on">
 
 On the card, the lamps that are on light the room the way they really do, the AC blows, the fan turns and the TV flickers. Tap anything to switch it, hold for its controls, and use the room buttons under the picture to change room. **Follow me** in the card's settings changes the room by itself as you move through the house.
 

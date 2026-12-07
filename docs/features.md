@@ -91,7 +91,7 @@ Roost Atelier lights your home **once**, then never has to render it again.
 - **Pictures** of every room, or a **walk-through** from room to room.
 
 ### On your dashboard (with Roost Cards)
-- **Roost Room Box**: every room as a little model. Lamps really glow, the AC blows, the fan turns, tap to switch, and the card can follow you from room to room. Made with **Section → Make room pictures**.
+- **Roost Atelier Rooms**: every room as a little model. Lamps really glow, the AC blows, the fan turns, tap to switch, and the card can follow you from room to room. Made with **Section → Make room pictures**.
 - **Roost Home Tour**: the whole floor and every room in 360°. Made with **Settings → Make dashboard pictures**.
 - **Roost 3D Home**: the live 3D view on a dashboard.
 

@@ -41,9 +41,9 @@ Open **Section** and tap a room. The box is cut round it by itself, back walls t
 
 ### On your dashboard
 
-**Make room pictures** turns those models into pictures for the **Roost Room Box** card in [Roost Cards](https://github.com/HRadhi4/Roost-card). The dashboard only shows pictures, so it stays quick on a phone or a wall tablet, yet the lamps really glow when you switch them.
+**Make room pictures** turns those models into pictures for the **Roost Atelier Rooms** card in [Roost Cards](https://github.com/HRadhi4/Roost-card). The dashboard only shows pictures, so it stays quick on a phone or a wall tablet, yet the lamps really glow when you switch them.
 
-<p align="center"><img src="docs/media/room-box.gif" width="360" alt="Roost Room Box on a dashboard: tapping a lamp, the room lights up; the AC blows and the TV flickers"></p>
+<p align="center"><img src="docs/media/atelier-rooms.gif" width="360" alt="Roost Atelier Rooms on a dashboard: tapping a lamp, the room lights up; the AC blows and the TV flickers"></p>
 
 ---
 
@@ -58,7 +58,7 @@ Open **Section** and tap a room. The box is cut round it by itself, back walls t
 | **See** | 3D, top and walk-through views. Tap a room in **Section** to cut it out as a little model, draw the home as an architect's floor plan, and save your favourite views. |
 | **Render** | **Soft** pictures in seconds on any computer, or **Realistic** traced light, by day, at sunset and at night. |
 | **Control** | Tap any light, AC, curtain, TV or lock in the 3D home to switch it. In Walk, tap a door or a window to open it. |
-| **Dashboard** | **Roost Room Box** (every room as a little model with glowing lamps), **Roost Home Tour** (every room in 360°) and **Roost 3D Home** (the live 3D), all in Roost Cards. |
+| **Dashboard** | **Roost Atelier Rooms** (every room as a little model with glowing lamps), **Roost Home Tour** (every room in 360°) and **Roost 3D Home** (the live 3D), all in Roost Cards. |
 
 Works on computers, tablets and phones, in English, Arabic (right to left), Spanish, Russian and Chinese. [Everything it can do →](docs/features.md)
 
@@ -93,7 +93,7 @@ Works on computers, tablets and phones, in English, Arabic (right to left), Span
 | **5. Devices** | Pick **Devices**, drag in your lights, ACs and curtains, and choose their Home Assistant device. |
 | **6. Try it** | Press **Try it** and tap your devices to switch them. |
 | **7. Look closer** | Open **Section** and tap a room to see it as a little model. In **Try it**, press **Walk** and tap a door to open it. |
-| **8. Dashboard** | In **Section**, press **Make room pictures**, then add **Roost Room Box** from Roost Cards to a dashboard. For 360° rooms, press **Make dashboard pictures** in **Settings** and add **Roost Home Tour**. |
+| **8. Dashboard** | In **Section**, press **Make room pictures**, then add **Roost Atelier Rooms** from Roost Cards to a dashboard. For 360° rooms, press **Make dashboard pictures** in **Settings** and add **Roost Home Tour**. |
 
 <p align="center"><img src="docs/media/guide.jpg" width="49%" alt="The first-time guide next to the Rooms tool"> <img src="docs/media/tryit.jpg" width="49%" alt="Try it: tapping devices to switch them"></p>
 
