@@ -14,6 +14,12 @@ Every version of Roost Atelier, newest first. Update from HACS, then restart Hom
 - **The page no longer stalls at the end of working out the light.** The finishing steps moved to the background.
 - **Comes back by itself after "Offline".** When the browser takes the 3D away for a moment, the Atelier tries again a few times instead of staying on Offline.
 - **An empty home shows its lawn,** not a dark slab.
+- **Furniture faces the room.** Drop or drag a piece near a wall and it turns its back to the wall and sits against it by itself.
+- **Furniture stands in front of curtains.** A sofa or bed no longer pushes through a curtain; it stops just in front of it.
+- **A TV device always has a TV.** Adding a TV device also puts a TV on the nearest TV unit, or on the wall, and links the two.
+- **A relaxed comforter.** Beds have a loose comforter that hangs over the sides and the foot with soft folds, and a sheet folded back at the top.
+- **Plump pillows and cushions,** never flat.
+- **Three new materials:** dark oak planks for the floor, soft olive paint and honey pine wood.
 
 ## 0.24.0 — 2026-12-05
 - **Real sofas, beds and more.** Sofas, corner sofas, double and single beds, wardrobes, chests of drawers, bar stools, office chairs and desks are now real products scanned by Amazon (Amazon Berkeley Objects, CC BY 4.0). A wide wardrobe is made of several real units side by side. New beds, bar stools and office chairs start at the real pieces' size.
