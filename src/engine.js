@@ -1774,6 +1774,14 @@ export class AtelierEngine {
       if (g.userData.dollHid) { g.visible = true; g.userData.dollHid = false; }
       if (two && g.visible && front(g)) { g.visible = false; g.userData.dollHid = true; }
       whole(g, two || back(g));
+      // a room on its own is shown with its doors and windows shut: one opened by hand in Walk is closed again.
+      // A smart door (one with its own device) keeps showing what its device says.
+      if (g.userData.handOpen) {
+        g.userData.handOpen = false;
+        let smart = null; for (const d of this.devices.values()) if (d.door === g) smart = d;
+        const open = smart ? !!stateOf(smart, this.states, this.opts.editing, this.pretends?.get(smart.dv.id)).open : false;
+        g.traverse((o) => { if (o.name === "leaf") o.rotation.y = (open ? 1.4 : 0) * o.userData.side * o.userData.swing; else if (o.name === "sash") o.rotation.y = 0; else if (o.name === "slideL" && o.userData.x0 != null) o.position.x = o.userData.x0; });
+      }
     }
     for (const d of this.devices.values()) {
       if (!d.obj || d.kind !== "curtain") continue;
