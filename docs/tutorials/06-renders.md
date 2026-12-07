@@ -2,6 +2,13 @@
 
 A render is light traced bounce by bounce, like V-Ray or Corona. It takes a while, so it is made once, on a computer with a graphics card. After that every screen (phone, tablet, wall panel) shows it straight away.
 
+## Soft or Realistic
+
+**New render** starts with two styles:
+
+- **Soft** is the clean look of the 3D view, made by day, at golden hour and at night. It is ready in seconds and needs no strong graphics card. Start here.
+- **Realistic** is traced light, the most lifelike. It takes minutes and wants a computer with a graphics card.
+
 ## Make a render
 
 1. On a computer, open the home (the dashboard card or the Atelier) and press **Renders**.

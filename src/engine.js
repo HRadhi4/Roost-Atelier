@@ -1397,6 +1397,8 @@ export class AtelierEngine {
     if (!this.baked && !this.rebaking) this.scene.environmentIntensity = 0.1 + 0.28 * day;
     this.useSky(kind);
     if (!this.baked && !this.rebaking) this.renderer.toneMappingExposure = 0.55 + (1 - day) * 0.25;
+    // without stored light the garden is lit like the rooms (it must not keep the levels of a home shown before)
+    if (!this.baked && !this.rebaking) { GARDEN.gEnvK.value = 1; GARDEN.gSunCol.value.copy(this.sun.color).multiplyScalar(this.sun.intensity * 0.5); GARDEN.gFill.value.setRGB(0, 0, 0); }
     this.isDay = day > 0.3;
     this.emit("sky", { day });
     this.shadowsDirty = true; this.request(false);

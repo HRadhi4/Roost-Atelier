@@ -80,6 +80,21 @@ Roost Atelier lights your home **once**, then never has to render it again.
 - **Tap** a device to switch it. **Press and hold** to open its details.
 - **Three views**: a 3D overview, a top-down plan, and walk-through, where you stand inside a room at eye height.
 
+### Sections and room models
+- **One tap per room**: open **Section** and tap a room. The box is cut round it and it stands like a little model, back walls tall and front walls low.
+- **Cut a box** over any rooms you like, draw the home as an **architect's floor plan**, or as a **line drawing**, and **save views** by name.
+- **In Walk, tap a door, a window or a sliding door** to open or close it.
+
+### Renders
+- **Soft**: the clean look of the 3D view by day, at golden hour and at night, ready in seconds on any computer.
+- **Realistic**: traced light, made once as layers, then shown by day, sunset or night with the lamps as they really are.
+- **Pictures** of every room, or a **walk-through** from room to room.
+
+### On your dashboard (with Roost Cards)
+- **Roost Room Box**: every room as a little model. Lamps really glow, the AC blows, the fan turns, tap to switch, and the card can follow you from room to room. Made with **Section → Make room pictures**.
+- **Roost Home Tour**: the whole floor and every room in 360°. Made with **Settings → Make dashboard pictures**.
+- **Roost 3D Home**: the live 3D view on a dashboard.
+
 ### Smooth on tablets
 Tablets and phones never do the heavy work: they only show the light a computer has baked. The home is only redrawn when something changes. While you drag, it draws at lower sharpness and sharpens again when you let go. Quality adjusts to your device automatically, or you can choose it yourself. The dashboard card loads a 6 KB file; the 3D engine loads only when a card is on screen.
 

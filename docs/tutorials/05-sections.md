@@ -1,8 +1,17 @@
 # 5 · Sections, plan drawings and devices joined to furniture
 
-## Look into one part of the home
+## One room, one tap
 
 1. In the 3D view, press **Section** (next to Renders).
+2. Tap a room's name at the top of the panel.
+
+The box is cut round that room by itself and the room stands like a little model: seen from a corner, with the back walls tall and the front walls cut low. Lamps that are on glow warm.
+
+<img src="../media/section-room.gif" width="560" alt="Tapping Living room, Kitchen and Master bedroom in Section: each room is cut out as a little model">
+
+## Look into one part of the home
+
+1. Open **Section**.
 2. Press **Cut a box**. The view turns to look from above.
 3. Drag over the rooms you want to see. Everything outside the box is cut away and the view comes in close.
 4. To see everything again, open **Section** and press **Show the whole home**.

@@ -2,6 +2,19 @@
 
 Every version of Roost Atelier, newest first. Update from HACS, then restart Home Assistant.
 
+## 0.25.0 — 2026-12-07
+- **Section: one tap per room.** The Section panel now has a button for every room. Tap one and the box is cut round that room by itself, shown like a little model: seen from a corner, back walls tall, front walls cut low, on a plain backdrop. Lamps that are on glow warm and the daylight steps back.
+- **Room pictures for your dashboard.** A new **Make room pictures** button in Section makes a picture of every room as that little model, by day and in the evening, plus one glow picture for each lamp. The new **Roost Room Box** card in [Roost Cards](https://github.com/HRadhi4/Roost-card) shows them: the real lamps glow when they are on, the AC blows, the fan turns, and you tap anything to switch it.
+- **Soft renders, ready in seconds.** In **Renders → New render**, choose **Soft** for the clean look of the 3D view by day, at golden hour and at night. It needs no strong graphics card. **Realistic** is still there for traced light.
+- **Open doors and windows in Walk.** In Try it or on the dashboard, walk into a room and tap a door, a window or a sliding door to open or close it.
+- **Furniture with more detail.** Beds are made up with a sheet, pillows, cushions and a quilted comforter. The toilet has a real shape. Doors have panels, the wardrobe has shaker fronts, the chest of drawers has knobs, the basin has a tap, the bath has a mixer, pictures have frames and rugs have a thick edge.
+- **Six new pieces:** a fireplace, a radiator, a wall socket, a light switch, a Roman blind and a ceiling fan with a light.
+- **Line drawing.** Also in Section: the cut-out part drawn as white lines on black, with the lit lamps glowing. It is off unless you pick it.
+- **Renders no longer knock out a laptop's graphics.** Realistic renders now work in small steps the graphics chip can keep up with, prepare the home once per view and pause the live 3D while they run. The window shows an honest time estimate.
+- **The page no longer stalls at the end of working out the light.** The finishing steps moved to the background.
+- **Comes back by itself after "Offline".** When the browser takes the 3D away for a moment, the Atelier tries again a few times instead of staying on Offline.
+- **An empty home shows its lawn,** not a dark slab.
+
 ## 0.24.0 — 2026-12-05
 - **Real sofas, beds and more.** Sofas, corner sofas, double and single beds, wardrobes, chests of drawers, bar stools, office chairs and desks are now real products scanned by Amazon (Amazon Berkeley Objects, CC BY 4.0). A wide wardrobe is made of several real units side by side. New beds, bar stools and office chairs start at the real pieces' size.
 - **Real furniture.** Armchairs, lounge chairs, dining chairs, poufs, coffee tables, side tables, dining tables, sideboards, TV units, cube shelves and the outdoor table set are now real scanned pieces (Poly Haven, CC0) with their own leather, wood, marble and metal. Each one is made to the exact size you set: only its middle is stretched, so legs, arms and frames keep their real thickness. Turn *Real piece* off in a piece's settings to go back to the simple one in your own fabric and wood.

@@ -22,6 +22,20 @@ You need [Roost Cards](https://github.com/HRadhi4/Roost-card) (also free on HACS
 
 It works like a street-view tour of your home: tap a room to step in, drag to look around, follow the arrows on the doors to the next room, and tap any light, AC, curtain or TV right where it is.
 
+## Every room as a little model
+
+There is a second kind of picture, made for the **Roost Room Box** card: each room cut out like a little model, with lamps that really glow.
+
+1. In the 3D view, open **Section**.
+2. Press **Make room pictures** and wait until it says they are ready. It makes each room by day and in the evening, and one glow picture for every lamp.
+3. On your dashboard, press **Add card**, search for **Roost Room Box** and add it.
+
+<img src="../media/room-box.gif" width="360" alt="Roost Room Box: a room as a little model, its lamp glowing when switched on">
+
+On the card, the lamps that are on light the room the way they really do, the AC blows, the fan turns and the TV flickers. Tap anything to switch it, hold for its controls, and use the room buttons under the picture to change room. **Follow me** in the card's settings changes the room by itself as you move through the house.
+
+Make the room pictures again after you move furniture or add a device.
+
 Prefer the live 3D? Add **Roost 3D Home** from Roost Cards instead.
 
 [← Back to the README](../../README.md)

@@ -71,6 +71,12 @@ Press **Try it** at the top, then tap the devices on the plan or in the 3D to sw
 
 In the 3D, a button showing a number (for example **12 devices**) stands for several devices close together. Tap it to zoom in, and they spread out.
 
+### Walk in and open the doors
+
+Still in **Try it**, press **Walk** under the 3D home. Drag to look around and tap the floor to walk there. Tap a door, a window or a sliding door and it opens; tap again and it closes.
+
+<img src="../media/walk-door.gif" width="560" alt="Walking through a room and tapping a door to open it">
+
 ## 6. Check the home
 
 Press **Check** at the bottom of the tools. It points out rooms without a door, bedrooms without a window, furniture in front of a door and devices that aren't linked, and can fix many of them in one tap.
