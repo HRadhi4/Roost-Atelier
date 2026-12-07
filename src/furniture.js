@@ -210,50 +210,29 @@ function diningChair(o) {
   return g;
 }
 function barStool(o) { const g = new THREE.Group(); C(g, 0.18, 0.17, 0.06, fabric(o.color || "#45464C"), 0, 0.68, 0, 24); C(g, 0.02, 0.02, 0.68, metal("#1B1B1F"), 0, 0, 0, 8); C(g, 0.2, 0.2, 0.02, metal("#1B1B1F"), 0, 0, 0); const r = mesh(new THREE.TorusGeometry(0.15, 0.008, 6, 24), metal("#1B1B1F"), 0, 0.28, 0); r.rotation.x = Math.PI / 2; g.add(r); return g; }
-// A loose cover laid over a bed: flat (with soft wrinkles) on top, bent over the two sides and, when `foot` is set,
-// over the far end, hanging `fall` metres down in gentle folds with an uneven hem. One sheet of cloth, both faces drawn.
-function drape(w, z0, z1, topY, fall, mat, wrinkle = 1, foot = true) {
-  const nx = 56, nz = 44, U = w / 2 + fall, L = z1 - z0 + (foot ? fall : 0), geo = new THREE.PlaneGeometry(1, 1, nx, nz), pos = geo.attributes.position;
-  const hash = (a, b) => { const v = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return v - Math.floor(v); };
-  for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
-    const u = -U + (2 * U * i) / nx, v = (L * j) / nz, k = j * (nx + 1) + i;
-    const su = Math.max(0, Math.abs(u) - w / 2), sv = foot ? Math.max(0, v - (z1 - z0)) : 0;      // how far past an edge
-    const hang = Math.max(su, sv), round = 0.05;
-    // the top: plump, with a few long soft wrinkles; the hanging part: folds that swing out and in, an uneven hem
-    let x = Math.sign(u) * Math.min(Math.abs(u), w / 2), z = z0 + Math.min(v, z1 - z0), y = topY;
-    if (hang <= 0) y += wrinkle * (0.006 * Math.sin(u * 7.3 + v * 3.1) + 0.005 * Math.sin(u * 2.1 - v * 6.4 + 1.3) + 0.004 * (hash(i, j) - 0.5)) + 0.012;
-    else {
-      const t = Math.min(1, hang / round), out = 0.022 * t + 0.016 * wrinkle * Math.sin((su > sv ? v : u) * 13 + hang * 5) * Math.min(1, hang / 0.12);
-      y = topY + 0.012 * (1 - t) - Math.max(0, hang - round * 0.4) * (0.96 + 0.05 * Math.sin((su > sv ? v : u) * 9.7));
-      if (su > 0) x += Math.sign(u) * out; if (sv > 0) z += out;
-    }
-    pos.setXYZ(k, x, y, z);
-  }
-  geo.computeVertexNormals();
-  const m = mat.clone(); m.side = THREE.DoubleSide; m.userData.shared = false;
-  const mm = new THREE.Mesh(geo, m); mm.castShadow = true; mm.receiveShadow = true; return mm;
-}
+// A made bed, the way a showroom makes it: a deep headboard, plump pillows standing against it with the sleeping
+// pillows lying in front, the sheet showing at the head, and a thick comforter that covers the rest, hangs down both
+// sides and the foot past the mattress, with its top turned back in a soft roll.
 function bed(o) {
-  const g = new THREE.Group(), wd = wood(o.wood || "oak"), f = fabric(o.color || "#C8CDBD"), frame = fabric(o.head || "#8E8C92"), white = fabric("#F7F5F2");
-  const w = o.w, d = o.d, top = Math.max(0.9, o.h);
-  legs(g, w, d, 0.08, 0.08, wd, 0.02);
-  // upholstered base, and a headboard of soft vertical channels
-  S(g, w + 0.06, 0.28, d, 0.03, 0.006, frame, 0, 0.08, 0);
-  B(g, w + 0.1, top - 0.1, 0.06, 0.02, frame, 0, 0.1, -d / 2 + 0.03);
-  const nc = Math.max(4, Math.round((w + 0.1) / 0.24)), cw = (w + 0.1) / nc;
-  for (let i = 0; i < nc; i++) S(g, cw - 0.006, top - 0.42, 0.07, 0.035, 0.018, frame, -(w + 0.1) / 2 + (i + 0.5) * cw, 0.38, -d / 2 + 0.07);
-  // mattress, then the comforter laid over it: it lies loose, falls down both sides and over the foot of the bed
-  // almost to the floor, and the patterned sheet is folded back over its top edge
-  S(g, w - 0.04, 0.22, d - 0.12, 0.05, 0.012, white, 0, 0.34, 0.04);
-  const z0 = -d / 2 + Math.min(0.78, d * 0.36), zf = d / 2 + 0.02, topY = 0.575, fall = topY - 0.13;
-  g.add(drape(w + 0.05, z0, zf, topY, fall, f, 0.9));
-  g.add(drape(w + 0.07, z0 - 0.02, z0 + 0.24, topY + 0.012, fall * 0.72, fabric(o.sheet || "#E6DFCB"), 0.5, false));
-  // sleeping pillows, and two upright cushions in front of them
-  const n = w > 1.3 ? 2 : 1, pw = Math.min(0.68, w / n - 0.08);
+  const g = new THREE.Group(), wd = wood(o.wood || "oak"), f = fabric(o.color || "#8C9198"), frame = fabric(o.head || "#5D5F66"), white = fabric("#F7F5F2"), sheet = fabric(o.sheet || "#ECE6D8");
+  const w = o.w, d = o.d, top = Math.max(0.95, o.h);
+  legs(g, w, d, 0.1, 0.07, wd, 0.015);
+  // the frame, and a padded headboard
+  B(g, w + 0.08, 0.2, d, 0.025, frame, 0, 0.1, 0);
+  S(g, w + 0.14, top - 0.08, 0.1, 0.04, 0.02, frame, 0, 0.08, -d / 2 + 0.05);
+  // mattress with its sheet
+  S(g, w - 0.02, 0.24, d - 0.14, 0.06, 0.015, sheet, 0, 0.3, 0.05);
+  // the comforter: thick and soft, a hand wider than the bed so it falls over the sides and the foot
+  const mTop = 0.54, z0 = -d / 2 + Math.min(0.82, d * 0.38), zf = d / 2 + 0.05, len = zf - z0;
+  S(g, w + 0.16, 0.34, len, 0.09, 0.03, f, 0, mTop - 0.27, z0 + len / 2);
+  // its top edge turned back, showing the sheet
+  S(g, w + 0.18, 0.09, 0.3, 0.045, 0.03, sheet, 0, mTop + 0.035, z0 + 0.13);
+  // pillows: one standing against the headboard, one lying in front of it, per sleeper
+  const n = w > 1.3 ? 2 : 1, pw = Math.min(0.72, w / n - 0.06);
   for (let i = 0; i < n; i++) {
     const x = -w / 2 + (i + 0.5) * (w / n);
-    const p = S(g, pw, 0.13, 0.42, 0.06, 0.09, white, x, 0.545, -d / 2 + 0.33); p.rotation.x = -0.2; // plump, never flat
-    const c = S(g, Math.min(0.48, pw - 0.1), 0.42, 0.1, 0.045, 0.085, fabric(o.throw || "#6D5BB0"), x, 0.54, -d / 2 + 0.6); c.rotation.x = -0.32;
+    const back = S(g, pw, 0.42, 0.15, 0.07, 0.07, white, x, mTop + 0.02, -d / 2 + 0.2); back.rotation.x = -0.22;
+    const lie = S(g, pw - 0.04, 0.17, 0.42, 0.08, 0.06, white, x, mTop - 0.005, -d / 2 + 0.5); lie.rotation.x = -0.1;
   }
   return g;
 }

@@ -158,6 +158,7 @@ function noLamps(m) {
 
 const isOn = (kind, st) => (kind === "curtain" ? st.open > 0.05 : kind === "door" ? !!st.open : kind === "lock" ? !st.locked : !!st.on);
 const CUT = 1.15;
+const DOLL_BASE = 0.3; // how thick the base under a two-wall room is
 // a round shadow that fades out at its edge (the shade under a tree's crown)
 let _softDisc = null;
 function softDisc() {
@@ -948,6 +949,7 @@ export class AtelierEngine {
   }
   applyWalls() {
     // what "Two walls only" took away comes back; the room view takes it away again if it is still on
+    this.root?.getObjectByName("dollBase")?.removeFromParent(); this._doll = null;
     for (const g of this.wallsG?.children || []) if (g.userData.dollHid) { g.visible = true; g.userData.dollHid = false; }
     for (const d of this.devices?.values() || []) if (d.obj?.userData.dollHid) { d.obj.visible = true; d.obj.userData.dollHid = false; }
     const mode = this.view === "walk" ? "full" : (this._wallsOverride || this.plan?.settings?.walls || this.opts.walls);
@@ -1672,7 +1674,7 @@ export class AtelierEngine {
     const elv = THREE.MathUtils.degToRad(iso ? 35.264 : 38), fov = iso ? 7 : this.camera.fov;
     const dir = new THREE.Vector3(Math.sin(az) * Math.cos(elv), Math.sin(elv), Math.cos(az) * Math.cos(elv));
     // the closest the camera can come with every corner of the cut box still on the screen (with a small margin)
-    const corners = []; for (const x of [b.x0, b.x1]) for (const y of [0, top]) for (const z of [b.y0, b.y1]) corners.push(new THREE.Vector3(x, y, z));
+    const corners = []; for (const x of [b.x0, b.x1]) for (const y of [model && this.twoWalls ? -DOLL_BASE : 0, top]) for (const z of [b.y0, b.y1]) corners.push(new THREE.Vector3(x, y, z));
     const cam = this.camera.clone(); cam.fov = fov; cam.far = 4000; cam.updateProjectionMatrix();
     const v = new THREE.Vector3(), fits = (d) => {
       cam.position.copy(c).addScaledVector(dir, d); cam.lookAt(c); cam.updateMatrixWorld(true);
@@ -1723,6 +1725,13 @@ export class AtelierEngine {
       o.visible = !(low && (two || o.userData.y0 >= CUT)); o.userData.lineLow = low;
       if (o.userData.cuttable) o.material.clippingPlanes = low ? [this.cutPlane] : null;
     });
+    // and the room stands on a dark base, like a model on its stand
+    this.root.getObjectByName("dollBase")?.removeFromParent();
+    if (two) {
+      const bg = new THREE.Group(); bg.name = "dollBase";
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(b.x1 - b.x0 - 0.03, DOLL_BASE, b.y1 - b.y0 - 0.03), this._baseM ||= new THREE.MeshStandardMaterial({ color: "#2A2B30", roughness: 0.85 }));
+      plate.position.set(cx, -DOLL_BASE / 2 - 0.012, cz); plate.receiveShadow = true; plate.castShadow = true; plate.userData.noBake = true; bg.add(plate); this.root.add(bg);
+    }
     // their doors, windows and curtains go with them
     const front = (obj) => { box.setFromObject(obj); if (box.isEmpty()) return false; box.getCenter(c); const ox = (c.x - cx) / hx, oz = (c.z - cz) / hz; return Math.abs(ox) > Math.abs(oz) ? Math.abs(ox) > 0.6 && ox * dx > 0 : Math.abs(oz) > 0.6 && oz * dz > 0; };
     for (const g of this.wallsG.children) {
