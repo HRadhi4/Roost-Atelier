@@ -13,7 +13,7 @@ Roost Atelier is a home designer inside Home Assistant. Draw your rooms, drop in
 
 No design software, no code. It's part of the **Roost** family, with [Roost Cards](https://github.com/HRadhi4/Roost-card).
 
-▶ **Watch:** [The full tutorial](VIDEO_URL) · [Roost Atelier in one minute](https://youtu.be/Vumk_qYZFKk)
+▶ **Watch:** [Roost Atelier in one minute](https://youtu.be/Vumk_qYZFKk)
 
 ---
 
@@ -31,7 +31,7 @@ Drag out your rooms, tap a wall for a door or a window, search for a sofa and dr
 
 Turn the home in **3D**, look straight down in **Top**, or **Walk** inside a room and tap a door to open it. Morning, golden hour and night each have their own light.
 
-<p align="center"><img src="docs/media/views.gif" width="49%" alt="The same home in the morning, at golden hour and at night"> <img src="docs/media/walk-door.gif" width="49%" alt="Walking inside a room and tapping a door to open it"></p>
+<p align="center"><img src="docs/media/views.gif" width="560" alt="Turning the home in 3D, looking straight down, then golden hour, night and a walk inside the living room"></p>
 
 ### Every room as a little model
 
@@ -98,8 +98,6 @@ Works on computers, tablets and phones, in English, Arabic (right to left), Span
 <p align="center"><img src="docs/media/guide.jpg" width="49%" alt="The first-time guide next to the Rooms tool"> <img src="docs/media/tryit.jpg" width="49%" alt="Try it: tapping devices to switch them"></p>
 
 ### Tutorials
-
-▶ [Watch the full tutorial on YouTube](VIDEO_URL)
 
 1. [Your first home in ten minutes](docs/tutorials/01-first-home.md)
 2. [Import a drawing or a photo](docs/tutorials/02-import.md)

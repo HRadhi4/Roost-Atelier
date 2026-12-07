@@ -23,6 +23,8 @@ export async function makeBoxPictures(engine, hass, planId, onProgress = () => {
   const lights = [...e.devices.values()].filter((d) => d.kind === "light");
   const setAll = (on) => { for (const d of lights) if (e.isOn(d.dv.id) !== on) e.pretend(d.dv.id, on); };
   let done = 0; const total = rooms.length;
+  // every lamp is switched by this page while the pictures are made (a lamp that is really on must not be in every picture)
+  let real = e.states; e.states = {}; e.setStates = (st) => { real = st || {}; };
   e.setVisible(false); e.busy = true; e.lineStyle = false; e._instant = true;
   try {
     r.setPixelRatio(1); r.setSize(W, H, false); e.composer.setPixelRatio(1); e.composer.setSize(W, H); cam.aspect = W / H; cam.updateProjectionMatrix();
@@ -75,7 +77,7 @@ export async function makeBoxPictures(engine, hass, planId, onProgress = () => {
       done++; onProgress({ f: done / total, room: room.name, preview: cv }); await frame();
     }
   } finally {
-    e._instant = false; e.pretends = was.pret; e.lineStyle = was.line; e.updateDevices(false);
+    delete e.setStates; e.states = real; e._instant = false; e.pretends = was.pret; e.lineStyle = was.line; e.updateDevices(false);
     e.view = was.view; e.setSection(was.section || null); cam.aspect = was.aspect; cam.fov = was.fov; cam.far = was.far; cam.position.copy(was.pos); e.controls.target.copy(was.tgt); cam.lookAt(was.tgt); cam.updateProjectionMatrix();
     e.busy = false; e.applyWalls(); e.resize(); if (was.vis) e.setVisible(true); e.request(true);
   }

@@ -140,7 +140,7 @@ export class AtelierView {
   // the pictures of every room's box for the dashboard card, with a window that shows them being made
   async makeBoxPictures() {
     if (this._boxBusy || !this._hass || !this.plan) return; this._boxBusy = true;
-    const d = document.createElement("div"); d.className = "rv"; d.innerHTML = `<style>${RENDER_CSS}</style><div class="dlg"><h3>${t("Making room pictures")}</h3><p class="warn">${t("Please leave this screen open until it finishes.")}</p><div class="card" data-pv></div><div class="pbar"><b></b></div><p data-a></p><div class="row"><button data-x>${t("Cancel")}</button></div></div>`;
+    const d = document.createElement("div"); d.className = "rv"; d.style.background = "transparent"; d.innerHTML = `<style>${RENDER_CSS}</style><div class="dlg"><div class="card"><h3>${t("Making room pictures")}</h3><p class="warn">${t("Please leave this screen open until it finishes.")}</p><div data-pv></div><div class="pbar"><b></b></div><p data-a></p><div class="row"><button data-x>${t("Cancel")}</button></div></div></div>`;
     this.root.appendChild(d); const ac = new AbortController(); d.querySelector("[data-x]").onclick = () => ac.abort();
     try {
       const { makeBoxPictures } = await import("./boxpics.js");
@@ -148,7 +148,7 @@ export class AtelierView {
         const pv = d.querySelector("[data-pv]"); if (u.preview && !pv.firstChild) pv.appendChild(u.preview);
         d.querySelector(".pbar b").style.width = `${Math.round(u.f * 100)}%`; d.querySelector("[data-a]").textContent = t(u.room || "");
       }, ac.signal);
-      d.querySelector(".dlg").innerHTML = `<h3>${t("Room pictures are ready")}</h3><p>${t("Add the Roost Room Box card to your dashboard to see them.")}</p><div class="row"><button data-x class="go">${t("Done")}</button></div>`;
+      d.querySelector(".card").innerHTML = `<h3>${t("Room pictures are ready")}</h3><p>${t("Add the Roost Room Box card to your dashboard to see them.")}</p><div class="row"><button data-x class="go">${t("Done")}</button></div>`;
       d.querySelector("[data-x]").onclick = () => d.remove(); this._boxMade = n;
     } catch (err) { d.remove(); if (String(err?.message) !== "cancelled") console.warn("Roost Atelier room pictures:", err); }
     this._boxBusy = false;
