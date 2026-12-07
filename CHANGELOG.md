@@ -2,7 +2,10 @@
 
 Every version of Roost Atelier, newest first. Update from HACS, then restart Home Assistant.
 
-## Not released yet
+## 0.26.0 — 2026-12-07
+- **Fixed: the realistic render crawled on a strong graphics card.** Whenever the page was busy for a moment, the render cut its picture into ever smaller pieces and never made them bigger again, so a Best render could not finish. A strong card now works on big pieces, and the size goes back up when things are quick.
+- **Honest render times.** The time shown before a render starts is realistic now, and after the first render it is this computer's own speed. The window says plainly that a whole home at Best can take hours.
+- **Quick, Good and Best trace fewer samples** (Best 256 instead of 512). The picture is smoothed afterwards, so it looks the same and takes about half the time.
 - **Two walls only.** A new switch in **Section**. Room views and the room pictures for your dashboard lose the walls nearest to you, with their doors, windows and curtains, so only the two walls behind the room stand and nothing hides the furniture. Press **Make room pictures** again to make the pictures this way. The room becomes a clean half box on a dark base, like a model on its stand: the cut ends exactly at the room's own walls, and the doors, windows and curtains on the two walls are shown whole.
 - **Cleaner room views.** In a room cut out by Section, the walls that stand whole now keep the piece above each door and window, so a wall reads as one wall with openings in it, and the doors, windows and curtains on those walls are no longer cut at waist height. Furniture and devices from the rooms next door no longer reach into the picture.
 - **Fixed: arches and plain openings on the plan.** Their small curved mark was drawn wrongly and could be missing.
