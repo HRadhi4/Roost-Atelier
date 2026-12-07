@@ -392,18 +392,44 @@ function majlis(o) {
   for (const s of [-1, 1]) { const r = mesh(new THREE.CylinderGeometry(0.12, 0.12, o.d - 0.1, 20), back, s * (o.w / 2 - 0.12), 0.3, 0.02); r.rotation.x = Math.PI / 2; r.castShadow = true; g.add(r); }
   return g;
 }
+// A split air conditioner: a rounded body with a smooth front panel, the slotted air intake on top, a dark outlet
+// along the bottom with two vanes (the outer one, "louver", swings open when it runs), and a small display.
 function acSplit(o) {
-  const g = new THREE.Group(), body = solid("#F6F7FA", { rough: 0.3, clear: 0.5 });
-  B(g, o.w, o.h, o.d, 0.05, body, 0, 0, 0);
-  const louver = B(g, o.w - 0.1, 0.012, 0.08, 0.005, solid("#E3E6EC", { rough: 0.35 }), 0, 0.03, o.d / 2 - 0.03); louver.name = "louver";
-  const led = B(g, 0.03, 0.01, 0.005, 0.002, solid("#38BDF8", { emissive: "#38BDF8", emissiveIntensity: 0 }), o.w / 2 - 0.12, o.h * 0.55, o.d / 2 + 0.001); led.material = led.material.clone(); led.name = "glow";
+  const g = new THREE.Group(), w = o.w, h = o.h, d = o.d;
+  const body = solid("#F4F5F8", { rough: 0.32, clear: 0.5 }), panel = solid("#FBFBFD", { rough: 0.22, clear: 0.7 }), dark = solid("#23252B", { rough: 0.6 }), trim = solid("#D9DCE3", { rough: 0.35 });
+  // the body, and the front panel standing a finger proud of it
+  B(g, w, h, d, 0.07, body, 0, 0, 0);
+  B(g, w - 0.03, h * 0.66, 0.03, 0.014, panel, 0, h * 0.3, d / 2 - 0.004);
+  B(g, w - 0.03, 0.006, 0.012, 0.002, trim, 0, h * 0.285, d / 2 + 0.008);
+  // the intake on top: a dark recess under a row of slats
+  B(g, w - 0.14, 0.012, d * 0.5, 0.004, dark, 0, h - 0.008, -0.01);
+  for (let i = 0; i < 7; i++) B(g, w - 0.14, 0.008, 0.008, 0.002, body, 0, h - 0.004, -0.01 - d * 0.22 + (i * d * 0.44) / 6);
+  // the outlet: a dark slot along the bottom front
+  B(g, w - 0.12, 0.05, 0.1, 0.01, dark, 0, 0.012, d / 2 - 0.07);
+  // an inner vane, and the outer flap on its hinge (it lies shut over the slot when the unit is off)
+  const vane = B(g, w - 0.16, 0.006, 0.05, 0.002, trim, 0, 0.04, d / 2 - 0.06); vane.rotation.x = 0.5;
+  const hinge = new THREE.Group(); hinge.name = "louver"; hinge.position.set(0, 0.075, d / 2 - 0.012);
+  const flap = mesh(rbox(w - 0.1, 0.012, 0.095, 0.005), panel, 0, -0.006, 0.045); flap.rotation.x = 1.05; flap.position.set(0, -0.04, 0.022); hinge.add(flap); g.add(hinge);
+  // the display: a soft light behind the panel, lit while it runs
+  const led = B(g, 0.07, 0.022, 0.004, 0.002, solid("#7FD4FF", { emissive: "#38BDF8", emissiveIntensity: 0 }), w / 2 - 0.16, h * 0.42, d / 2 + 0.012); led.material = led.material.clone(); led.name = "glow";
+  // end caps
+  for (const sx of [-1, 1]) B(g, 0.012, h - 0.06, d - 0.05, 0.004, trim, sx * (w / 2 - 0.004), 0.03, -0.005);
   return g;
 }
 function ceilingFan() { const g = new THREE.Group(); C(g, 0.01, 0.01, 0.3, metal("#1B1B1F"), 0, -0.3, 0, 8); C(g, 0.09, 0.09, 0.12, metal("#1B1B1F"), 0, -0.42, 0, 24); const blades = new THREE.Group(); blades.name = "spin"; blades.position.y = -0.38; for (let i = 0; i < 5; i++) { const b = mesh(rbox(0.6, 0.012, 0.13, 0.005), wood("walnut"), 0.36, 0, 0); const p = new THREE.Group(); p.rotation.y = (i / 5) * Math.PI * 2; p.add(b); blades.add(p); } g.add(blades); return g; }
 function spots(o) { const g = new THREE.Group(); const glow = solid("#FFF3DC", { emissive: "#FFD9A0", emissiveIntensity: 0 }).clone(); const n = 4; for (let i = 0; i < n; i++) { const x = (i - (n - 1) / 2) * 0.7; C(g, 0.045, 0.045, 0.012, solid("#EDEDED", { rough: 0.3 }), x, -0.012, 0, 20); const l = mesh(new THREE.CircleGeometry(0.03, 20), glow, x, -0.0125, 0); l.rotation.x = Math.PI / 2; l.name = "glow"; g.add(l); } return g; }
 function flush(o) { const g = new THREE.Group(); const m = mesh(new THREE.SphereGeometry(0.22, 32, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), solid("#FFF8EC", { rough: 0.6, emissive: "#FFD9A0", emissiveIntensity: 0 }).clone(), 0, 0, 0); m.scale.y = 0.35; m.name = "glow"; g.add(m); return g; }
 function speaker() { const g = new THREE.Group(); C(g, 0.06, 0.06, 0.2, fabric("#45464C"), 0, 0, 0, 24); return g; }
-function vacuum() { const g = new THREE.Group(); C(g, 0.17, 0.17, 0.09, solid("#1E2026", { rough: 0.3, clear: 0.5 }), 0, 0, 0, 32); C(g, 0.04, 0.04, 0.02, solid("#3A3D46"), 0, 0.09, -0.05, 20); return g; }
+// A robot vacuum: a low disc with a bumper, its laser turret, a lid line and a small light
+function vacuum() {
+  const g = new THREE.Group(), shell = solid("#1E2026", { rough: 0.28, clear: 0.6 }), ring = solid("#2C2F38", { rough: 0.5 }), cap = solid("#3A3D46", { rough: 0.35, clear: 0.4 });
+  C(g, 0.172, 0.176, 0.07, ring, 0, 0, 0, 40);
+  C(g, 0.165, 0.168, 0.018, shell, 0, 0.07, 0, 40);
+  C(g, 0.05, 0.052, 0.022, cap, 0, 0.088, -0.055, 24);
+  C(g, 0.036, 0.036, 0.004, shell, 0, 0.11, -0.055, 24);
+  const led = C(g, 0.012, 0.012, 0.003, solid("#5FBF77", { emissive: "#5FBF77", emissiveIntensity: 0.6 }), 0, 0.088, 0.09, 16); led.name = "glow";
+  return g;
+}
 function person(o) {
   const g = new THREE.Group(), c = o.color || "#6D4BFF";
   const body = mesh(new THREE.CapsuleGeometry(0.2, 0.75, 6, 16), solid(c, { rough: 0.6 }), 0, 0.6, 0); g.add(body);

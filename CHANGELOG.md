@@ -2,6 +2,11 @@
 
 Every version of Roost Atelier, newest first. Update from HACS, then restart Home Assistant.
 
+## Not released yet
+- **A better air conditioner.** A rounded body with a smooth front panel, the slotted air intake on top, a dark outlet along the bottom, a flap that swings open when it runs, and a small display that lights up.
+- **A better robot vacuum,** with its bumper, laser turret and light.
+- **Room pictures know more about the room.** Each picture now carries the shape of every device (a TV's screen, the front of an AC, a fan's circle) and a map of the free floor. The Roost Atelier Rooms cards use it for motion that fits each device, and to show the robot vacuum driving round the furniture. Press **Make room pictures** again to get it.
+
 ## 0.26.0 — 2026-12-07
 - **Fixed: the realistic render crawled on a strong graphics card.** Whenever the page was busy for a moment, the render cut its picture into ever smaller pieces and never made them bigger again, so a Best render could not finish. A strong card now works on big pieces, and the size goes back up when things are quick.
 - **Honest render times.** The time shown before a render starts is realistic now, and after the first render it is this computer's own speed. The window says plainly that a whole home at Best can take hours.
