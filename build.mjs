@@ -1,13 +1,17 @@
 // Builds the frontend into the integration: node build.mjs
 import { build } from "esbuild";
-import { copyFileSync, rmSync, mkdirSync, readFileSync, writeFileSync, cpSync } from "node:fs";
+import { copyFileSync, rmSync, mkdirSync, readFileSync, writeFileSync, cpSync, readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
 const out = "custom_components/roost_atelier/frontend";
 const version = JSON.parse(readFileSync("custom_components/roost_atelier/manifest.json")).version;
+// the build mark comes from the source itself, so the same source always gives the same files
+const mark = createHash("sha1"); for (const f of readdirSync("src", { recursive: true }).map(String).sort()) { if (/\.(js|css|json)$/.test(f)) mark.update(f.replace(/\\/g, "/")).update(readFileSync(`src/${f}`)); }
+const stamp = mark.digest("hex").slice(0, 8);
 rmSync(out, { recursive: true, force: true }); mkdirSync(out, { recursive: true });
 const res = await build({
   entryPoints: { "roost-atelier": "src/main.js", "chunks/bake-worker": "src/bake/worker.js", "chunks/detect-worker": "src/ai/detect-worker.js" }, bundle: true, splitting: true, format: "esm", outdir: out,
   chunkNames: "chunks/[name]-[hash]", minify: !process.env.DEV, sourcemap: !!process.env.DEV, target: "es2022", legalComments: "none", metafile: true,
-  alias: { postprocessing: "./build/pp-stub.js" }, define: { __VERSION__: JSON.stringify(version), __BUILD__: JSON.stringify(Date.now().toString(36)) }, logLevel: "warning",
+  alias: { postprocessing: "./build/pp-stub.js" }, define: { __VERSION__: JSON.stringify(version), __BUILD__: JSON.stringify(stamp) }, logLevel: "warning",
 });
 copyFileSync("node_modules/pdfjs-dist/build/pdf.worker.min.mjs", `${out}/chunks/pdf.worker.min.mjs`);
 // sky panoramas for photo mode (CC0, Poly Haven)
