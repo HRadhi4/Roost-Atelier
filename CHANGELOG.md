@@ -3,8 +3,8 @@
 Every version of Roost Atelier, newest first. Update from HACS, then restart Home Assistant.
 
 ## Not released yet
-- **Two walls only.** A new switch in **Section**. Room views and the room pictures for your dashboard lose the walls nearest to you, with their doors, windows and curtains, so only the two walls behind the room stand and nothing hides the furniture. Press **Make room pictures** again to make the pictures this way. With two walls the room stands on a dark base, like a model on its stand.
-- **Cleaner room views.** In a room cut out by Section, the walls that stand whole now keep the piece above each door and window, so a wall reads as one wall with openings in it. Furniture and devices from the rooms next door no longer reach into the picture.
+- **Two walls only.** A new switch in **Section**. Room views and the room pictures for your dashboard lose the walls nearest to you, with their doors, windows and curtains, so only the two walls behind the room stand and nothing hides the furniture. Press **Make room pictures** again to make the pictures this way. The room becomes a clean half box on a dark base, like a model on its stand: the cut ends exactly at the room's own walls, and the doors, windows and curtains on the two walls are shown whole.
+- **Cleaner room views.** In a room cut out by Section, the walls that stand whole now keep the piece above each door and window, so a wall reads as one wall with openings in it, and the doors, windows and curtains on those walls are no longer cut at waist height. Furniture and devices from the rooms next door no longer reach into the picture.
 - **A neater bed.** A padded headboard, plump pillows standing against it with the sleeping pillows in front, the sheet showing at the head, and a thick comforter that hangs over both sides and the foot with its top turned back.
 
 ## 0.25.0 — 2026-12-07

@@ -1663,7 +1663,14 @@ export class AtelierEngine {
     const xs = rooms.flatMap((r) => r.pts.map((p) => p[0])), ys = rooms.flatMap((r) => r.pts.map((p) => p[1])), m = 0.27;
     this.boxRoom = rooms.length === 1 ? rooms[0].id : null;
     if (this.view === "walk" || this.view === "top") this.frame("3d", true);
-    this.setSection({ x0: Math.min(...xs) - m, x1: Math.max(...xs) + m, y0: Math.min(...ys) - m, y1: Math.max(...ys) + m }); this.frameSection(); return true;
+    const X0 = Math.min(...xs), X1 = Math.max(...xs), Y0 = Math.min(...ys), Y1 = Math.max(...ys);
+    if (this.twoWalls) {
+      // "Two walls only": the cut ends exactly at the outer face of the room's own walls, so the two walls that stand
+      // make a clean half box with nothing of the neighbours' walls left on them
+      const W = this._wallList ||= walls(this.floor), side = (horiz, at) => { let t = 0; for (const w of W) { const on = horiz ? Math.abs(w.a[1] - at) < 0.03 && Math.abs(w.b[1] - at) < 0.03 : Math.abs(w.a[0] - at) < 0.03 && Math.abs(w.b[0] - at) < 0.03; if (on && !w.parapet) t = Math.max(t, Number(w.thick) || 0); } return (t || 0.12) / 2 + 0.004; };
+      this.setSection({ x0: X0 - side(false, X0), x1: X1 + side(false, X1), y0: Y0 - side(true, Y0), y1: Y1 + side(true, Y1) });
+    } else this.setSection({ x0: X0 - m, x1: X1 + m, y0: Y0 - m, y1: Y1 + m });
+    this.frameSection(); return true;
   }
   frameSection() { if (this.section) this.frameBox(this.section, 2.7, true); }
   frameBox(b, top, model = false) {
@@ -1698,7 +1705,8 @@ export class AtelierEngine {
   twoWallsPref() { try { return localStorage.getItem("roost_atelier_two_walls") === "1"; } catch { return false; } }
   setTwoWalls(on) {
     this.twoWalls = !!on; try { localStorage.setItem("roost_atelier_two_walls", on ? "1" : "0"); } catch {}
-    this._doll = null; if (this.section && this.view !== "walk") { this.applyWalls(); this.dollWalls(); }
+    this._doll = null;
+    if (this.section && this.view !== "walk") { if (this.boxRoom) this.cutRoom(this.boxRoom); else { this.applyWalls(); this.dollWalls(); } }
     this.shadowsDirty = true; this.request(true);
   }
   linePref() { try { return localStorage.getItem("roost_atelier_lines") === "1"; } catch { return false; } }
@@ -1758,15 +1766,20 @@ export class AtelierEngine {
     }
     // their doors, windows and curtains go with them
     const front = (obj) => { box.setFromObject(obj); if (box.isEmpty()) return false; box.getCenter(c); const ox = (c.x - cx) / hx, oz = (c.z - cz) / hz; return Math.abs(ox) > Math.abs(oz) ? Math.abs(ox) > 0.6 && ox * dx > 0 : Math.abs(oz) > 0.6 && oz * dz > 0; };
+    // on a wall that stands whole they are whole too; only those in a low wall are cut at its height
+    const back = (obj) => { box.setFromObject(obj); if (box.isEmpty()) return false; box.getCenter(c); const ox = (c.x - cx) / hx, oz = (c.z - cz) / hz; return Math.abs(ox) > Math.abs(oz) ? Math.abs(ox) > 0.6 && ox * dx < 0 : Math.abs(oz) > 0.6 && oz * dz < 0; };
+    const whole = (obj, yes) => obj.traverse((o) => { if (o.isMesh && o.userData.cuttable && o.material) o.material.clippingPlanes = yes ? null : [this.cutPlane]; });
     for (const g of this.wallsG.children) {
       let wall = false; g.traverse((o) => { if (o.userData.wall) wall = true; }); if (wall) continue;
       if (g.userData.dollHid) { g.visible = true; g.userData.dollHid = false; }
       if (two && g.visible && front(g)) { g.visible = false; g.userData.dollHid = true; }
+      whole(g, two || back(g));
     }
     for (const d of this.devices.values()) {
       if (!d.obj || d.kind !== "curtain") continue;
       if (d.obj.userData.dollHid) { d.obj.visible = true; d.obj.userData.dollHid = false; }
       if (two && d.obj.visible && front(d.obj)) { d.obj.visible = false; d.obj.userData.dollHid = true; }
+      whole(d.obj, two || back(d.obj));
     }
     // what hangs on or stands in a low wall (windows, doors, curtains) is cut with it
     this.shadowsDirty = true;
