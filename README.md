@@ -13,7 +13,7 @@ Roost Atelier is a home designer inside Home Assistant. Draw your rooms, drop in
 
 No design software, no code. It's part of the **Roost** family, with [Roost Cards](https://github.com/HRadhi4/Roost-card).
 
-▶ **Watch:** [Roost Atelier in one minute](https://youtu.be/Vumk_qYZFKk)
+▶ **Watch:** [Roost Atelier in one minute](https://youtu.be/Vumk_qYZFKk) · [The full tutorial, start to finish](https://youtu.be/VgdAi2MkJcI) (8 minutes: draw, furnish, devices, two walls, renders, room pictures and the dashboard card)
 
 ---
 
