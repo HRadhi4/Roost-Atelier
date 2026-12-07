@@ -775,7 +775,7 @@ export class AtelierEditor {
       else if (op.type === "door") {
         const sw = op.swing >= 0 ? 1 : -1, leaves = op.double ? [[-w / 2, w / 2, 1], [w / 2, w / 2, -1]] : [[-w / 2, w, 1]];
         for (const [hx, lw, dir] of leaves) { const ex = hx + dir * lw; out += `<path d="M${hx} 0L${hx} ${sw * lw}M${ex} 0A${lw} ${lw} 0 0 ${(dir * sw > 0) ? 1 : 0} ${hx} ${sw * lw}" stroke="${op.main ? "#FF7A59" : "var(--muted)"}" stroke-width="${1.5 * px}" fill="none" stroke-dasharray="${op.main ? "" : `${3 * px} ${2 * px}`}"/>`; }
-      } else out += `<path d="M${-w / 2} ${-th / 2}Q0 ${-th}${w / 2} ${-th / 2}" stroke="var(--muted)" stroke-width="${1.5 * px}" fill="none"/>`;
+      } else out += `<path d="M${-w / 2} ${-th / 2}Q0 ${-th} ${w / 2} ${-th / 2}" stroke="var(--muted)" stroke-width="${1.5 * px}" fill="none"/>`;
       if (on) out += `<rect x="${-w / 2 - 0.04}" y="${-th / 2 - 0.06}" width="${w + 0.08}" height="${th + 0.12}" rx="0.04" fill="none" stroke="var(--acc2)" stroke-width="${2.5 * px}"/>`;
       out += `</g>`;
     }
