@@ -253,7 +253,7 @@ export class RenderViewer {
       // this computer's own speed from its last render, otherwise a mid-range graphics card's; plus getting each kind
       // of view ready
       if (style === "toon") return fmt(shots * 3 * 0.7 + 5);
-      const rate = renderRate() || 6e7;
+      const rate = renderRate() || 1.5e6;
       return fmt((shots * layers * Q.spp * px) / rate + (kind === "walk" ? 15 : 25));
     };
     const d = this.dialog(`<h3>${t("New render")}</h3>
@@ -266,7 +266,7 @@ export class RenderViewer {
       <p data-est></p>
       <div class="warn">${t("While it renders, please leave this screen open and don't use Home Assistant on this computer: the graphics card is busy. You can cancel at any time.")}</div>
       <div class="row"><span class="sp"></span><button data-cancel>${t("Cancel")}</button><button class="go" data-start><ra-icon icon="mdi:camera-iris"></ra-icon>${t("Start rendering")}</button></div>`);
-    const upd = () => { d.querySelector("[data-sth]").textContent = t(style === "toon" ? "The clean, soft look of the 3D view. Ready in seconds, by day, at sunset and at night." : "Real traced light: the most lifelike, takes minutes."); d.querySelector("[data-est]").textContent = `${t("About")} ${est()} ${t(renderRate() ? "on this computer" : "on a computer with a graphics card")}`; };
+    const upd = () => { d.querySelector("[data-sth]").textContent = t(style === "toon" ? "The clean, soft look of the 3D view. Ready in seconds, by day, at sunset and at night." : "Real traced light: the most lifelike. A whole home at Best can take hours, so start with Quick or with one room."); d.querySelector("[data-est]").textContent = `${t("About")} ${est()} ${t(renderRate() ? "on this computer" : "on a computer with a graphics card")}`; };
     d.querySelectorAll("[data-style]").forEach((b) => (b.onclick = () => { style = b.dataset.style; d.querySelectorAll("[data-style]").forEach((x) => x.classList.toggle("on", x === b)); upd(); }));
     d.querySelectorAll("[data-kind]").forEach((b) => (b.onclick = () => { kind = b.dataset.kind; d.querySelectorAll("[data-kind]").forEach((x) => x.classList.toggle("on", x === b)); upd(); }));
     d.querySelectorAll("[data-qual]").forEach((b) => (b.onclick = () => { q = b.dataset.qual; d.querySelectorAll("[data-qual]").forEach((x) => x.classList.toggle("on", x === b)); upd(); }));

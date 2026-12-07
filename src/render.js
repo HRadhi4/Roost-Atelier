@@ -15,9 +15,9 @@ import { stateOf } from "./devices.js";
 
 // how long a render takes: samples per light layer, picture size, how far apart the walk-through's pictures are
 export const QUALITY = {
-  draft: { spp: 64, W: 1280, H: 800, wW: 854, wH: 480, step: 0.45, bounces: 4 },
-  good: { spp: 192, W: 1600, H: 1000, wW: 1280, wH: 720, step: 0.32, bounces: 5 },
-  best: { spp: 512, W: 1920, H: 1200, wW: 1280, wH: 720, step: 0.25, bounces: 6 },
+  draft: { spp: 48, W: 1280, H: 800, wW: 854, wH: 480, step: 0.45, bounces: 4 },
+  good: { spp: 128, W: 1600, H: 1000, wW: 1280, wH: 720, step: 0.32, bounces: 5 },
+  best: { spp: 256, W: 1920, H: 1200, wW: 1280, wH: 720, step: 0.25, bounces: 6 },
 };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const indoor = (floor) => floor.rooms.filter((r) => !ROOM_TYPES[r.type]?.outdoor);
@@ -133,7 +133,7 @@ function weakChip(r) { try { const gl = r.getContext(), ext = gl.getExtension("W
 // one drawn frame of the page (or a moment, where the page is not being drawn)
 const frame = () => new Promise((r) => { const t = setTimeout(r, 50); requestAnimationFrame(() => { clearTimeout(t); r(); }); });
 // how this computer's graphics chip did last time: the piece size it managed, and how fast it traced overall
-const PACE_KEY = "roost_atelier_render_pace";
+const PACE_KEY = "roost_atelier_render_pace2";
 const readPace = () => { try { return JSON.parse(localStorage.getItem(PACE_KEY) || "{}") || {}; } catch { return {}; } };
 function paceMemory(chip) { const m = readPace(); return m.chip === chip ? m.px : 0; }
 function savePace(chip, px) { try { localStorage.setItem(PACE_KEY, JSON.stringify({ ...readPace(), chip, px })); } catch {} }
@@ -200,11 +200,15 @@ export class RenderJob {
     // never busy for long in one go (a chip that stalls is reset by the system, which blanks the whole page), and the
     // screen keeps drawing in between. The pieces start small and are resized to take about 30 ms each.
     const mem = paceMemory(chip);
-    const maxTiles = Math.max(1, Math.floor(Math.min(W, H) / 24));
-    let tiles = Math.max(1, Math.min(maxTiles, Math.ceil(Math.sqrt((W * H) / (mem || (weak ? 12000 : 40000))))));
+    // A strong card works best on big pieces (every piece has a fixed cost, so thousands of tiny ones crawl); a
+    // laptop's own chip needs small ones, or it stalls. "limit" is the longest one piece may keep the chip busy,
+    // "aim" how long a batch of pieces should take, "least" the smallest a piece may get.
+    const limit = weak ? 60 : 320, aim = weak ? 40 : 140, least = weak ? 576 : 16000;
+    const maxTiles = Math.max(1, Math.min(Math.floor(Math.min(W, H) / 24), Math.floor(Math.sqrt((W * H) / least))));
+    let tiles = Math.max(1, Math.min(maxTiles, Math.ceil(Math.sqrt((W * H) / (mem || (weak ? 12000 : 150000))))));
     pt.tiles.set(tiles, tiles); pt.renderScale = 1; pt.bounces = weak ? Math.min(4, Q.bounces) : Q.bounces; pt.transmissiveBounces = weak ? 2 : 4; pt.filterGlossyFactor = 0.35;
-    // a batch of pieces is sent, then waited for on the chip: about 40 ms of work at a time
-    let batch = 1, lastMs = 0;
+    // a batch of pieces is sent, then waited for on the chip
+    let batch = 1, lastMs = 0, quick = 0; const seen = [];
     const tick = () => new Promise((r) => { const ch = new MessageChannel(); ch.port1.onmessage = () => r(); ch.port2.postMessage(0); });
     const gpuWait = async () => {
       const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
@@ -213,12 +217,20 @@ export class RenderJob {
       gl.deleteSync(sync);
       return performance.now() - t;
     };
+    const resize = (n) => { tiles = Math.max(1, Math.min(maxTiles, n)); pt.tiles.set(tiles, tiles); batch = 1; quick = 0; seen.length = 0; savePace(chip, Math.round((W * H) / (tiles * tiles))); };
     const pace = (ms) => {
       lastMs = ms;
       const per = ms / batch;
-      // one piece alone is too much for the chip: smaller pieces
-      if (per > 60 && tiles < maxTiles) { tiles = Math.min(maxTiles, Math.ceil(tiles * Math.sqrt(per / 30))); pt.tiles.set(tiles, tiles); batch = 1; savePace(chip, Math.round((W * H) / (tiles * tiles))); return; }
-      batch = Math.max(1, Math.min(tiles * tiles, Math.round(batch * Math.min(2, Math.max(0.5, 40 / Math.max(1, ms))))));
+      // One slow reading says little: the page itself may have been busy, or the tracer was still warming up. Only
+      // when the quickest of the last three is too slow is a piece really too much for the chip: smaller pieces.
+      // (A piece that takes several times the limit is cut down at once, before the system resets the chip.)
+      seen.push(per); if (seen.length > 3) seen.shift();
+      const sure = Math.min(...seen);
+      if (tiles < maxTiles && ((seen.length === 3 && sure > limit) || per > limit * 5)) { resize(Math.ceil(tiles * Math.min(1.6, Math.max(1.2, Math.sqrt(per / (limit / 2)))))); return; }
+      // every piece comfortably quick, time after time: bigger pieces, which trace faster overall
+      quick = per < limit / 4 ? quick + 1 : 0;
+      if (quick >= 6 && tiles > 1) { resize(Math.floor(tiles / 1.4)); return; }
+      batch = Math.max(1, Math.min(tiles * tiles, Math.round(batch * Math.min(2, Math.max(0.5, aim / Math.max(1, ms))))));
     };
     this.debug = () => ({ tiles, batch, ms: Math.round(lastMs), spp: pt.samples.toFixed(2), ex: ex.toPrecision(3), chip });
     pt.minSamples = 1; pt.renderDelay = 0; pt.fadeDuration = 0; pt.dynamicLowRes = false;
@@ -259,7 +271,7 @@ export class RenderJob {
       glows.set(rec.dv.id, list);
     }
     const total = shots.length * layers.length;
-    let doneUnits = 0, builtView = null, scene = null, sun = null, glowKey = null;
+    let doneUnits = 0, traced = 0, builtView = null, scene = null, sun = null, glowKey = null;
     const unclipped = (fn) => { const cp = renderer.clippingPlanes; renderer.clippingPlanes = []; try { return fn(); } finally { renderer.clippingPlanes = cp; } };
     // the live 3D view stops drawing meanwhile: the graphics chip is all the render's
     const wasVisible = e.visible; e.setVisible?.(false);
@@ -331,12 +343,12 @@ export class RenderJob {
           if (li === 0 || L.kind === "sun") autoEx();
           const out = await encodeLayer(px, W, H);
           blobs.push(out.blob); enc.push(out.enc);
-          doneUnits++;
+          doneUnits++; traced++;
+          // how fast this computer traces, remembered as soon as it is known, so the next estimate is its own
+          if (performance.now() - t0 > 20000) saveRate((Q.spp * W * H * traced) / ((performance.now() - t0) / 1000));
         }
         e.view = prevView; e._wallsOverride = null; e.applyWalls(); e.fitSun();
       }
-      // how fast this computer traced, so the next estimate is its own
-      saveRate((Q.spp * W * H * shots.length * layers.length) / Math.max(1, (performance.now() - t0) / 1000));
       const lights = Object.fromEntries(lamps.map((l) => [l.id, l.entity]));
       const meta = {
         v: 1, kind: job.kind, name: job.name || (walk ? "Walk-through" : "Pictures"), created: Date.now(), quality: job.quality, W, H,
