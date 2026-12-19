@@ -1,17 +1,30 @@
-# Roost Atelier
+<p align="center"><img src="custom_components/roost_atelier/brand/icon@2x.png" width="120" alt="Roost Atelier"></p>
 
-**Build your home in realistic 3D by drag and drop, then watch it live on your Home Assistant dashboards: lights, curtains, ACs, doors and people.**
+<h1 align="center">Roost Atelier</h1>
 
-[![HACS](https://img.shields.io/badge/HACS-Custom-6D4BFF.svg)](https://hacs.xyz)
-[![Validate](https://github.com/HRadhi4/Roost-Atelier/actions/workflows/validate.yml/badge.svg)](https://github.com/HRadhi4/Roost-Atelier/actions/workflows/validate.yml)
-![Licence](https://img.shields.io/badge/licence-MIT-8B6CFF)
+<p align="center"><b>Your real home, in 3D, alive on your dashboard.</b><br>
+Draw it by dragging. Furnish it. Then watch the lamps glow, the curtains slide and the sun move through the rooms.</p>
+
+<p align="center">
+<a href="https://hacs.xyz"><img src="https://img.shields.io/badge/HACS-Integration-6D4BFF.svg" alt="HACS"></a>
+<a href="https://github.com/HRadhi4/Roost-Atelier/actions/workflows/validate.yml"><img src="https://github.com/HRadhi4/Roost-Atelier/actions/workflows/validate.yml/badge.svg" alt="Validate"></a>
+<img src="https://img.shields.io/badge/licence-MIT-8B6CFF" alt="Licence">
 <a href="https://ko-fi.com/hradhi4"><img src="https://img.shields.io/badge/Ko--fi-Buy%20me%20a%20coffee-FF5E5B?logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
+</p>
 
-<p align="center"><img src="docs/media/live.gif" width="560" alt="Lights, curtains, the AC and the TV coming on in the 3D home as they are switched in Home Assistant"></p>
+<p align="center">
+<a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=HRadhi4&repository=Roost-Atelier&category=integration"><img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open Roost Atelier in HACS"></a>
+</p>
+
+<p align="center"><img src="docs/media/live.gif" width="720" alt="Lights, curtains, the AC and the TV coming on in the 3D home as they are switched in Home Assistant"></p>
+
+| **Any home** | **About 125 pieces** | **30 kinds of light** | **3 dashboard cards** | **0 design skills** |
+| :---: | :---: | :---: | :---: | :---: |
+| Draw it, or start from a plan, a PDF or a photo | Sofas, beds, a majlis, a kitchen: search and drag | Real lamps, real sun and sky | Rooms, a 360° tour and the live 3D home | No design software, no code |
 
 Roost Atelier is a home designer inside Home Assistant. Draw your rooms, drop in furniture and your devices, and you get a lifelike 3D model of your home. On your dashboard it comes alive: lamps glow, curtains slide, doors open and the sun moves through the rooms.
 
-No design software, no code. It's part of the **Roost** family, with [Roost Cards](https://github.com/HRadhi4/Roost-card).
+No two homes are alike, so nothing here is a fixed template: every wall, piece of furniture, lamp and view is yours to place. It's part of the **Roost** family, with [Roost Cards](https://github.com/HRadhi4/Roost-card) and [Roost Builder](https://github.com/HRadhi4/Roost-Builder).
 
 ▶ **Watch:** [Roost Atelier in one minute](https://youtu.be/Vumk_qYZFKk) · [The full tutorial, start to finish](https://youtu.be/VgdAi2MkJcI) (8 minutes: draw, furnish, devices, two walls, renders, room pictures and the dashboard card)
 
