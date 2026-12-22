@@ -2,7 +2,9 @@
 // Origin: centre of the footprint on the floor. Front faces +z (towards the room); the back sits at -z.
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { fabric, wood, solid, metal, brass, chrome, glass, porcelain, ownMaterial } from "./materials.js";
+import { TessellateModifier } from "three/addons/modifiers/TessellateModifier.js";
+import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
+import { fabric, wood, solid, metal, brass, chrome, glass, porcelain, ownMaterial, stoneTop, tileWall } from "./materials.js";
 import { buildStairs } from "./stairs.js";
 
 const geoCache = new Map();
@@ -14,7 +16,9 @@ function rbox(w, h, d, r) {
     // the same size on a stool and on a wardrobe
     const g = new RoundedBoxGeometry(w, h, d, 3, r), p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv;
     for (let i = 0; i < p.count; i++) { const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), az = Math.abs(n.getZ(i)); if (ay >= ax && ay >= az) uv.setXY(i, p.getX(i), p.getZ(i)); else if (ax >= az) uv.setXY(i, p.getZ(i), p.getY(i)); else uv.setXY(i, p.getX(i), p.getY(i)); }
-    uv.needsUpdate = true; geoCache.set(k, g);
+    uv.needsUpdate = true;
+    // large flat faces get points in between, so light and shade run smoothly over them
+    geoCache.set(k, Math.max(w, h, d) > 0.6 ? mergeVertices(new TessellateModifier(0.36, 5).modify(g)) : g);
   }
   return geoCache.get(k);
 }
@@ -210,6 +214,38 @@ function diningChair(o) {
   return g;
 }
 function barStool(o) { const g = new THREE.Group(); C(g, 0.18, 0.17, 0.06, fabric(o.color || "#45464C"), 0, 0.68, 0, 24); C(g, 0.02, 0.02, 0.68, metal("#1B1B1F"), 0, 0, 0, 8); C(g, 0.2, 0.2, 0.02, metal("#1B1B1F"), 0, 0, 0); const r = mesh(new THREE.TorusGeometry(0.15, 0.008, 6, 24), metal("#1B1B1F"), 0, 0.28, 0); r.rotation.x = Math.PI / 2; g.add(r); return g; }
+// cloth helpers: soft folds that run where cloth really folds, never a flat sheet
+const fold1 = (t, s) => Math.sin(t * 3.1 + s) * 0.5 + Math.sin(t * 7.3 + s * 2.1) * 0.3 + Math.sin(t * 15.7 + s * 0.7) * 0.2;
+// a comforter lying over a bed: quilted top, soft shoulders, sides and foot that hang in folds with an uneven hem
+function duvet(w, len, top, drop, foot, seed = 1) {
+  const nx = 84, nz = Math.max(10, Math.round(len * 34)) + (foot ? 14 : 0), half = w / 2 + 0.03, side = drop, R = 0.07, W = half * 2 + side * 2, L = len + (foot ? drop : 0);
+  const P = [], U = [], I = [];
+  const bend = (s, lim) => { const o = s - (lim - R); if (o <= 0) return [s, 0]; const a = Math.min(Math.PI / 2, o / R), r = Math.max(0, o - (R * Math.PI) / 2); return [lim - R + Math.sin(a) * R, (1 - Math.cos(a)) * R + r]; };
+  for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
+    const u = (i / nx - 0.5) * W, v = (j / nz) * L, sg = Math.sign(u) || 1, [ax, dx] = bend(Math.abs(u), half), [bz, dz] = foot ? bend(v, len + 0.05) : [v, 0];
+    const hang = Math.max(dx, dz), hx = Math.min(1, dx / 0.22), hz = Math.min(1, dz / 0.22);
+    let x = sg * ax, y = top - hang, z = bz;
+    const flat = (1 - hx) * (1 - hz);
+    y += flat * (0.014 * fold1(u * 1.7 + v * 1.1, seed) + 0.009 * fold1(v * 2.6 - u * 1.3, seed + 2) + 0.012 * Math.cos((u / half) * 1.4));
+    x += sg * hx * (0.03 * fold1(v * 3.4, seed + sg) + 0.03 + 0.02 * hx); z += hz * (0.03 * fold1(u * 3.6, seed + 4) + 0.03);
+    y += Math.max(hx, hz) * 0.022 * fold1((hx > hz ? v : u) * 1.3, seed + 6);
+    P.push(x, Math.max(0.12, y), z); U.push(u, v);
+  }
+  const N = nx + 1; for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const a = j * N + i; I.push(a, a + N, a + 1, a + 1, a + N, a + N + 1); }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); return g;
+}
+// a real pillow: full in the middle, thin seams, pinched corners, creases running in from them
+function pillow(w, d, h, seed) {
+  const n = 26, P = [], U = [], I = [];
+  for (const s of [1, -1]) for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
+    const a = (i / n) * 2 - 1, b = (j / n) * 2 - 1, ea = 1 - Math.abs(a) ** 2.6, eb = 1 - Math.abs(b) ** 2.6, fat = Math.max(0, ea * eb) ** 0.42, c = Math.abs(a * b);
+    const pull = 1 - 0.07 * (1 - a * a) * b * b - 0.07 * (1 - b * b) * a * a;
+    const cr = 0.007 * Math.sin((a * 5 + b * 3) * 2 + seed) * (1 - fat * 0.6) + 0.006 * fold1(a * 1.6 - b * 1.1, seed) * fat;
+    P.push((a * w * pull) / 2, s * (fat * h) / 2 + (fat > 0 ? cr * Math.min(1, fat * 3) : 0) - (s > 0 ? 0.02 * (1 - c) * Math.exp(-(a * a + b * b) * 3) : 0), (b * d * pull) / 2); U.push((a * w) / 2, (b * d) / 2);
+  }
+  const N = n + 1; for (const q of [0, N * N]) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = q + j * N + i; q ? I.push(a, a + 1, a + N, a + 1, a + N + 1, a + N) : I.push(a, a + N, a + 1, a + 1, a + N, a + N + 1); }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); return g;
+}
 // A made bed, the way a showroom makes it: a deep headboard, plump pillows standing against it with the sleeping
 // pillows lying in front, the sheet showing at the head, and a thick comforter that covers the rest, hangs down both
 // sides and the foot past the mattress, with its top turned back in a soft roll.
@@ -222,17 +258,14 @@ function bed(o) {
   S(g, w + 0.14, top - 0.08, 0.1, 0.04, 0.02, frame, 0, 0.08, -d / 2 + 0.05);
   // mattress with its sheet
   S(g, w - 0.02, 0.24, d - 0.14, 0.06, 0.015, sheet, 0, 0.3, 0.05);
-  // the comforter: thick and soft, a hand wider than the bed so it falls over the sides and the foot
-  const mTop = 0.54, z0 = -d / 2 + Math.min(0.82, d * 0.38), zf = d / 2 + 0.05, len = zf - z0;
-  S(g, w + 0.16, 0.34, len, 0.09, 0.03, f, 0, mTop - 0.27, z0 + len / 2);
-  // its top edge turned back, showing the sheet
-  S(g, w + 0.18, 0.09, 0.3, 0.045, 0.03, sheet, 0, mTop + 0.035, z0 + 0.13);
-  // pillows: one standing against the headboard, one lying in front of it, per sleeper
-  const n = w > 1.3 ? 2 : 1, pw = Math.min(0.72, w / n - 0.06);
+  const mTop = 0.54, z0 = -d / 2 + Math.min(0.82, d * 0.38);
+  const cloth = mesh(duvet(w, d / 2 - z0, mTop + 0.05, 0.36, 0.1), f, 0, 0, z0); g.add(cloth);
+  const fold = mesh(duvet(w + 0.02, 0.3, mTop + 0.085, 0.3, 0, 7), sheet, 0, 0, z0 - 0.02); g.add(fold);
+  const n = w > 1.3 ? 2 : 1, pw = Math.min(0.74, w / n - 0.05);
   for (let i = 0; i < n; i++) {
     const x = -w / 2 + (i + 0.5) * (w / n);
-    const back = S(g, pw, 0.42, 0.15, 0.07, 0.07, white, x, mTop + 0.02, -d / 2 + 0.2); back.rotation.x = -0.22;
-    const lie = S(g, pw - 0.04, 0.17, 0.42, 0.08, 0.06, white, x, mTop - 0.005, -d / 2 + 0.5); lie.rotation.x = -0.1;
+    const back = mesh(pillow(pw, 0.5, 0.2, i + 1), white, x, mTop + 0.21, -d / 2 + 0.2); back.rotation.x = 1.12; g.add(back);
+    const lie = mesh(pillow(pw - 0.06, 0.44, 0.19, i + 5), i % 2 ? sheet : white, x + (i ? -0.02 : 0.02), mTop + 0.07, -d / 2 + 0.52); lie.rotation.set(0.22, i ? 0.05 : -0.04, 0); g.add(lie);
   }
   return g;
 }
@@ -305,21 +338,94 @@ function plant(o) {
   return g;
 }
 function tree(o) { const g = new THREE.Group(); C(g, 0.08, 0.12, 1.4, wood("#5A4030"), 0, 0, 0, 10); const leaf = solid("#3F6E37", { rough: 0.8 }); for (let i = 0; i < 7; i++) { const a = i * 0.9, r = i ? 0.55 : 0; const m = mesh(new THREE.IcosahedronGeometry(0.7 - (i ? 0.2 : 0), 1), leaf, Math.cos(a) * r, 1.9 + (i % 3) * 0.25, Math.sin(a) * r); g.add(m); } return g; }
+// a framed cabinet front (a sunk panel in a slim frame) with a bar handle on two little posts
+function front(g, w, h, mat, x, y, z, { handle = "v", side = 1, hm = brass(), frame = 0.055 } = {}) {
+  B(g, w, h, 0.014, 0.002, mat, x, y, z);
+  if (w > 0.2 && h > 0.2) {
+    for (const s of [-1, 1]) B(g, frame, h, 0.008, 0.002, mat, x + s * (w / 2 - frame / 2), y, z + 0.01);
+    for (const yy of [y, y + h - frame]) B(g, w - frame * 2, frame, 0.008, 0.002, mat, x, yy, z + 0.01);
+  }
+  if (!handle) return;
+  const L = handle === "h" ? Math.min(0.22, w * 0.45) : Math.min(0.2, h * 0.4), hx = handle === "h" ? x : x + side * (w / 2 - frame / 2), hy = handle === "h" ? y + h - (h > 0.2 ? frame / 2 : h / 2) : handle === "low" ? y + 0.06 + L / 2 : y + h - 0.06 - L / 2;
+  const bar = mesh(new THREE.CylinderGeometry(0.006, 0.006, L, 10), hm, hx, hy, z + 0.044); if (handle === "h") bar.rotation.z = Math.PI / 2; g.add(bar);
+  for (const s of [-1, 1]) { const p = mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.034, 8), hm, hx + (handle === "h" ? s * L * 0.36 : 0), hy + (handle === "h" ? 0 : s * L * 0.36), z + 0.027); p.rotation.x = Math.PI / 2; g.add(p); }
+}
+// a swan-neck kitchen tap with its lever
+function swanTap(g, x, y, z, m = chrome()) {
+  C(g, 0.024, 0.026, 0.02, m, x, y, z, 20); const stem = C(g, 0.012, 0.014, 0.25, m, x, y + 0.02, z, 14); stem.name = "tap";
+  const arc = mesh(new THREE.TorusGeometry(0.085, 0.011, 12, 28, Math.PI), m, x, y + 0.27, z + 0.085); arc.rotation.y = Math.PI / 2; g.add(arc);
+  C(g, 0.013, 0.011, 0.07, m, x, y + 0.2, z + 0.17, 14); const lv = B(g, 0.07, 0.01, 0.014, 0.004, m, x + 0.045, y + 0.07, z); lv.rotation.z = 0.35;
+}
+// a glass hob: four rings, a thin steel edge and its touch marks
+function hobGlass(g, x, y, z, w = 0.58, d = 0.5) {
+  B(g, w + 0.008, 0.006, d + 0.008, 0.003, metal("#8C9098", 0.3), x, y, z); B(g, w, 0.009, d, 0.003, solid("#0B0B0E", { rough: 0.08, clear: 1 }), x, y, z);
+  const ink = solid("#5E6068", { rough: 0.4 });
+  for (const [dx, dz, r] of [[-0.15, -0.11, 0.09], [0.15, -0.11, 0.075], [-0.15, 0.1, 0.075], [0.15, 0.1, 0.09]]) for (const k of [1, 0.55]) { const ring = mesh(new THREE.RingGeometry(r * k - 0.0025, r * k, 40), ink, x + dx * (w / 0.58), y + 0.0098, z + dz); ring.rotation.x = -Math.PI / 2; ring.castShadow = false; g.add(ring); }
+  for (let i = 0; i < 5; i++) B(g, 0.012, 0.0006, 0.012, 0.0002, ink, x - 0.06 + i * 0.03, y + 0.0092, z + d / 2 - 0.03);
+}
 function kitchenBase(o) {
-  const g = new THREE.Group(), cab = solid(o.color || "#3D4A5C", { rough: 0.45, clear: 0.3 });
-  B(g, o.w, 0.1, o.d - 0.06, 0.005, solid("#1B1B1F"), 0, 0, -0.03);
-  const n = Math.max(1, Math.round(o.w / 0.6));
-  for (let i = 0; i < n; i++) { B(g, o.w / n - 0.006, 0.76, o.d - 0.04, 0.008, cab, -o.w / 2 + (i + 0.5) * (o.w / n), 0.1, -0.02); B(g, o.w / n - 0.16, 0.012, 0.02, 0.004, brass(), -o.w / 2 + (i + 0.5) * (o.w / n), 0.8, o.d / 2 - 0.01); }
-  B(g, o.w + 0.02, 0.03, o.d + 0.02, 0.006, marbleTop(), 0, 0.88, 0);
-  if (o.w > 1.6 && !o.noSink) { B(g, 0.55, 0.01, 0.42, 0.01, chrome(), o.w / 4, 0.905, 0); const tap = C(g, 0.012, 0.012, 0.28, chrome(), o.w / 4, 0.91, -0.22, 8); tap.name = "tap"; B(g, 0.6, 0.01, 0.52, 0.01, solid("#0B0B0E", { rough: 0.15, clear: 1 }), -o.w / 4, 0.91, 0); }
-  // wall cabinets
-  if (!o.noWall) { B(g, o.w, 0.7, 0.35, 0.006, solid(o.color2 || "#EDEAE4", { rough: 0.4, clear: 0.3 }), 0, 1.5, -o.d / 2 + 0.175); const strip = B(g, o.w - 0.04, 0.01, 0.02, 0.003, solid("#FFF3DC", { emissive: "#FFD9A0", emissiveIntensity: 0 }), 0, 1.49, -o.d / 2 + 0.3); strip.material = strip.material.clone(); strip.name = "glow"; }
+  const g = new THREE.Group(), cab = solid(o.color || "#3D4A5C", { rough: 0.42, clear: 0.25 }), top = marbleTop(), steel = metal("#C6C9CE", 0.28), z = o.d / 2;
+  B(g, o.w - 0.02, 0.1, o.d - 0.1, 0.004, solid("#1B1B1F"), 0, 0, -0.04);
+  const n = Math.max(1, Math.round(o.w / 0.6)), uw = o.w / n, full = (o.w > 1.6 && !o.noSink) || !!o.sinkOnly, sx = o.sinkOnly ? 0 : o.w / 4, hx = -o.w / 4;
+  // the carcass stops below the bowl of the sink; the sides, back and fronts go all the way up
+  B(g, o.w, 0.56, o.d - 0.03, 0.004, cab, 0, 0.1, -0.015); for (const s of [-1, 1]) B(g, 0.018, 0.78, o.d - 0.03, 0.002, cab, s * (o.w / 2 - 0.009), 0.1, -0.015); B(g, o.w, 0.3, 0.018, 0.002, cab, 0, 0.58, -z + 0.01); B(g, o.w - 0.02, 0.05, 0.02, 0.002, cab, 0, 0.825, z - 0.05);
+  for (let i = 0; i < n; i++) {
+    const x = -o.w / 2 + (i + 0.5) * uw, w = uw - 0.005;
+    if (i % 3 === 0 && n > 1) { let y = 0.105; for (const h of [0.3, 0.27, 0.185]) { front(g, w, h - 0.004, cab, x, y, z - 0.012, { handle: "h" }); y += h; } }
+    else if (uw > 0.5) for (const s of [-1, 1]) front(g, w / 2 - 0.002, 0.751, cab, x + s * uw / 4, 0.105, z - 0.012, { side: -s });
+    else front(g, w, 0.751, cab, x, 0.105, z - 0.012, { side: i % 2 ? -1 : 1 });
+  }
+  // the worktop, cut out round the sink
+  const T = 0.03, ty = 0.88, W = o.w + 0.02, D = o.d + 0.03;
+  if (full) {
+    const bw = Math.min(0.5, o.w - 0.1), bd = 0.38, bz = 0.02, x0 = -W / 2, x1 = W / 2, z0 = -D / 2 + 0.005, z1 = D / 2 + 0.005;
+    B(g, sx - bw / 2 - x0, T, D, 0.004, top, (x0 + sx - bw / 2) / 2, ty, 0.005); B(g, x1 - sx - bw / 2, T, D, 0.004, top, (x1 + sx + bw / 2) / 2, ty, 0.005);
+    B(g, bw + 0.004, T, bz - bd / 2 - z0, 0.003, top, sx, ty, (z0 + bz - bd / 2) / 2); B(g, bw + 0.004, T, z1 - bz - bd / 2, 0.003, top, sx, ty, (z1 + bz + bd / 2) / 2);
+    B(g, bw, 0.008, bd, 0.003, steel, sx, 0.7, bz); for (const s of [-1, 1]) { B(g, 0.008, 0.18, bd, 0.003, steel, sx + s * bw / 2, 0.7, bz); B(g, bw, 0.18, 0.008, 0.003, steel, sx, 0.7, bz + s * bd / 2); }
+    C(g, 0.035, 0.035, 0.004, chrome(), sx, 0.708, bz, 24); swanTap(g, sx, ty + T, -0.215 * (o.d / 0.6)); if (!o.sinkOnly) hobGlass(g, hx, ty + T, 0.01);
+  } else B(g, W, T, D, 0.004, top, 0, ty, 0.005);
+  if (!o.noWall) {
+    // tiles between the worktop and the wall cabinets, a lit underside, framed doors and an extractor over the hob
+    B(g, o.w, 0.59, 0.01, 0.002, tileWall(), 0, 0.91, -z + 0.006);
+    const wm = solid(o.color2 || "#EDEAE4", { rough: 0.4, clear: 0.25 }), uz = -z + 0.165, m = Math.max(1, Math.round(o.w / 0.5)), dw = o.w / m;
+    B(g, o.w, 0.7, 0.33, 0.004, wm, 0, 1.5, uz); for (let i = 0; i < m; i++) front(g, dw - 0.005, 0.692, wm, -o.w / 2 + (i + 0.5) * dw, 1.504, uz + 0.172, { handle: "low", side: i % 2 ? -1 : 1 });
+    B(g, o.w + 0.03, 0.03, 0.37, 0.008, wm, 0, 2.2, uz + 0.015);
+    if (full) { B(g, 0.58, 0.022, 0.4, 0.004, steel, hx, 1.476, uz + 0.04); B(g, 0.46, 0.004, 0.22, 0.001, solid("#4A4D54", { rough: 0.5, metal: 0.6 }), hx, 1.473, uz + 0.02); }
+    const strip = B(g, o.w - 0.04, 0.01, 0.02, 0.003, solid("#FFF3DC", { emissive: "#FFD9A0", emissiveIntensity: 0 }), 0, 1.488, -z + 0.05); strip.material = strip.material.clone(); strip.name = "glow";
+  }
   return g;
 }
-const marbleTop = () => solid("#F0EEEA", { rough: 0.15, clear: 0.6 });
-function island(o) { const g = new THREE.Group(); B(g, o.w - 0.1, 0.86, o.d - 0.2, 0.01, solid(o.color || "#3D4A5C", { rough: 0.45, clear: 0.3 }), 0, 0, -0.05); B(g, o.w + 0.04, 0.04, o.d + 0.04, 0.008, marbleTop(), 0, 0.88, 0); return g; }
-function fridge(o) { const g = new THREE.Group(), st = solid("#C9CCD1", { rough: 0.25, metal: 0.7 }); B(g, o.w, o.h, o.d, 0.02, st, 0, 0, 0); B(g, 0.004, o.h - 0.1, 0.01, 0.002, solid("#1B1B1F"), 0, 0.05, o.d / 2); for (const s of [-1, 1]) B(g, 0.02, 0.5, 0.03, 0.008, chrome(), s * 0.06, o.h * 0.55, o.d / 2 + 0.02); return g; }
-function washer(o) { const g = new THREE.Group(); B(g, 0.6, 0.85, 0.6, 0.03, solid(o.color || "#F4F4F2", { rough: 0.3, clear: 0.6 }), 0, 0, 0); const door = mesh(new THREE.TorusGeometry(0.17, 0.03, 12, 32), chrome(), 0, 0.42, 0.31); g.add(door); const win = mesh(new THREE.CircleGeometry(0.15, 32), solid("#2B3445", { rough: 0.05, clear: 1 }), 0, 0.42, 0.302); g.add(win); return g; }
+const marbleTop = () => stoneTop();
+function island(o) {
+  // stone that folds down both ends, drawers on the cook's side and a fluted wood front where the stools stand
+  const g = new THREE.Group(), cab = solid(o.color || "#3D4A5C", { rough: 0.42, clear: 0.25 }), wd = wood(o.wood || "walnut"), top = marbleTop(), W = o.w + 0.04, D = o.d + 0.04, bd = o.d - 0.26, bz = -0.1;
+  B(g, W, 0.04, D, 0.005, top, 0, 0.88, 0); for (const s of [-1, 1]) B(g, 0.04, 0.88, D, 0.005, top, s * (W / 2 - 0.02), 0, 0);
+  B(g, o.w - 0.06, 0.08, bd - 0.06, 0.003, solid("#1B1B1F"), 0, 0, bz); B(g, o.w - 0.05, 0.79, bd, 0.004, cab, 0, 0.085, bz);
+  const n = Math.max(2, Math.round((o.w - 0.05) / 0.6)), uw = (o.w - 0.05) / n, zb = bz - bd / 2 - 0.008, back = new THREE.Group(); back.rotation.y = Math.PI; back.position.z = zb; g.add(back);
+  for (let i = 0; i < n; i++) { let y = 0.09; for (const h of [0.32, 0.27, 0.185]) { front(back, uw - 0.005, h - 0.004, cab, -(o.w - 0.05) / 2 + (i + 0.5) * uw, y, 0, { handle: "h" }); y += h; } }
+  const k = Math.round((o.w - 0.06) / 0.035); for (let i = 0; i < k; i++) B(g, 0.024, 0.785, 0.018, 0.006, wd, -(o.w - 0.06) / 2 + (i + 0.5) * ((o.w - 0.06) / k), 0.088, bz + bd / 2 + 0.008);
+  return g;
+}
+function fridge(o) {
+  // two tall doors over two drawers, dark seams between them, long bar handles and a water dispenser
+  const g = new THREE.Group(), st = solid("#BFC2C7", { rough: 0.3, metal: 0.75 }), side = solid("#8B8E94", { rough: 0.4, metal: 0.5 }), dark = solid("#1B1B1F", { rough: 0.5 }), hm = metal("#D5D8DC", 0.2), z = o.d / 2, up = o.h * 0.4;
+  B(g, o.w, o.h - 0.03, o.d - 0.07, 0.006, side, 0, 0.03, -0.035); B(g, o.w - 0.02, 0.06, o.d - 0.1, 0.003, dark, 0, 0, -0.03); B(g, o.w - 0.012, o.h - 0.1, 0.012, 0.002, dark, 0, 0.07, z - 0.066);
+  for (const s of [-1, 1]) { B(g, o.w / 2 - 0.004, o.h - up - 0.012, 0.055, 0.012, st, s * o.w / 4, up + 0.006, z - 0.032); const h = mesh(new THREE.CylinderGeometry(0.009, 0.009, o.h * 0.42, 14), hm, s * 0.045, up + (o.h - up) * 0.48, z + 0.035); g.add(h); for (const q of [-1, 1]) B(g, 0.012, 0.014, 0.036, 0.004, hm, s * 0.045, up + (o.h - up) * 0.48 + q * o.h * 0.19, z + 0.014); B(g, 0.05, 0.016, 0.05, 0.004, dark, s * (o.w / 2 - 0.05), o.h - 0.006, z - 0.05); }
+  const dh = (up - 0.075) / 2; for (let i = 0; i < 2; i++) { const y = 0.07 + i * (dh + 0.004); B(g, o.w - 0.004, dh, 0.055, 0.012, st, 0, y, z - 0.032); const h = mesh(new THREE.CylinderGeometry(0.009, 0.009, o.w * 0.72, 14), hm, 0, y + dh - 0.05, z + 0.035); h.rotation.z = Math.PI / 2; g.add(h); for (const q of [-1, 1]) B(g, 0.014, 0.012, 0.036, 0.004, hm, q * o.w * 0.32, y + dh - 0.056, z + 0.014); }
+  const wx = -o.w / 4 - 0.01, wy = up + (o.h - up) * 0.36; B(g, 0.17, 0.3, 0.008, 0.004, solid("#26282E", { rough: 0.15, clear: 0.8 }), wx, wy, z - 0.004); B(g, 0.13, 0.15, 0.004, 0.002, solid("#0E0F12", { rough: 0.6 }), wx, wy + 0.02, z + 0.001); B(g, 0.11, 0.008, 0.02, 0.002, hm, wx, wy + 0.018, z + 0.006); B(g, 0.03, 0.03, 0.014, 0.003, hm, wx, wy + 0.15, z + 0.004);
+  return g;
+}
+function washer(o) {
+  const g = new THREE.Group(), b = solid(o.color || "#F4F4F2", { rough: 0.3, clear: 0.5 }), dark = solid("#22252C", { rough: 0.12, clear: 0.9 }), ch = chrome();
+  for (const x of [-1, 1]) for (const z of [-1, 1]) C(g, 0.02, 0.024, 0.02, solid("#1B1B1F"), x * 0.25, 0, z * 0.24, 12);
+  B(g, 0.6, 0.83, 0.57, 0.012, b, 0, 0.02, -0.01); B(g, 0.596, 0.125, 0.012, 0.004, b, 0, 0.72, 0.279); B(g, 0.592, 0.006, 0.006, 0.001, solid("#8E9096"), 0, 0.712, 0.277); B(g, 0.12, 0.006, 0.006, 0.001, solid("#8E9096"), 0.2, 0.118, 0.277);
+  B(g, 0.17, 0.085, 0.01, 0.006, b, -0.2, 0.74, 0.287); B(g, 0.15, 0.05, 0.006, 0.003, dark, 0.19, 0.757, 0.286);
+  const dial = C(g, 0.032, 0.034, 0.02, ch, 0, 0.782, 0.29, 32); dial.rotation.x = Math.PI / 2;
+  const at = (geo, m, z) => { const q = mesh(geo, m, 0, 0.41, z); g.add(q); return q; };
+  at(new THREE.TorusGeometry(0.192, 0.026, 16, 56), ch, 0.285); at(new THREE.TorusGeometry(0.158, 0.014, 12, 48), solid("#2B2E35", { rough: 0.5 }), 0.297);
+  const bowl = at(new THREE.SphereGeometry(0.152, 36, 12, 0, Math.PI * 2, 0, Math.PI / 2), dark, 0.276); bowl.rotation.x = Math.PI / 2; bowl.scale.y = 0.28;
+  B(g, 0.02, 0.09, 0.016, 0.005, ch, 0.196, 0.365, 0.312); return g;
+}
 function bathtub(o) {
   const g = new THREE.Group(), w = o.w, d = o.d;
   const shape = new THREE.Shape(); const r = 0.25;
@@ -339,7 +445,20 @@ function bathtub(o) {
   const ov = C(g, 0.03, 0.03, 0.008, ch, w / 2 - 0.09, o.h * 0.72, 0, 16); ov.rotation.z = Math.PI / 2;
   return g;
 }
-function shower(o) { const g = new THREE.Group(); B(g, o.w, 0.04, o.d, 0.01, porcelain(), 0, 0, 0); const gl = glass(); const p1 = mesh(new THREE.BoxGeometry(o.w, 1.95, 0.01), gl, 0, 1.0, o.d / 2); g.add(p1); C(g, 0.012, 0.012, 1.2, chrome(), o.w / 2 - 0.12, 0.9, -o.d / 2 + 0.04, 8); C(g, 0.1, 0.1, 0.015, chrome(), o.w / 2 - 0.25, 2.05, -o.d / 2 + 0.2, 24); return g; }
+function shower(o) {
+  // a low tray with its drain, a glass panel in a slim black frame, a rain head on an arm, a hand shower on its hose
+  const g = new THREE.Group(), p = porcelain(), gl = glass(), ch = chrome(), bl = metal("#1B1B1F", 0.35), z = o.d / 2, w = o.w, x = w / 2 - 0.24, zb = -z + 0.03, H = 2.0;
+  B(g, w, 0.045, o.d, 0.012, p, 0, 0, 0); for (const s of [-1, 1]) { B(g, w, 0.02, 0.035, 0.006, p, 0, 0.04, s * (z - 0.0175)); B(g, 0.035, 0.02, o.d, 0.006, p, s * (w / 2 - 0.0175), 0.04, 0); } C(g, 0.05, 0.05, 0.004, ch, 0, 0.046, 0, 28);
+  const fw = w * 0.56, fx = -w / 2 + fw / 2; g.add(mesh(new THREE.BoxGeometry(fw - 0.02, H - 0.08, 0.008), gl, fx, 0.06 + H / 2, z - 0.02));
+  for (const s of [-1, 1]) B(g, 0.018, H - 0.05, 0.022, 0.003, bl, fx + s * (fw / 2 - 0.009), 0.06, z - 0.02); for (const y of [0.06, H]) B(g, fw, 0.018, 0.022, 0.003, bl, fx, y, z - 0.02); B(g, fw - 0.03, 0.01, 0.012, 0.002, bl, fx, 1.0, z - 0.02);
+  const brace = B(g, 0.014, 0.014, o.d - 0.03, 0.003, bl, -w / 2 + fw - 0.01, H + 0.004, 0); brace.name = "";
+  C(g, 0.011, 0.011, 1.15, ch, x, 0.98, zb, 14); const arm = mesh(new THREE.TorusGeometry(0.05, 0.011, 10, 14, Math.PI / 2), ch, x, 2.13, zb + 0.05); arm.rotation.y = Math.PI / 2; g.add(arm);
+  const ar = mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.2, 12), ch, x, 2.18, zb + 0.15); ar.rotation.x = Math.PI / 2; g.add(ar); C(g, 0.012, 0.012, 0.05, ch, x, 2.13, zb + 0.25, 12); C(g, 0.125, 0.12, 0.012, ch, x, 2.118, zb + 0.25, 44);
+  const mix = mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.26, 18), ch, x, 1.0, zb + 0.03); mix.rotation.z = Math.PI / 2; g.add(mix); for (const s of [-1, 1]) { const k = mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.045, 18), ch, x + s * 0.15, 1.0, zb + 0.03); k.rotation.z = Math.PI / 2; g.add(k); }
+  const hs = C(g, 0.045, 0.03, 0.02, ch, x + 0.01, 1.56, zb + 0.085, 24); hs.rotation.x = 1.1; const hd = C(g, 0.011, 0.012, 0.16, ch, x + 0.01, 1.4, zb + 0.045, 12); hd.rotation.x = 0.25;
+  const hose = new THREE.CatmullRomCurve3([[x + 0.01, 1.41, zb + 0.03], [x + 0.07, 1.05, zb + 0.08], [x + 0.13, 0.72, zb + 0.07], [x + 0.07, 0.62, zb + 0.05], [x, 0.98, zb + 0.03]].map((q) => new THREE.Vector3(...q))); g.add(mesh(new THREE.TubeGeometry(hose, 36, 0.007, 8), ch));
+  return g;
+}
 function toilet(o) {
   // a close-coupled toilet: an oval bowl that narrows to its foot, a rim, a seat with its lid down, and a cistern
   const g = new THREE.Group(), p = porcelain(), seatM = solid("#FBFBFA", { rough: 0.25, clear: 0.6 }), V = (x, y) => new THREE.Vector2(x, y);
@@ -397,8 +516,9 @@ function majlis(o) {
 function acSplit(o) {
   const g = new THREE.Group(), w = o.w, h = o.h, d = o.d;
   const body = solid("#F4F5F8", { rough: 0.32, clear: 0.5 }), panel = solid("#FBFBFD", { rough: 0.22, clear: 0.7 }), dark = solid("#23252B", { rough: 0.6 }), trim = solid("#D9DCE3", { rough: 0.35 });
-  // the body, and the front panel standing a finger proud of it
-  B(g, w, h, d, 0.07, body, 0, 0, 0);
+  // the body: a curved side profile (rounded shoulder, a face that tucks in over the outlet)
+  const S2 = new THREE.Shape(); S2.moveTo(-d / 2, 0.02); S2.lineTo(-d / 2, h - 0.01); S2.quadraticCurveTo(-d / 2, h, -d / 2 + 0.01, h); S2.lineTo(d / 2 - 0.075, h); S2.quadraticCurveTo(d / 2 - 0.008, h, d / 2 - 0.008, h - 0.08); S2.lineTo(d / 2 - 0.008, h * 0.34); S2.quadraticCurveTo(d / 2 - 0.012, h * 0.1, d / 2 - 0.1, 0.004); S2.lineTo(-d / 2 + 0.02, 0); S2.closePath();
+  const bg = new THREE.ExtrudeGeometry(S2, { depth: w - 0.02, bevelEnabled: true, bevelSize: 0.006, bevelThickness: 0.01, bevelSegments: 3, curveSegments: 14 }); bg.translate(0, 0, -(w - 0.02) / 2); bg.rotateY(-Math.PI / 2); g.add(mesh(bg, body));
   B(g, w - 0.03, h * 0.66, 0.03, 0.014, panel, 0, h * 0.3, d / 2 - 0.004);
   B(g, w - 0.03, 0.006, 0.012, 0.002, trim, 0, h * 0.285, d / 2 + 0.008);
   // the intake on top: a dark recess under a row of slats
@@ -463,13 +583,13 @@ function towelRail(o) { const g = new THREE.Group(); const bar = mesh(new THREE.
 function exhaustFan(o) { const g = new THREE.Group(), w = solid("#F3F2EE", { rough: 0.4 }); B(g, o.w, o.h, 0.04, 0.008, w, 0, 0, 0); for (let i = 0; i < 6; i++) B(g, o.w - 0.06, 0.006, 0.01, 0.002, solid("#D8D6D0", { rough: 0.5 }), 0, 0.03 + i * ((o.h - 0.06) / 6), 0.022); return g; }
 // kitchen: cabinets on the wall, tall cabinets, a tower with two built-in ovens, a hob with an oven under it, a sink and a hood
 const cabMat = (o) => solid(o.color || "#B9AEA2", { rough: 0.55, clear: 0.15 });
-function doors(g, o, y0, h, n, mat, z) { for (let i = 0; i < n; i++) B(g, o.w / n - 0.006, h - 0.006, 0.018, 0.003, mat, -o.w / 2 + (i + 0.5) * (o.w / n), y0 + 0.003, z); }
+function doors(g, o, y0, h, n, mat, z) { const w = o.w / n; for (let i = 0; i < n; i++) front(g, w - 0.005, h - 0.006, mat, -o.w / 2 + (i + 0.5) * w, y0 + 0.003, z - 0.007, { hm: metal("#1B1B1F", 0.4), handle: y0 > 1 ? "low" : "v", side: n > 1 ? (i % 2 ? -1 : 1) : 1 }); }
 function wallCabinet(o) { const g = new THREE.Group(), m = cabMat({ color: o.color || "#6E6C6A" }); B(g, o.w, o.h, o.d - 0.018, 0.005, m, 0, 0, -0.009); doors(g, o, 0, o.h, Math.max(1, Math.round(o.w / 0.5)), m, o.d / 2 - 0.009); return g; }
 function tallCabinet(o) { const g = new THREE.Group(), m = cabMat(o); B(g, o.w, 0.1, o.d - 0.06, 0.005, metal("#B9BCC2", 0.4), 0, 0, -0.03); B(g, o.w, o.h - 0.1, o.d - 0.018, 0.005, m, 0, 0.1, -0.009); const n = Math.max(1, Math.round(o.w / 0.6)); doors(g, o, 0.1, (o.h - 0.1) * 0.55, n, m, o.d / 2 - 0.009); doors(g, o, 0.1 + (o.h - 0.1) * 0.55, (o.h - 0.1) * 0.45, n, m, o.d / 2 - 0.009); return g; }
 function ovenFront(g, w, y, h, z) { const st = solid("#C3C6CB", { rough: 0.25, metal: 0.8 }); B(g, w, h, 0.02, 0.004, st, 0, y, z); B(g, w - 0.1, h * 0.55, 0.004, 0.002, solid("#0B0B0E", { rough: 0.08, clear: 1 }), 0, y + h * 0.15, z + 0.011); B(g, w - 0.12, 0.016, 0.03, 0.006, chrome(), 0, y + h * 0.78, z + 0.025); }
 function ovenTower(o) { const g = tallCabinet(o); ovenFront(g, Math.min(0.58, o.w - 0.02), 0.82, 0.58, o.d / 2 + 0.002); ovenFront(g, Math.min(0.58, o.w - 0.02), 1.42, 0.45, o.d / 2 + 0.002); return g; }
-function cooker(o) { const g = kitchenBase({ ...o, noWall: true, noSink: true }); ovenFront(g, Math.min(0.58, o.w - 0.02), 0.16, 0.6, o.d / 2 + 0.005); const grate = metal("#1B1B1F", 0.5); B(g, Math.min(0.75, o.w - 0.05), 0.012, 0.5, 0.004, solid("#2A2B30", { rough: 0.3, metal: 0.6 }), 0, 0.91, 0); for (const [x, z] of [[-0.18, -0.1], [0.18, -0.1], [-0.18, 0.12], [0.18, 0.12], [0, 0.01]]) C(g, 0.05, 0.05, 0.02, grate, x, 0.92, z, 16); return g; }
-function kitchenSink(o) { const g = kitchenBase({ ...o, noWall: true, noSink: true }); for (const s of [-1, 1]) B(g, Math.min(0.42, o.w / 2 - 0.12), 0.012, 0.42, 0.02, chrome(), s * Math.min(0.23, o.w / 4), 0.9, 0); const tap = C(g, 0.012, 0.012, 0.32, chrome(), 0, 0.91, -o.d / 2 + 0.08, 8); tap.name = "tap"; return g; }
+function cooker(o) { const g = kitchenBase({ ...o, noWall: true, noSink: true }); ovenFront(g, Math.min(0.58, o.w - 0.02), 0.16, 0.6, o.d / 2 + 0.018); hobGlass(g, 0, 0.91, 0.01, Math.min(0.72, o.w - 0.05), 0.5); return g; }
+function kitchenSink(o) { return kitchenBase({ ...o, noWall: true, noSink: false, sinkOnly: true }); }
 function hood(o) { const g = new THREE.Group(); B(g, o.w, o.h, o.d, 0.006, solid("#E9E9E6", { rough: 0.3, clear: 0.5 }), 0, 0, 0); B(g, o.w - 0.02, 0.02, 0.03, 0.004, metal("#C3C6CB", 0.25), 0, 0, o.d / 2 - 0.01); return g; }
 // a low lounge chair: a rattan or bamboo frame with a round back and a thick white cushion
 function loungeChair(o) {

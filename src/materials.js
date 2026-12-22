@@ -103,19 +103,21 @@ function flat(base, rough = "#d0d0d0", noise = 0.03) {
 function weave(base) {
   return (c, r, hgt, w, h) => {
     c.fillStyle = base; c.fillRect(0, 0, w, h); r.fillStyle = "#f0f0f0"; r.fillRect(0, 0, w, h); hgt.fillStyle = "#808080"; hgt.fillRect(0, 0, w, h);
+    // the yarn is never one flat colour: soft lighter and darker places, as in a real melange cloth
+    for (let i = 0; i < 90; i++) { const x = rnd() * w, y = rnd() * h, q = 30 + rnd() * 90, t = rnd() > 0.5 ? 255 : 0; for (const ox of [-w, 0, w]) for (const oy of [-h, 0, h]) { const a = c.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, q); a.addColorStop(0, `rgba(${t},${t},${t},.016)`); a.addColorStop(1, `rgba(${t},${t},${t},0)`); c.fillStyle = a; c.fillRect(x + ox - q, y + oy - q, q * 2, q * 2); } }
     const s = 4;
     for (let y = 0; y < h; y += s) for (let x = 0; x < w; x += s) {
       const on = ((x / s) + (y / s)) % 2 === 0, v = on ? 175 : 95;
       hgt.fillStyle = `rgb(${v},${v},${v})`; hgt.fillRect(x, y, s, s);
-      c.fillStyle = `rgba(${on ? 255 : 0},${on ? 255 : 0},${on ? 255 : 0},${0.035 + rnd() * 0.03})`; c.fillRect(x, y, s, s);
+      c.fillStyle = `rgba(${on ? 255 : 0},${on ? 255 : 0},${on ? 255 : 0},${0.05 + rnd() * 0.09})`; c.fillRect(x, y, s, s);
       if (rnd() < 0.08) { const t = rnd() > 0.5 ? 255 : 0; c.fillStyle = `rgba(${t},${t},${t},${0.05 + rnd() * 0.06})`; c.fillRect(x, y, s * (1 + rnd() * 6), 1); }
     }
   };
 }
 function grass() {
   return (c, r, hgt, w, h) => {
-    c.fillStyle = "#4E7A3A"; c.fillRect(0, 0, w, h); r.fillStyle = "#f2f2f2"; r.fillRect(0, 0, w, h); hgt.fillStyle = "#606060"; hgt.fillRect(0, 0, w, h);
-    for (let i = 0; i < 9000; i++) { const g = 90 + rnd() * 80; c.strokeStyle = `rgba(${40 + rnd() * 40},${g},${30 + rnd() * 30},.6)`; const x = rnd() * w, y = rnd() * h; c.beginPath(); c.moveTo(x, y); c.lineTo(x + (rnd() - 0.5) * 3, y - 3 - rnd() * 5); c.stroke(); hgt.fillStyle = "#c0c0c0"; hgt.fillRect(x, y - 2, 1, 3); }
+    c.fillStyle = "#5A6B3C"; c.fillRect(0, 0, w, h); r.fillStyle = "#f2f2f2"; r.fillRect(0, 0, w, h); hgt.fillStyle = "#606060"; hgt.fillRect(0, 0, w, h);
+    for (let i = 0; i < 9000; i++) { const g = 84 + rnd() * 62; c.strokeStyle = `rgba(${g * (0.72 + rnd() * 0.22)},${g},${g * (0.4 + rnd() * 0.14)},.6)`; const x = rnd() * w, y = rnd() * h; c.beginPath(); c.moveTo(x, y); c.lineTo(x + (rnd() - 0.5) * 3, y - 3 - rnd() * 5); c.stroke(); hgt.fillStyle = "#c0c0c0"; hgt.fillRect(x, y - 2, 1, 3); }
   };
 }
 
@@ -348,9 +350,9 @@ export function fabric(color = "#8E8C92") {
   const k = `fabric:${color}`;
   if (matCache.has(k)) return matCache.get(k);
   const p = painted("fabric", weave("#ffffff"));
-  const m = new THREE.MeshPhysicalMaterial({ color, map: tex(p.map, true, 0.15), normalMap: tex(p.normal, false, 0.15), roughness: 0.95, sheen: 0.6, sheenRoughness: 0.8, sheenColor: new THREE.Color(color).lerp(new THREE.Color("#ffffff"), 0.4) });
-  m.normalScale.set(0.35, 0.35);
-  m.userData.tile = 0.15;
+  const m = new THREE.MeshPhysicalMaterial({ color, map: tex(p.map, true, 0.3), normalMap: tex(p.normal, false, 0.3), roughness: 0.95, sheen: 0.6, sheenRoughness: 0.8, sheenColor: new THREE.Color(color).lerp(new THREE.Color("#ffffff"), 0.4) });
+  m.normalScale.set(0.7, 0.7);
+  m.userData.tile = 0.3;
   m.userData.shared = true; matCache.set(k, m); linenOn(m);
   return m;
 }
@@ -418,6 +420,22 @@ export function featureSwatch(name) {
   const k = `swatch:${name}`; if (cache.has(k)) return cache.get(k);
   const p = painted(`feature:${name}`, def[1]), c = canvas(64, 64); c.getContext("2d").drawImage(p.map, 0, 0, 64, 64);
   const url = c.toDataURL("image/jpeg", 0.8); cache.set(k, url); return url;
+}
+
+// a stone worktop: pale marble with soft clouds and thin veins, polished
+export function stoneTop() {
+  const k = "stone:top"; if (matCache.has(k)) return matCache.get(k);
+  const p = painted(k, (c, r, hgt, w, h) => { flat("#EFECE7", "#404040", 0.01)(c, r, hgt, w, h); for (let i = 0; i < 26; i++) { const x = rnd() * w, y = rnd() * h, q = 60 + rnd() * 120, a = c.createRadialGradient(x, y, 0, x, y, q); a.addColorStop(0, "rgba(168,164,160,.07)"); a.addColorStop(1, "rgba(168,164,160,0)"); c.fillStyle = a; c.fillRect(0, 0, w, h); } marbleVeins(c, w, h, 9); }, 1024);
+  const m = new THREE.MeshPhysicalMaterial({ map: tex(p.map, true, 1.4), roughness: 0.2, clearcoat: 0.6, clearcoatRoughness: 0.08 }); m.userData.tile = 1.4; m.userData.shared = true; matCache.set(k, m); return m;
+}
+// small glazed wall tiles, laid like bricks
+export function tileWall() {
+  const k = "tile:wall"; if (matCache.has(k)) return matCache.get(k);
+  const p = painted(k, (c, r, hgt, w, h) => {
+    c.fillStyle = "#CFCAC2"; c.fillRect(0, 0, w, h); r.fillStyle = "#c0c0c0"; r.fillRect(0, 0, w, h); hgt.fillStyle = "#404040"; hgt.fillRect(0, 0, w, h);
+    const tw = w / 3, th = h / 8; for (let j = 0; j < 8; j++) for (let i = -1; i < 4; i++) { const x = i * tw + (j % 2 ? tw / 2 : 0), v = 238 + rnd() * 12; c.fillStyle = rgb(v, v - 2, v - 7); c.fillRect(x + 2, j * th + 2, tw - 4, th - 4); r.fillStyle = "#303030"; r.fillRect(x + 2, j * th + 2, tw - 4, th - 4); hgt.fillStyle = "#808080"; hgt.fillRect(x + 2, j * th + 2, tw - 4, th - 4); hgt.fillStyle = "#a0a0a0"; hgt.fillRect(x + 5, j * th + 5, tw - 10, th - 10); }
+  });
+  const m = new THREE.MeshPhysicalMaterial({ map: tex(p.map, true, 0.6), normalMap: tex(p.normal, false, 0.6), roughnessMap: tex(p.rough, false, 0.6), roughness: 1, clearcoat: 0.5, clearcoatRoughness: 0.1 }); m.normalScale.set(0.4, 0.4); m.userData.tile = 0.6; m.userData.shared = true; matCache.set(k, m); return m;
 }
 
 export const glass = () => solid("#DDEBF2", { rough: 0.04, transmission: 0.95, opacity: 0.35, side: THREE.DoubleSide });

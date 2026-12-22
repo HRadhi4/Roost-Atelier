@@ -2,8 +2,9 @@
 // what colour it is. Every surface point gets a number (its "bake id") so the stored light can be found
 // again later. The order is fixed, so the same home always gets the same numbers on every device.
 import * as THREE from "three";
+import { ROOM_TYPES } from "../model.js";
 
-export const BAKE_VERSION = 16;
+export const BAKE_VERSION = 17;
 export const LM = 0.1; // floors, ceilings and walls keep their light as a fine picture: one value every 10 cm
 export const LMW = 2048; // the width of the stored-light picture (the same as the texture)
 const PROBE = 0.06; // points closer than this (and facing the same way) share one light value
@@ -124,6 +125,7 @@ export function prepare(engine) {
     // which room each probe belongs to (for per-room brightness)
     const x = ppos[q * 3], z = ppos[q * 3 + 2]; for (let i = 0; i < rooms.length; i++) { const bb = roomBox[i]; if (x < bb[0] || x > bb[2] || z < bb[1] || z > bb[3]) continue; if (insidePoly(x, z, rooms[i].pts)) { room[q] = i; break; } }
   }
+  for (let q = 0; q < m; q++) if (room[q] >= 0 && !ROOM_TYPES[rooms[room[q]].type]?.outdoor) { const h = engine.roomH?.(rooms[room[q]]) ?? engine.H ?? 2.8, y = ppos[q * 3 + 1]; if (y < h + 0.05) ppos[q * 3 + 1] = Math.max(0.02, Math.min(h - 0.03, y)); }
   // the stored light is looked up by probe number
   for (const r of recv) { const ids = r.geo.attributes.bakeId.array; for (let i = 0; i < ids.length; i++) ids[i] = rep[ids[i]]; r.geo.attributes.bakeId.needsUpdate = true; }
 
@@ -146,10 +148,14 @@ export function prepare(engine) {
   // geometry (all points, for blocking light) and probes (where light is measured)
   // big flat surfaces (floors, ceilings, both faces of every wall) get a fine grid of light points of their own
   const lm = lightmapGrid(recv, rooms, roomBox, m);
+  // where each corner of a floor, ceiling or wall sits in the fine light picture (the bounces read the light there)
+  const lmv = new Float32Array(n * 2).fill(-1);
+  for (const r of recv) { const a = r.geo.attributes.lmUV; if (a) lmv.set(a.array.subarray(0, r.geo.attributes.position.count * 2), r.base * 2); }
   const N = lm.n, P2 = new Float32Array(N * 3), N2 = new Float32Array(N * 3), A2 = new Float32Array(N * 3), R2 = new Int32Array(N).fill(-1), valid = new Uint8Array(N);
   P2.set(ppos); N2.set(pnrm); A2.set(palb); R2.set(room); valid.fill(1, 0, m);
   for (const f of lm.faces) for (let j = 0; j < f.h; j++) for (let i = 0; i < f.w; i++) {
     const k = (f.oy + j) * LMW + f.ox + i;
+    A2[k * 3] = f.alb[0]; A2[k * 3 + 1] = f.alb[1]; A2[k * 3 + 2] = f.alb[2];
     if (!f.ok[j * f.w + i]) continue;
     const du = (i - 0.5) * LM, dv = (j - 0.5) * LM;
     const x = f.o[0] + f.u[0] * du + f.v[0] * dv + f.n[0] * 0.004, y = f.o[1] + f.u[1] * du + f.v[1] * dv + f.n[1] * 0.004, z = f.o[2] + f.u[2] * du + f.v[2] * dv + f.n[2] * 0.004;
@@ -158,7 +164,7 @@ export function prepare(engine) {
     const tx = x + f.n[0] * 0.05, tz = z + f.n[2] * 0.05;
     for (let r = 0; r < rooms.length; r++) { const bb = roomBox[r]; if (tx < bb[0] || tx > bb[2] || tz < bb[1] || tz > bb[3]) continue; if (insidePoly(tx, tz, rooms[r].pts)) { R2[k] = r; break; } }
   }
-  return { recv, n: N, verts: n, pos: P2, nrm: N2, alb: A2, room: R2, valid, lmStart: lm.start, faces: lm.faces.map(({ ox, oy, w, h }) => ({ ox, oy, w, h })), rep, vpos: pos, index: tris, lights, windows, rooms: rooms.map((r) => r.id) };
+  return { recv, n: N, verts: n, pos: P2, nrm: N2, alb: A2, room: R2, valid, lmStart: lm.start, faces: lm.faces.map(({ ox, oy, w, h }) => ({ ox, oy, w, h })), rep, lmv, vpos: pos, index: tris, lights, windows, rooms: rooms.map((r) => r.id) };
 }
 // The fine light grid. Each flat face gets a small rectangle in the light picture with one spare row and
 // column all round (so the smooth blend between neighbouring values never reaches into another face). Its
@@ -192,7 +198,8 @@ function lightmapGrid(recv, rooms, roomBox, m) {
         if (prm.width < 0.15 || prm.height < 0.15) continue;
         const n = az.clone().multiplyScalar(sgn), u = ax.clone().multiplyScalar(sgn), o = c.clone().addScaledVector(n, prm.depth / 2).addScaledVector(u, -prm.width / 2).addScaledVector(ay, -prm.height / 2);
         const f = face(o.toArray(), u.toArray(), ay.toArray(), n.toArray(), prm.width, prm.height, albOf(mesh, sgn > 0 ? 4 : 5));
-        f.ok.fill(1);
+        // only the points really on the face (one level with the ceiling would see the open sky above the roof)
+        for (let j = 0; j < f.h; j++) for (let i = 0; i < f.w; i++) { const a = (i - 0.5) * LM, b = (j - 0.5) * LM; if (a > 0 && a < prm.width && b > 0.01 && b < prm.height - 0.015) f.ok[j * f.w + i] = 1; }
         for (const r of list) mark(f, r.geo, r.matrix, true);
       }
       continue;

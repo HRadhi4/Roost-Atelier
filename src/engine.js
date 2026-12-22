@@ -142,14 +142,21 @@ function gardenBegin() {
   GARDEN_BEGIN = "float gShade = 1.0;\n" + B;
   return GARDEN_BEGIN;
 }
-function gardenLit(m) {
+function gardenLit(m, lawn = false) {
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, GARDEN);
+    // a lawn is never one flat green: drier and lusher places, large and small
+    if (lawn) sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
+float gH( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+float gN( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( gH( i ), gH( i + vec2( 1.0, 0.0 ) ), f.x ), mix( gH( i + vec2( 0.0, 1.0 ) ), gH( i + vec2( 1.0, 1.0 ) ), f.x ), f.y ); }`)
+      .replace("#include <map_fragment>", `#include <map_fragment>
+{ vec2 q = vMapUv * 2.0; float a = gN( q * 0.35 ) * 0.6 + gN( q * 1.3 + 7.0 ) * 0.4, b = gN( q * 5.0 + 3.0 ), c2 = gN( q * 17.0 );
+  diffuseColor.rgb *= mix( vec3( 0.68, 0.80, 0.70 ), vec3( 1.08, 1.0, 0.90 ), smoothstep( 0.22, 0.78, a ) ) * ( 0.82 + 0.22 * b + 0.16 * c2 ); }`);
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform vec3 gSunDir; uniform vec3 gSunCol; uniform float gEnvK; uniform vec3 gFill;")
       .replace("#include <lights_fragment_begin>", gardenBegin())
       .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= gEnvK; reflectedLight.indirectSpecular *= gEnvK; reflectedLight.directDiffuse += BRDF_Lambert( material.diffuseColor ) * ( max( dot( geometryNormal, gSunDir ), 0.0 ) * gSunCol * gShade + gFill );");
   };
-  m.customProgramCacheKey = () => "roost-garden"; return m;
+  m.customProgramCacheKey = () => (lawn ? "roost-lawn" : "roost-garden"); return m;
 }
 function noLamps(m) {
   m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace("#include <lights_fragment_begin>", THREE.ShaderChunk.lights_fragment_begin.replaceAll("( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )", "0").replaceAll("( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )", "0")); };
@@ -168,7 +175,7 @@ function softDisc() {
   _softDisc = new THREE.CanvasTexture(c); return _softDisc;
 }
 // how the stored light is turned into a picture (exposure key, night level, lamp pool cap, night fill, tone curve)
-const LOOK = { key: 0.55, nightKey: 2.4, night: 45, cap: 170, fill: 3.6, tone: THREE.NeutralToneMapping };
+const LOOK = { key: 0.34, nightKey: 1.7, night: 45, cap: 170, fill: 3.6, tone: THREE.NeutralToneMapping };
 // which real plants stand in for the simple ones (picked by the piece, so it never changes)
 const SKINS = { plant: ["potted", "pachira", "potted2"], plant_small: ["calathea", "succulent", "potted2"], tree: ["pachira"] };
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
@@ -293,12 +300,14 @@ export class AtelierEngine {
     this.renderPass = new RenderPass(this.scene, this.camera); this.composer.addPass(this.renderPass);
     if (this.quality !== "low") {
       this.ao = new N8AOPass(this.scene, this.camera, 2, 2);
-      Object.assign(this.ao.configuration, { aoRadius: 0.6, distanceFalloff: 0.6, intensity: 2.2, halfRes: this.quality === "medium", denoiseSamples: this.quality === "medium" ? 4 : 8, screenSpaceRadius: false });
+      Object.assign(this.ao.configuration, { aoRadius: 0.6, distanceFalloff: 0.6, intensity: 2.2, halfRes: this.quality === "medium", denoiseSamples: this.quality === "medium" ? 4 : 8, screenSpaceRadius: false, gammaCorrection: false }); // (the last step turns the light into screen colours; doing it here too crushed daylight)
       this.ao.setQualityMode(this.quality === "medium" ? "Low" : "Medium");
       this.composer.addPass(this.ao); this.renderPass.enabled = false;
     }
-    if (this.quality === "high") { this.bloom = new UnrealBloomPass(new THREE.Vector2(2, 2), 0.25, 0.4, 0.92); this.composer.addPass(this.bloom); }
+    if (this.quality === "high") { this.bloom = new UnrealBloomPass(new THREE.Vector2(2, 2), 0.5, 0.55, 2.2); this.bloom.enabled = false; this.composer.addPass(this.bloom); }
     this.composer.addPass(new OutputPass());
+    // a faint glow round what really shines, added to the finished picture (so it never fogs a room)
+    if (this.quality === "high") { this.glow = new UnrealBloomPass(new THREE.Vector2(2, 2), 0.09, 0.45, 0.96); this.composer.addPass(this.glow); }
     // smooth edges (no jagged stair-steps on walls and furniture)
     this.smaa = new SMAAPass(); this.composer.addPass(this.smaa);
   }
@@ -320,7 +329,7 @@ export class AtelierEngine {
     if (on) { if (!this.lowRes) { this.lowRes = true; this.fx(false); this.resize(); } }
     else this._idle = setTimeout(() => { this.lowRes = false; this.fx(true); this.resize(); if (this.opts.photo) this.startPhoto(); }, 250);
   }
-  fx(on) { if (this.ao) { this.ao.enabled = on; this.renderPass.enabled = !on; } if (this.bloom) this.bloom.enabled = on; this.request(false);
+  fx(on) { if (this.ao) { this.ao.enabled = on; this.renderPass.enabled = !on; } if (this.glow) this.glow.enabled = on; this.request(false);
   }
   request(camMoved) { this.dirty = true; if (camMoved) { this.camMoved = true; this.photo?.stop(); } }
   loop() {
@@ -360,8 +369,8 @@ export class AtelierEngine {
     if (this.lineStyle && !this.busy) { (this.lineDraw ||= new LineStyle(this)).draw(); this.renderer.setRenderTarget(null); if (this.camMoved || this.anims.size) { this.camMoved = false; this.projectHotspots(); } return; }
     // the plan drawing is flat ink on paper: no light, no tone, no shading in the corners
     if (this.planStyle) {
-      const tm = this.renderer.toneMapping, ex = this.renderer.toneMappingExposure, ao = this.ao?.enabled, bl = this.bloom?.enabled;
-      if (this.bloom) this.bloom.enabled = false;
+      const tm = this.renderer.toneMapping, ex = this.renderer.toneMappingExposure, ao = this.ao?.enabled, bl = this.glow?.enabled;
+      if (this.glow) this.glow.enabled = false;
       this.renderer.toneMapping = THREE.NoToneMapping; this.renderer.toneMappingExposure = 1;
       if (this.ao) { this.ao.enabled = false; this.renderPass.enabled = true; }
       const undo = this._planM ? this.planSwap() : null;
@@ -369,7 +378,7 @@ export class AtelierEngine {
       this.composer.render();
       this.scene.background = bg; undo?.();
       this.renderer.toneMapping = tm; this.renderer.toneMappingExposure = ex;
-      if (this.ao) { this.ao.enabled = ao; this.renderPass.enabled = !ao; } if (this.bloom) this.bloom.enabled = bl;
+      if (this.ao) { this.ao.enabled = ao; this.renderPass.enabled = !ao; } if (this.glow) this.glow.enabled = bl;
     } else if (this.section && this.view !== "walk" && !this.busy) this.drawSection();
     else this.composer.render();
     if (this.camMoved || this.anims.size) { this.camMoved = false; this.projectHotspots(); }
@@ -390,7 +399,8 @@ export class AtelierEngine {
       const dk = opt.evening != null ? (opt.evening ? 0.5 : 0.85) : anyOn ? 0.5 : 0.85;
       r.toneMappingExposure = ex * 0.66; this.scene.environmentIntensity = ei * dk; this.sun.intensity = si * dk; this.hemi.intensity = hi * dk;
       if (bloom) { bloom.enabled = true; bloom.threshold = 2.2; bloom.strength = 0.5; bloom.radius = 0.55; }
-      if (this.ao) this.ao.configuration.intensity = 3.4;
+      const gl = this.glow?.enabled; if (this.glow) this.glow.enabled = false;
+      if (this.ao) { this.ao.configuration.intensity = 3.4; this.ao.configuration.gammaCorrection = true; } // (the model keeps its own soft, light finish)
       // lamps that are on: their light and their glow are stronger and warmer here, like a lit model
       const lamps = [];
       for (const rec of this.devices.values()) {
@@ -404,7 +414,7 @@ export class AtelierEngine {
       this.composer.render();
       for (const [o, m] of caps) o.material[2] = m;
       for (const [l, v, m] of lamps.reverse()) { if (m === 'd') l.distance = v; else if (m === 'c') l.color.setHex(v); else if (l) l.intensity = v; else m.emissiveIntensity = v; }
-      if (bloom) [bloom.enabled, bloom.threshold, bloom.strength, bloom.radius] = bs; if (this.ao) this.ao.configuration.intensity = aoI;
+      if (bloom) [bloom.enabled, bloom.threshold, bloom.strength, bloom.radius] = bs; if (this.glow) this.glow.enabled = gl; if (this.ao) { this.ao.configuration.intensity = aoI; this.ao.configuration.gammaCorrection = false; }
       r.toneMappingExposure = ex; this.scene.environmentIntensity = ei; this.sun.intensity = si; this.hemi.intensity = hi;
       this.scene.background = bg; for (const o of hidden) o.visible = true;
   }
@@ -830,7 +840,7 @@ export class AtelierEngine {
     const cx = (b.x0 + b.x1) / 2, cz = (b.y0 + b.y1) / 2, R = Math.hypot(b.x1 - b.x0, b.y1 - b.y0) / 2 + 16;
     const lawnGeo = new THREE.CircleGeometry(R, 72); lawnGeo.rotateX(-Math.PI / 2);
     { const p = lawnGeo.attributes.position, uv = lawnGeo.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) + cx, -(p.getZ(i) + cz)); }
-    const lawnM = floorMaterial("grass"); if (!lawnM.userData.garden) { gardenLit(lawnM); lawnM.userData.garden = true; }
+    const lawnM = floorMaterial("grass"); if (!lawnM.userData.garden) { gardenLit(lawnM, true); lawnM.userData.garden = true; }
     const lawn = new THREE.Mesh(lawnGeo, lawnM); lawn.position.set(cx, y - 0.02, cz); lawn.receiveShadow = true; g.add(lawn);
     // the terrace: 1.4 m of paving all round
     const T = 1.4, shape = new THREE.Shape([[b.x0 - T, b.y0 - T], [b.x1 + T, b.y0 - T], [b.x1 + T, b.y1 + T], [b.x0 - T, b.y1 + T]].map(([x, z]) => new THREE.Vector2(x, -z)));
@@ -864,7 +874,33 @@ export class AtelierEngine {
       t.userData.tree = placed.length % 3 === 0 ? "oak" : "olive"; t.userData.h = placed.length % 3 === 0 ? 5.2 + rnd() * 1.6 : 3.4 + rnd() * 1.2;
     }
     g.traverse((o) => { o.userData.noBake = true; o.userData.exterior = true; });
-    if (this.quality !== "low") this.realGarden(g);
+    if (this.quality !== "low") { this.addPlanting(g, b, y, T); this.realGarden(g); }
+  }
+  // blades of grass near the house, and planting beds with shrubs and flowers along the terrace. Everything of one kind
+  // is a single drawing (copies), so it costs the graphics chip very little.
+  addPlanting(g, b, y, T) {
+    let seed = 4711; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E3 = new THREE.Euler(), P3 = new THREE.Vector3(), S3 = new THREE.Vector3(), col = new THREE.Color();
+    const inst = (geo, mat, list, shadow) => { const im = new THREE.InstancedMesh(geo, mat, list.length); list.forEach(([m, c], i) => { im.setMatrixAt(i, m); im.setColorAt(i, col.set(c)); }); im.castShadow = !!shadow; im.receiveShadow = true; Object.assign(im.userData, { noBake: true, exterior: true }); g.add(im); return im; };
+    const put = (x, yy, z, rx, ry, rz, s) => M.compose(P3.set(x, yy, z), Q.setFromEuler(E3.set(rx, ry, rz)), S3.setScalar(s)).clone();
+    const x0 = b.x0 - T, x1 = b.x1 + T, z0 = b.y0 - T, z1 = b.y1 + T;
+    // grass: little clumps of nine blades
+    const pos = [], nor = []; for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2 + (i % 3) * 0.3, r = 0.02 + (i % 4) * 0.016, h = 0.05 + (i % 5) * 0.012, cx = Math.cos(a), cz = Math.sin(a), px = -cz * 0.0045, pz = cx * 0.0045; pos.push(cx * r - px, 0, cz * r - pz, cx * r + px, 0, cz * r + pz, cx * (r + 0.03), h, cz * (r + 0.03)); for (let k = 0; k < 3; k++) nor.push(cx * 0.25, 0.95, cz * 0.25); }
+    const blade = new THREE.BufferGeometry(); blade.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); blade.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+    const N = this.quality === "high" ? 16000 : 6000, tufts = [], greens = ["#7D8B4C", "#6F8246", "#87925A", "#667A42"];
+    for (let i = 0; i < N; i++) { const out = 0.03 + 5 * rnd() ** 1.6, s = rnd() * 2 * (x1 - x0 + z1 - z0), W = x1 - x0, D = z1 - z0; let x, z; if (s < W) { x = x0 + s; z = z0 - out; } else if (s < W + D) { x = x1 + out; z = z0 + s - W; } else if (s < 2 * W + D) { x = x0 + s - W - D; z = z1 + out; } else { x = x0 - out; z = z0 + s - 2 * W - D; } tufts.push([put(x + (rnd() - 0.5) * 2, y - 0.02, z, 0, rnd() * 6.3, 0, 0.8 + rnd() * 0.9), greens[(rnd() * 4) | 0]]); if (tufts.at(-1)[0].elements[12] > x0 && tufts.at(-1)[0].elements[12] < x1 && z > z0 && z < z1) tufts.pop(); }
+    inst(blade, gardenLit(new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.9, side: THREE.DoubleSide })), tufts);
+    // beds along the two long sides: dark soil, shrubs of many small leaves, a few flowers
+    const leaf = new THREE.BufferGeometry(); leaf.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 0.016, 0.035, 0.004, 0, 0.075, 0, -0.016, 0.035, 0.004], 3)); leaf.setIndex([0, 1, 2, 0, 2, 3]); leaf.computeVertexNormals();
+    const soil = gardenLit(new THREE.MeshStandardMaterial({ color: "#4A3A2C", roughness: 1 })), leaves = [], buds = [], wide = b.x1 - b.x0 >= b.y1 - b.y0, len = wide ? x1 - x0 : z1 - z0, sets = [["#5D7348", "#6F8656", "#4C6340"], ["#7C8A62", "#8F9B74", "#6B7A55"], ["#50683C", "#64803F", "#435A35"]];
+    for (const side of [-1, 1]) {
+      const c = wide ? [(x0 + x1) / 2, side < 0 ? z0 - 0.3 : z1 + 0.3] : [side < 0 ? x0 - 0.3 : x1 + 0.3, (z0 + z1) / 2], bed = new THREE.Mesh(new THREE.BoxGeometry(wide ? len : 0.6, 0.06, wide ? 0.6 : len), soil); bed.position.set(c[0], y, c[1]); bed.receiveShadow = true; Object.assign(bed.userData, { noBake: true, exterior: true }); g.add(bed);
+      for (let t = 0.4; t < len - 0.3; ) {
+        const r = 0.2 + rnd() * 0.2, tone = sets[(rnd() * 3) | 0], bx = wide ? x0 + t : c[0] + (rnd() - 0.5) * 0.15, bz = wide ? c[1] + (rnd() - 0.5) * 0.15 : z0 + t, flower = rnd() < 0.35 && ["#C9A6E8", "#F1E9F4", "#E8A9B8"][(rnd() * 3) | 0], n = this.quality === "high" ? 420 : 200;
+        for (let i = 0; i < n; i++) { const u = rnd() * 2 - 0.75, a = rnd() * 6.283, ry = Math.min(1, u), q = Math.sqrt(Math.max(0, 1 - ry * ry)), f = 0.72 + rnd() * 0.32, up = Math.acos(Math.max(-1, Math.min(1, ry))); const lx = bx + Math.cos(a) * q * r * f, lz = bz + Math.sin(a) * q * r * f, ly = y + 0.05 + r * 0.72 + ry * r * 0.85 * f; if (ly < y + 0.02) continue; leaves.push([put(lx, ly, lz, up * 0.8 + (rnd() - 0.5) * 0.9, Math.PI / 2 - a + (rnd() - 0.5) * 0.9, (rnd() - 0.5) * 0.8, 0.75 + rnd() * 0.6), tone[(rnd() * 3) | 0]]); if (flower && ry > 0.1 && rnd() < 0.09) buds.push([put(lx, ly + 0.03, lz, 0, 0, 0, 0.7 + rnd() * 0.7), flower]); }
+        t += r * 2 + 0.05 + rnd() * 0.35;
+      }
+    }
+    const lm = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.75, side: THREE.DoubleSide }); inst(leaf, gardenLit(lm), leaves, true); if (buds.length) inst(new THREE.IcosahedronGeometry(0.022, 0), gardenLit(new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.8 })), buds);
   }
   // the real scanned trees take the place of the simple ones once they have arrived
   async realGarden(g) {
@@ -1239,6 +1275,24 @@ export class AtelierEngine {
       floor.visible = false; rec.cam.update(this.renderer, this.scene); floor.visible = true;
       rec.env?.dispose(); rec.env = this._pmrem.fromCubemap(rec.rt.texture);
       const m = floor.material; if (m && !Array.isArray(m)) { const had = !!m.envMap; m.envMap = rec.env.texture; m.envMapIntensity = 1; if (!had) m.needsUpdate = true; }
+      // mirrors, steel, polished stone and glass-smooth fronts in this room show this room too
+      for (const g of this.items.children) {
+        if (!inside([g.position.x, g.position.z], room.pts)) continue;
+        g.traverse((o) => {
+          const live = o.isMesh && o.visible && o.userData.liveMaterial; if (!live || Array.isArray(live) || live.transparent) return;
+          if (!(live.metalness > 0.5 || live.clearcoat > 0.3 || live.roughness < 0.3)) return;
+          const own = this.bakeMgr.shine(room.id, live), had = !!own.envMap; own.envMap = rec.env.texture; own.envMapIntensity = 1; if (!had) own.needsUpdate = true; o.material = own;
+        });
+      }
+      // devices (they carry no stored light, so they can move) stand in the light of their room
+      for (const r2 of this.devices.values()) {
+        if (!r2.obj || !inside([r2.dv.x, r2.dv.y], room.pts)) continue;
+        r2.obj.traverse((o) => {
+          if (!o.isMesh || o.name || Array.isArray(o.material)) return; const base = o.userData.roomless || o.material; if (!base.userData.shared || base.transparent || base.emissive?.getHex()) return;
+          o.userData.roomless = base; const key = `${room.id}|${base.uuid}`; let m = (this._devLit ||= new Map()).get(key); if (!m) { m = base.clone(); m.userData.keep = true; this._devLit.set(key, m); }
+          const had = !!m.envMap; m.envMap = rec.env.texture; m.envMapIntensity = 1; if (!had) m.needsUpdate = true; o.material = m;
+        });
+      }
     }
     this.renderer.toneMapping = tm; this.devG.visible = devWas;
     // rooms that are gone give their reflection memory back
@@ -1275,12 +1329,13 @@ export class AtelierEngine {
     }
     const sk = this.skyNow || { L: 0, E: 0, sky: [1, 1, 1], sun: [1, 1, 1] };
     const room = this.view === "walk" && this.walkRoomId ? (mgr.data.meta.rooms.indexOf(this.walkRoomId)) : -1;
+    const outdoor = (id) => ROOM_TYPES[this.floor.rooms.find((r) => r.id === id)?.type]?.outdoor, inside = mgr.data.meta.rooms.map((id, i) => (outdoor(id) ? -1 : i)).filter((i) => i >= 0);
     const gains = [1, ...this.floor.rooms.map((r) => r.gain || 1)];
     // the eye adapts to daylight colour too (like a camera's white balance), not only to lamps
     const hexOf = (c) => "#" + c.map((v) => Math.round(Math.min(1, v) * 255).toString(16).padStart(2, "0")).join("");
     const skyC = adapt(hexOf(sk.sky.map((v) => v ** (1 / 2.2))), 0.85), sunC = adapt(hexOf(sk.sun.map((v) => v ** (1 / 2.2))), 0.5);
     const accents = new Set(); for (const rec of this.devices.values()) if (rec.kind === "light" && rec.look === "focus") accents.add(rec.dv.id);
-    mgr.update({ accents, lights, windows, sky: skyC.map((v) => v * sk.L), sun: sunC.map((v) => v * sk.E), sunKeyW: mgr.sunKeyWeights(sk.az, sk.el), curtainAvg: cN ? cSum / cN : 1, room, roomGain: gains, cut: this.cutView() && !this.liveSun() });
+    mgr.update({ inside, accents, lights, windows, sky: skyC.map((v) => v * sk.L), sun: sunC.map((v) => v * sk.E), sunKeyW: mgr.sunKeyWeights(sk.az, sk.el), curtainAvg: cN ? cSum / cN : 1, room, roomGain: gains, cut: this.cutView() && !this.liveSun() });
     // One steady exposure, set by the daylight only (never by the lamps), like a photographer who sets the camera
     // once for the room. At night it rests on a fixed evening level, so switching lamps never makes the picture jump.
     // Lamps then add a soft, capped pool and their warmth on top (see bakeLampCap): more lamps feel cosier, not glaring.
@@ -1299,6 +1354,9 @@ export class AtelierEngine {
     this.renderer.toneMappingExposure = this.expo * (this.plan?.settings?.exposure || 1);
     this._expoMoving = Math.abs(target - this.expo) > target * 0.01;
     if (this._expoMoving) this.dirty = true;
+    // where the picture starts to ease off towards white, and the most it can reach, for the stored light and the live sun
+    const exNow = Math.max(1e-6, this.renderer.toneMappingExposure); mgr.U.bakeKnee.value.set(1.35 / exNow, 3.05 / exNow);
+    if (this.sunLux != null && this.sun.intensity > 0) this.sun.intensity = Math.min(this.sunLux, 1.9 / exNow);
     // reflections of the sky follow the daylight only (no glare at night)
     this.scene.environmentIntensity = Math.max(0.03, Lb) * 0.9;
     // the garden: its own sun (with the live sun's shadows) and the sky, both toned down to sit with the rooms
@@ -1308,13 +1366,18 @@ export class AtelierEngine {
     GARDEN.gEnvK.value = OUT; GARDEN.gSunCol.value.setRGB(...sn.sun).multiplyScalar(sn.E * 0.5 * OUT); GARDEN.gFill.value.setRGB(fill * 0.7, fill * 0.8, fill);
 
     this.skyBackdrop(ex);
+    // the view outside, when you walk through the rooms
+    if (this.view === "walk" && !this.section && this.plan?.settings?.hdr !== false) {
+      const sky = this.photoSky(ex);
+      if (sky?.tex) { this.scene.background = sky.tex; this.scene.backgroundIntensity = sky.intensity; this._isSkyBg = true; }
+    }
   }
   // "Real sky" setting: a real sky photo (HDR panorama) all round the house. It is never shown in the editor (it would
   // get in the way while you draw); it is loaded here so the photos and dashboard pictures can light the rooms with it
   // and show it past the garden and through the windows.
   skyBackdrop(ex) {
     const want = this.plan?.settings?.hdr !== false;
-    if (this.scene.background && this.scene.background.isTexture && this._isSkyBg) { this.scene.background = null; this._isSkyBg = false; this.dirty = true; }
+    if (this._isSkyBg && (this.view !== "walk" || this.section || !want)) { this.scene.background = null; this._isSkyBg = false; this.dirty = true; }
     if (want) this.backSky(this.skyName());
   }
   skyName() {
@@ -1399,6 +1462,7 @@ export class AtelierEngine {
     // the sun is drawn live (sharp patches, crisp shadows) everywhere, except on Low quality where the overview uses the stored sun
     const bakedSun = this.cutView() && !this.liveSun();
     if (this.baked) { this.sun.intensity = bakedSun ? 0 : Esun * 0.5; this.sun.color.copy(sunCol); this.hemi.intensity = 0; this.sunBlockers(this.view !== "walk"); }
+    this.sunLux = this.baked && !bakedSun ? Esun * 0.5 : null;
     if (this.rebaking) { this.sun.intensity = this.cutView() ? 0 : Esun * 0.5; this.sun.color.copy(sunCol); }
     this.hemi.intensity = this.rebaking ? 0 : 0.14 + 0.26 * day; this.hemi.color.set(day > 0.3 ? "#eaf2ff" : "#6b79b8"); this.hemi.groundColor.set(day > 0.3 ? "#b8ad9c" : "#222846");
     const kind = el > 14 ? "day" : el > -5 ? "sunset" : "night";

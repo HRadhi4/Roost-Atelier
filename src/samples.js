@@ -25,18 +25,18 @@ export function apartment() {
   kitchen.floor = "porcelain";
   f.openings = [
     door(1.5, 9, 1.0, { main: true, swing: -1 }),
-    door(1.5, 5, 0.9), door(3, 5.7, 0.9), door(8.25, 5, 0.9), door(11.2, 5, 0.9), door(4.25, 6.4, 0.8), door(7, 6.4, 0.9), door(12, 6.4, 0.8),
+    door(0.75, 5, 0.9), door(3, 5.7, 0.9), door(8.25, 5, 0.9), door(11.2, 5, 0.9), door(4.25, 6.4, 0.8), door(7, 6.4, 0.9), door(12, 6.4, 0.8),
     { id: uid("o"), type: "arch", x: 6.5, y: 2.6, width: 1.4, height: 2.2, sill: 0 },
-    { id: uid("o"), type: "slider", x: 3.25, y: 0, width: 2.6, height: 2.2, sill: 0 },
-    win(0, 2.5, 2.0), win(8.25, 0, 1.6), win(12.25, 0, 2.2), win(14.5, 2.5, 1.6), win(7.75, 9, 1.8), win(4.25, 9, 0.7, { sill: 1.5, height: 0.6 }), win(12.25, 9, 0.8, { sill: 1.5, height: 0.6 }),
+    { id: uid("o"), type: "slider", x: 5.1, y: 0, width: 2.2, height: 2.2, sill: 0 },
+    win(0, 2.5, 2.0), win(8.675, 0, 1.6, { sill: 1.05, height: 1.25 }), win(14.5, 1.95, 2.0), win(7.75, 9, 1.8), win(4.25, 9, 0.7, { sill: 1.5, height: 0.6 }), win(11.15, 9, 0.8, { sill: 1.5, height: 0.6 }),
   ];
   f.items = [
-    item("rug", 3.45, 2.85, 0), item("sofa_l", 3.2, 3.575, 180), item("coffee_table", 3.65, 2.65, 0), item("armchair", 5.4, 2.0, -100),
-    item("tv_unit", 3.1, 0.35, 0), item("tv", 3.1, 0.14, 0, { z: 1.05 }), item("plant", 0.55, 0.55), item("floor_lamp", 1.45, 4.3),
+    item("rug", 2.95, 2.75, 0), item("sofa_l", 2.85, 3.575, 180), item("coffee_table", 3.1, 2.5, 0), item("armchair", 4.95, 2.1, -100),
+    item("tv_unit", 2.5, 0.35, 0), item("tv", 2.5, 0.14, 0, { z: 1.05 }), item("plant", 0.55, 0.55), item("floor_lamp", 0.4, 3.75),
     item("dining_table", 5.55, 4.1, 90, { w: 1.6 }), item("dining_chair", 5.1, 3.55, 90), item("dining_chair", 5.1, 4.65, 90), item("dining_chair", 6.0, 3.55, -90), item("dining_chair", 6.0, 4.65, -90),
-    item("kitchen_base", 8.675, 0.4, 0, { w: 2.45 }), item("kitchen_base", 9.6, 2.2, 90, { w: 2.0 }), item("fridge", 6.95, 0.45, 0), item("kitchen_island", 8.2, 3.0, 0, { w: 1.8 }),
+    item("kitchen_base", 8.675, 0.4, 0, { w: 2.45, noWall: true }), item("kitchen_base", 9.6, 2.2, 90, { w: 2.0 }), item("fridge", 6.95, 0.45, 0), item("kitchen_island", 8.2, 3.0, 0, { w: 1.8 }),
     item("bar_stool", 7.7, 3.7, 180), item("bar_stool", 8.7, 3.7, 180), item("pendant_lamp", 8.2, 3.0, 0, { mount: "ceiling" }),
-    item("bed_double", 12.25, 1.25, 0), item("nightstand", 11.05, 0.35), item("nightstand", 13.45, 0.35), item("wardrobe", 14.15, 3.8, -90, { w: 1.8 }), item("rug", 12.25, 2.4, 0, { w: 2.2, d: 1.4, color: "#B7A68F" }),
+    item("bed_double", 12.25, 1.25, 0), item("nightstand", 11.05, 0.35), item("nightstand", 13.45, 0.35), item("wardrobe", 14.15, 4.0, -90, { w: 1.8 }), item("wall_art", 12.25, 0.1, 0, { w: 1.2, h: 0.8, z: 1.45 }), item("rug", 12.25, 2.4, 0, { w: 2.2, d: 1.4, color: "#B7A68F" }),
     item("console", 1.5, 8.7, 180, { w: 1.1 }), item("plant_small", 2.6, 8.6), item("mirror", 0.05, 7.0, 90, { z: 1.0 }),
     item("bathtub", 4.25, 8.55, 180), item("toilet", 3.3, 7.4, 90), item("basin", 5.25, 7.4, -90),
     item("bed_single", 9.0, 7.7, -90), item("desk", 6.3, 8.6, 180), item("office_chair", 6.3, 8.1, 0), item("bookshelf", 5.72, 6.9, 90),
@@ -44,10 +44,10 @@ export function apartment() {
     item("bench", 4.5, -0.8, 0), item("plant", 0.5, -0.8), item("plant", 6.0, -0.8),
   ];
   f.devices = [
-    dev("light", 3.65, 2.65, { look: "pendant", name: "Living light" }), dev("light", 8.2, 2.0, { look: "spots", name: "Kitchen light" }),
+    dev("light", 3.1, 2.5, { look: "pendant", name: "Living light" }), dev("light", 8.2, 2.0, { look: "spots", name: "Kitchen light" }),
     dev("light", 12.25, 2.5, { look: "flush", name: "Bedroom light" }), dev("light", 1.5, 7.0, { look: "flush", name: "Entrance light" }),
-    dev("light", 8.75, 5.7, { look: "spots", name: "Hall light" }), dev("ac", 6.2, 2.0, { name: "Living AC", rot: -90 }), dev("ac", 14.35, 1.2, { name: "Bedroom AC", rot: -90 }),
-    dev("tv", 3.1, 0.14, { name: "TV" }), dev("curtain", 0, 2.5, { name: "Living curtains" }), dev("curtain", 12.25, 0, { name: "Bedroom curtains" }),
+    dev("light", 8.75, 5.7, { look: "spots", name: "Hall light" }), dev("ac", 6.2, 2.0, { name: "Living AC", rot: -90 }), dev("ac", 10.15, 1.6, { name: "Bedroom AC", rot: 90 }),
+    dev("tv", 2.5, 0.14, { name: "TV" }), dev("curtain", 0, 2.5, { name: "Living curtains" }), dev("curtain", 14.5, 1.95, { name: "Bedroom curtains" }),
     dev("door", 1.5, 9, { name: "Front door" }),
   ];
   return p;

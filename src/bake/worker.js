@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import { MeshBVH } from "three-mesh-bvh";
 import { neighbours, smooth, fillGrid, blurGrid, stats, encode, decode } from "./post.js";
+import { LMW } from "./prepare.js";
 
 let S = null; // state for this worker
 let P = null; // state of the finishing worker
@@ -133,6 +134,11 @@ function trace([v0, v1]) {
       if (S.bvh) { ray.origin.set(ox, oy, oz); ray.direction.set(dx, dy, dz); hit = S.bvh.raycastFirst(ray, THREE.DoubleSide, 0, 80); }
       if (hit) {
         if (hit.face.normal.x * dx + hit.face.normal.y * dy + hit.face.normal.z * dz < 0) {
+          // on a floor, a ceiling or a wall: the light of that very spot, from the fine picture
+          const V = S.lmv, ia = hit.face.a * 2, ib = hit.face.b * 2, ic = hit.face.c * 2;
+          if (V && V[ia + 1] >= 0.5 && V[ib + 1] >= 0.5 && V[ic + 1] >= 0.5) {
+            const q = hit.barycoord; hitA[slot] = Math.floor(V[ia + 1] * q.x + V[ib + 1] * q.y + V[ic + 1] * q.z) * LMW + Math.floor(V[ia] * q.x + V[ib] * q.y + V[ic] * q.z); hitU[slot * 2] = -9; continue;
+          }
           hitA[slot] = hit.face.a; hitB[slot] = hit.face.b; hitC[slot] = hit.face.c; hitU[slot * 2] = hit.barycoord.y; hitU[slot * 2 + 1] = hit.barycoord.z;
         } else { hitA[slot] = -2; back++; } // hit the back of something: no light
         continue;
@@ -160,6 +166,11 @@ function pass(E) {
     const base = v * L * 3, rays = cnt[v];
     for (let k = 0; k < rays; k++) {
       const slot = off[v] + k, a = hitA[slot]; if (a < 0) continue;
+      if (hitU[slot * 2] < -5) {
+        const A = a * L * 3, ar = alb[a * 3] / rays, ag = alb[a * 3 + 1] / rays, ab = alb[a * 3 + 2] / rays;
+        for (let j = 0; j < L * 3; j += 3) { G[base + j] += ar * E[A + j]; G[base + j + 1] += ag * E[A + j + 1]; G[base + j + 2] += ab * E[A + j + 2]; }
+        continue;
+      }
       const b = hitB[slot], c = hitC[slot], wb = hitU[slot * 2], wc = hitU[slot * 2 + 1], wa = 1 - wb - wc;
       const pa = S.rep[a], pb = S.rep[b], pcc = S.rep[c];
       const ar = (alb[pa * 3] * wa + alb[pb * 3] * wb + alb[pcc * 3] * wc) / rays, ag = (alb[pa * 3 + 1] * wa + alb[pb * 3 + 1] * wb + alb[pcc * 3 + 1] * wc) / rays, ab = (alb[pa * 3 + 2] * wa + alb[pb * 3 + 2] * wb + alb[pcc * 3 + 2] * wc) / rays;
@@ -186,12 +197,12 @@ self.onmessage = (ev) => {
       // (only the light points at the corners of shapes; the fine grid keeps its sharp shadows)
       const lim = Math.min(prep.n, prep.lmStart ?? prep.n);
       for (let k = 0; k < lim; k++) for (let l = 0; l < soft; l++) { const i = (k * L + l) * 3; D[i] = Ds[i]; D[i + 1] = Ds[i + 1]; D[i + 2] = Ds[i + 2]; }
-      P.D = D; const E = D.slice(); postMessage({ cmd: "post-D", E }, [E.buffer]);
+      P.D = D; const E = D.slice(); fillGrid(E, L, prep, prep.bad); postMessage({ cmd: "post-D", E }, [E.buffer]);
     }
     else if (m.cmd === "post-G") {
       const G = smooth(m.G, P.nb, P.L), D = P.D, E = new Float32Array(D.length);
       for (let i = 0; i < E.length; i++) E[i] = D[i] + G[i];
-      P.G = G; P.E = E; const out = E.slice(); postMessage({ cmd: "post-G", E: out }, [out.buffer]);
+      P.G = G; P.E = E; const out = E.slice(); fillGrid(out, P.L, P.prep, P.prep.bad); postMessage({ cmd: "post-G", E: out }, [out.buffer]);
     }
     else if (m.cmd === "post-final") {
       // sun layers keep only the bounce (in walk-through the sun itself is drawn live with sharp shadows);

@@ -28,7 +28,7 @@ export function sunDir(az, el, northDeg = 0) {
 }
 
 // ---------------------------------------------------------------- shared shader pieces
-const U = { bakeMix: { value: null }, bakeRoomTex: { value: null }, bakeTex: { value: null }, bakeW: { value: Array.from({ length: MAXL }, () => new THREE.Vector3()) }, bakeLayers: { value: 0 }, bakeRows: { value: 1 }, bakeWidth: { value: TEXW }, bakeRoomGain: { value: new Array(33).fill(1) }, bakeKind: { value: new Array(MAXL).fill(0) }, bakeLampCap: { value: 1e9 }, bakeFill: { value: new THREE.Vector3() } };
+const U = { bakeMix: { value: null }, bakeRoomTex: { value: null }, bakeTex: { value: null }, bakeW: { value: Array.from({ length: MAXL }, () => new THREE.Vector3()) }, bakeLayers: { value: 0 }, bakeRows: { value: 1 }, bakeWidth: { value: TEXW }, bakeRoomGain: { value: new Array(33).fill(1) }, bakeKind: { value: new Array(MAXL).fill(0) }, bakeLampCap: { value: 1e9 }, bakeFill: { value: new THREE.Vector3() }, bakeKnee: { value: new THREE.Vector2(1e8, 2e8) } };
 let PATCHED_BEGIN = null;
 function patchedBegin() {
   if (PATCHED_BEGIN) return PATCHED_BEGIN;
@@ -52,7 +52,7 @@ function mixer() {
     glslVersion: THREE.GLSL3, uniforms: U, depthTest: false, depthWrite: false,
     vertexShader: "void main() { gl_Position = vec4( position.xy, 0.0, 1.0 ); }",
     fragmentShader: `precision highp float; precision highp sampler2DArray;
-uniform sampler2DArray bakeTex; uniform sampler2D bakeRoomTex; uniform vec3 bakeW[${MAXL}]; uniform int bakeLayers; uniform float bakeRoomGain[33]; uniform float bakeKind[${MAXL}]; uniform float bakeLampCap; uniform vec3 bakeFill;
+uniform sampler2DArray bakeTex; uniform sampler2D bakeRoomTex; uniform vec3 bakeW[${MAXL}]; uniform int bakeLayers; uniform float bakeRoomGain[33]; uniform float bakeKind[${MAXL}]; uniform float bakeLampCap; uniform vec3 bakeFill; uniform vec2 bakeKnee;
 out vec4 outColor;
 void main() {
   ivec2 p = ivec2( gl_FragCoord.xy ); vec3 e = vec3( 0.0 ), lamp = vec3( 0.0 ), accent = vec3( 0.0 );
@@ -62,7 +62,10 @@ void main() {
   // focus lights stay focus lights: a much higher ceiling, so the painting really stands out
   float lumA = dot( accent, vec3( 0.2126, 0.7152, 0.0722 ) ), capA = bakeLampCap * 5.0; accent *= capA / ( capA + lumA );
   int room = int( texelFetch( bakeRoomTex, p, 0 ).r * 255.0 + 0.5 );
-  outColor = vec4( ( e + lamp + accent ) * bakeRoomGain[ room ] + bakeFill, 1.0 );
+  vec3 sum = ( e + lamp + accent ) * bakeRoomGain[ room ] + bakeFill;
+  // very bright places (a sunny window sill, the outside of the house) ease off towards white and keep their detail
+  float lt = dot( sum, vec3( 0.2126, 0.7152, 0.0722 ) ); if ( lt > bakeKnee.x ) { float span = bakeKnee.y - bakeKnee.x; sum *= ( bakeKnee.x + span * ( 1.0 - exp( - ( lt - bakeKnee.x ) / span ) ) ) / lt; }
+  outColor = vec4( sum, 1.0 );
 }`,
   });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); mesh.frustumCulled = false;
@@ -89,11 +92,13 @@ function bakedMaterial(m, own) {
   b.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>
-attribute float bakeId; attribute vec2 lmUV;
+attribute float bakeId; attribute vec2 lmUV; attribute vec4 bakeA; attribute vec4 bakeC; attribute vec4 bakeWA; attribute vec4 bakeWC;
+vec3 bakeAt( float f, highp sampler2D m, int w ) { int b = int( f + 0.5 ); return texelFetch( m, ivec2( b % w, b / w ), 0 ).rgb; }
 uniform highp sampler2D bakeMix; uniform int bakeWidth;
 varying vec3 vBaked; varying vec2 vLm;`).replace("#include <begin_vertex>", `#include <begin_vertex>
   // big flat surfaces read their light per pixel from the fine light picture; everything else per corner
   if (lmUV.y >= 0.5) { vLm = lmUV; vBaked = vec3(0.0); }
+  else if ( bakeWA.x > 0.0 ) { vLm = vec2(-1.0); vBaked = vec3(0.0); for ( int q = 0; q < 4; q ++ ) { if ( bakeWA[q] > 0.0 ) vBaked += bakeAt( bakeA[q], bakeMix, bakeWidth ) * bakeWA[q]; if ( bakeWC[q] > 0.0 ) vBaked += bakeAt( bakeC[q], bakeMix, bakeWidth ) * bakeWC[q]; } }
   else { vLm = vec2(-1.0); int bid = int(bakeId + 0.5); vBaked = texelFetch(bakeMix, ivec2(bid % bakeWidth, bid / bakeWidth), 0).rgb; }`);
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform highp sampler2D bakeMix; varying vec3 vBaked; varying vec2 vLm;")
       .replace("#include <lights_fragment_begin>", b.userData.noSun ? patchedBegin().replaceAll("( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )", "0") : patchedBegin())
@@ -133,7 +138,7 @@ export async function runBake(prep, { sunDirs, onProgress, signal, metaFor }) {
   const bad = new Uint8Array(n);
   await Promise.all(workers.map(async (w, i) => {
     const traced = ask(w, null, "traced");
-    const r = await ask(w, { cmd: "init", pos, nrm, alb, index, lights, windows, sunDirs, range: ranges[i], rays: RAYS, lmRays: 48, lmStart: prep.lmStart ?? n, rep, vpos }, "direct");
+    const r = await ask(w, { cmd: "init", pos, nrm, alb, index, lights, windows, sunDirs, range: ranges[i], rays: RAYS, lmRays: 48, lmStart: prep.lmStart ?? n, rep, vpos, lmv: prep.lmv }, "direct");
     D.set(r.D, ranges[i][0] * L * 3);
     const t = await traced; bad.set(t.bad, ranges[i][0]);
   }));
@@ -141,7 +146,7 @@ export async function runBake(prep, { sunDirs, onProgress, signal, metaFor }) {
   done = 0.7; onProgress?.(0.7);
   // the rest is done by one more worker, which keeps the light: the page only hands it on
   const post = new Worker(workerUrl(), { type: "module" }); workers.push(post);
-  const pp = { n, pos, nrm, room: prep.room, valid: prep.valid, faces: prep.faces, lmStart: prep.lmStart, rooms: prep.rooms };
+  const pp = { bad, n, pos, nrm, room: prep.room, valid: prep.valid, faces: prep.faces, lmStart: prep.lmStart, rooms: prep.rooms };
   await ask(post, { cmd: "post-init", prep: pp, L, soft: lights.length + windows.length + 1 }, "post-init");
   post.postMessage({ cmd: "post-D", D }, [D.buffer]);
   let { E } = await ask(post, null, "post-D");
@@ -250,6 +255,7 @@ export class BakeManager {
         r.mesh.material = Array.isArray(mats) ? mats.map(one) : one(mats);
       } else r.mesh.material = Array.isArray(mats) ? mats.map((x) => bakedMaterial(x)) : bakedMaterial(mats, false);
     }
+    for (const mm of this._shine?.values() || []) { mm.envMap = null; mm.dispose(); } this._shine?.clear();
     for (const [k, mm] of this._own) { if (!mm._used) { mm.envMap = null; mm.dispose(); this._own.delete(k); } else mm._used = false; }
     this.layerIndex = meta.layers;
     this.active = true; e.baked = true;
@@ -260,7 +266,10 @@ export class BakeManager {
   // how strongly each layer shines right now (light states, sky, sun, curtains, weather)
   update(w) {
     if (!this.active) return;
-    const meta = this.data.meta, out = U.bakeW.value, L = meta.L, mean = meta.stats.mean, row = ((w.room ?? -1) + 1) * L;
+    const meta = this.data.meta, out = U.bakeW.value, L = meta.L, row = w.room >= 0 ? (w.room + 1) * L : 0;
+    // from above the camera is set for the rooms inside, not for the sunlit outside walls
+    let mean = meta.stats.mean;
+    if (!row && w.inside?.length) { mean = mean.slice(0, L); for (let l = 0; l < L; l++) { let v = 0; for (const r of w.inside) v += meta.stats.mean[(r + 1) * L + l] || 0; mean[l] = v / w.inside.length; } }
     const K = meta.layers.filter((l) => l.t === "sun").length, sunStart = L - 2 * K, dirStart = L - K;
     let Eexp = 0, Ebase = 0;
     meta.layers.forEach((ly, l) => {
@@ -274,12 +283,12 @@ export class BakeManager {
         const on = ly.t === "sun" || w.cut;
         c = on ? w.sun.map((v) => v * k * w.curtainAvg) : c;
         // like an interior photographer: expose for the room, let the sun patches glow
-        if (ly.t === "sundir") meter = 0.12;
+        if (ly.t === "sundir") meter = 0;
       }
       out[l].set(c[0], c[1], c[2]);
       const add = meter * lum(c[0], c[1], c[2]) * (mean[row + l] ?? mean[l] ?? 0); Eexp += add; if (ly.t !== "light") Ebase += add;
       // in walk-through the live sun still lights the room: count it when setting the exposure
-      if (ly.t === "sundir" && !w.cut) { const add = meter * lum(...w.sun) * (w.sunKeyW?.[l - dirStart] || 0) * w.curtainAvg * (mean[row + l] ?? mean[l] ?? 0); Eexp += add; Ebase += add; }
+      if (ly.t === "sundir" && !w.cut && meter) { const add = meter * lum(...w.sun) * (w.sunKeyW?.[l - dirStart] || 0) * w.curtainAvg * (mean[row + l] ?? mean[l] ?? 0); Eexp += add; Ebase += add; }
     });
     for (let i = 0; i < 33; i++) U.bakeRoomGain.value[i] = w.roomGain?.[i] ?? 1;
     this.Eavg = Eexp; this.Ebase = Ebase;
@@ -354,22 +363,40 @@ export class BakeManager {
       }
       return best >= 0 ? best : Math.max(0, near);
     };
+    // the light of the eight best points round about, blended: no hard patches where one point ends and the next begins
+    const blend = (x, y, z, nx, ny, nz) => {
+      const cx = Math.floor(x / C), cy = Math.floor(y / C), cz = Math.floor(z / C), cell = new Map(); let top = 0;
+      for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) for (let c = -4; c <= 4; c++) {
+        const lst = grid.get(`${cx + a},${cy + b},${cz + c}`); if (!lst) continue;
+        for (const i of lst) {
+          const d2 = (pts[i * 3] - x) ** 2 + (pts[i * 3 + 1] - y) ** 2 + (pts[i * 3 + 2] - z) ** 2; if (d2 > 0.25) continue;
+          const dot = nrm[i * 3] * nx + nrm[i * 3 + 1] * ny + nrm[i * 3 + 2] * nz; if (dot < 0.1) continue;
+          const l = bright(ids[i]), w = dot * dot * Math.exp(-d2 / 0.05); if (l > top) top = l;
+          const k = `${Math.round(pts[i * 3] / 0.15)},${Math.round(pts[i * 3 + 1] / 0.15)},${Math.round(pts[i * 3 + 2] / 0.15)}`, h = cell.get(k); if (!h || w > h[1]) cell.set(k, [i, w, l]);
+        }
+      }
+      const all = [...cell.values()].filter((q) => q[2] > top * 0.3).map((q) => [q[0], q[1]]).sort((p, q) => q[1] - p[1]).slice(0, 8);
+      const s = all.reduce((t, q) => t + q[1], 0); return s > 1e-6 ? all.map(([i, w]) => [ids[i], w / s]) : null;
+    };
     skin.updateMatrixWorld(true);
     skin.traverse((o) => {
       if (!o.isMesh) return;
-      const P = o.geometry.attributes.position, N = o.geometry.attributes.normal, bid = new Float32Array(P.count), brm = new Float32Array(P.count);
+      const P = o.geometry.attributes.position, N = o.geometry.attributes.normal, bid = new Float32Array(P.count), brm = new Float32Array(P.count), X = [0, 1, 2, 3].map(() => new Float32Array(P.count * 4));
       nm.getNormalMatrix(o.matrixWorld);
       for (let i = 0; i < P.count; i++) {
         v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld);
         if (N) nv.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); else nv.set(0, 1, 0);
         const j = pick(v.x, v.y, v.z, nv.x, nv.y, nv.z); bid[i] = ids[j]; brm[i] = rooms[j];
+        blend(v.x, v.y, v.z, nv.x, nv.y, nv.z)?.forEach(([id, w], q) => { X[q < 4 ? 0 : 1][i * 4 + (q % 4)] = id; X[q < 4 ? 2 : 3][i * 4 + (q % 4)] = w; });
       }
-      o.geometry.setAttribute("bakeId", new THREE.BufferAttribute(bid, 1)); o.geometry.setAttribute("bakeRoom", new THREE.BufferAttribute(brm, 1));
+      ["bakeA", "bakeC", "bakeWA", "bakeWC"].forEach((k, q) => o.geometry.setAttribute(k, new THREE.BufferAttribute(X[q], 4))); o.geometry.setAttribute("bakeId", new THREE.BufferAttribute(bid, 1)); o.geometry.setAttribute("bakeRoom", new THREE.BufferAttribute(brm, 1));
       if (!o.userData.liveMaterial) o.userData.liveMaterial = o.material;
       const mats = o.userData.liveMaterial; o.material = Array.isArray(mats) ? mats.map((x) => bakedMaterial(x)) : bakedMaterial(mats, false);
     });
     return true;
   }
+  // a shiny material's own copy for one room, so it can carry that room's reflection
+  shine(room, live) { const k = `${room}|${live.uuid}`; let m = (this._shine ||= new Map()).get(k); if (!m) { m = bakedMaterial(live, true); m.userData.keep = true; this._shine.set(k, m); } return m; }
   restoreLive() {
     for (const r of this.prep?.recv || []) if (r.mesh.userData.liveMaterial) r.mesh.material = r.mesh.userData.liveMaterial;
     this.e.items?.traverse((o) => { if (o.isMesh && o.userData.skin && o.userData.liveMaterial) o.material = o.userData.liveMaterial; });

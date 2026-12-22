@@ -1,6 +1,8 @@
 // Real scanned plants and trees (Poly Haven, CC0), shipped with the integration as small files.
 // Loaded only when they are needed, once per screen, then copied for every tree or pot that uses them.
 import * as THREE from "three";
+import { TessellateModifier } from "three/addons/modifiers/TessellateModifier.js";
+import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 
 export const MODEL_BASE = { url: new URL("../models/", import.meta.url).href };
 // name: [file, its own height in metres before scaling]
@@ -85,6 +87,13 @@ export async function fitPiece(F, w, d, h) {
   }
   return fitModel(file, yaw, w, d, h);
 }
+function finer(geo) {
+  const P = geo.attributes.position, I = geo.index, n = (I ? I.count : P.count) / 3; if (n > 9000) return geo;
+  const at = (i) => (I ? I.getX(i) : i), len = (i, j) => Math.hypot(P.getX(i) - P.getX(j), P.getY(i) - P.getY(j), P.getZ(i) - P.getZ(j));
+  let long = 0; for (let t = 0; t < n; t++) { const a = at(t * 3), b = at(t * 3 + 1), c = at(t * 3 + 2); if (Math.max(len(a, b), len(b, c), len(c, a)) > 0.3) long++; }
+  if (!long) return geo;
+  const out = mergeVertices(new TessellateModifier(0.18, 7).modify(geo)); out.computeBoundingBox(); out.computeBoundingSphere(); return out;
+}
 export async function fitModel(file, yaw, w, d, h) {
   const m = await loadModel(file); if (!m) return null;
   m.updateMatrixWorld(true);
@@ -129,7 +138,7 @@ export async function fitModel(file, yaw, w, d, h) {
     }
     if (geo.attributes.tangent) geo.deleteAttribute("tangent");
     geo.computeBoundingBox(); geo.computeBoundingSphere();
-    const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = mesh.receiveShadow = true; g.add(mesh);
+    const mesh = new THREE.Mesh(finer(geo), mat); mesh.castShadow = mesh.receiveShadow = true; g.add(mesh);
   }
   return g;
 }
