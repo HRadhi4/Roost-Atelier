@@ -1,7 +1,7 @@
 // The live 3D home with tappable devices on top. Used by the dashboard card and by the Atelier itself.
 import { setTextureSource, setOwnMaterials } from "./materials.js";
 import { AtelierEngine } from "./engine.js";
-import { KINDS, tapAction } from "./devices.js";
+import { KINDS, THINGS, tapAction } from "./devices.js";
 import { t, isRtl } from "./i18n.js";
 import { CONTROLS_CSS, controlsHtml, bindControls } from "./controls.js";
 import { inside } from "./model.js";
@@ -9,7 +9,7 @@ import { RenderViewer, RENDER_CSS } from "./renderview.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-const COLORS = { light: "#F5B041", ac: "#2EC4B6", curtain: "#4E8CFF", tv: "#8B6CFF", door: "#FF7A59", lock: "#FF7A59", fan: "#2EC4B6", person: "#E86FB0", speaker: "#8B6CFF", vacuum: "#5FBF77", sensor: "#7C86B8" };
+const COLORS = { light: "#F5B041", ac: "#2EC4B6", curtain: "#4E8CFF", tv: "#8B6CFF", door: "#FF7A59", lock: "#FF7A59", fan: "#2EC4B6", person: "#E86FB0", speaker: "#8B6CFF", vacuum: "#5FBF77", sensor: "#7C86B8", ...Object.fromEntries(Object.entries(THINGS).map(([k, T]) => [k, T.col])) };
 
 export const VIEW_CSS = `
 .pcover{position:absolute;inset:0;z-index:4;pointer-events:none}.pcover img{width:100%;height:100%;object-fit:cover;display:block}.pcover span{position:absolute;left:50%;top:14px;transform:translateX(-50%);padding:6px 12px;border-radius:12px;background:rgba(11,13,23,.7);color:#fff;font:500 12px Inter,-apple-system,'Segoe UI',Roboto,sans-serif;white-space:nowrap}

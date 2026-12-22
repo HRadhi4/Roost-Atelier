@@ -19,7 +19,7 @@ export const FURNITURE = {
   outdoor_dining: ["outdoor_table_chair_set_01", 0],
   // real products scanned by Amazon (Amazon Berkeley Objects, CC BY 4.0)
   sofa: ["abo_B07QFP4ZN5", 0], sofa_l: ["abo_B07BWK59ND", 0],
-  wardrobe: ["abo_B07GFFPKFV", 0, { tile: true }], dresser: ["abo_B075YZ16V7", 0], bar_stool: ["abo_B07TXPXV12", 0],
+  dresser: ["abo_B075YZ16V7", 0], bar_stool: ["abo_B07TXPXV12", 0],
   office_chair: ["abo_B082BLFMRC", 0], desk: ["abo_B07B7DL32P", 0],
 };
 const cache = new Map();

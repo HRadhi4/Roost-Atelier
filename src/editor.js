@@ -6,8 +6,8 @@ import { SAMPLES } from "./samples.js";
 import { LIBRARY, CATEGORIES, dims } from "./furniture.js";
 import { FURNITURE } from "./models.js";
 import { FLOORS, WALLS, FABRICS, FEATURES, WOODS, METALS, swatchColor, swatchCanvas, featureSwatch, setOwnMaterials } from "./materials.js";
-import { KINDS, LIGHT_LOOKS, LIGHT_SUBS, LIGHT_GROUPS, deviceKind, LUMENS, KELVIN, RULES, kelvinToHex, radarTargets } from "./devices.js";
-import { WALL_LOOKS } from "./lights.js";
+import { THINGS, THING_GROUPS, KINDS, LIGHT_LOOKS, LIGHT_SUBS, LIGHT_GROUPS, deviceKind, LUMENS, KELVIN, RULES, kelvinToHex, radarTargets } from "./devices.js";
+import { WALL_LOOKS, HIDDEN } from "./lights.js";
 import { autoPlace } from "./autoplace.js";
 import { matchPhoto } from "./calibrate.js";
 import { RoomPhotographer } from "./photos.js";
@@ -28,7 +28,7 @@ function clearPending(id) { try { localStorage.removeItem(PENDING + id); } catch
 function when(ms) { if (!ms) return ""; const d = new Date(ms < 1e12 ? ms * 1000 : ms); return d.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); }
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const ICON_ROOM = Object.fromEntries(Object.entries(ROOM_TYPES).map(([k, v]) => [k, v.icon]));
-const DEV_COL = { light: "#F5B041", ac: "#2EC4B6", curtain: "#4E8CFF", tv: "#8B6CFF", door: "#FF7A59", lock: "#FF7A59", fan: "#2EC4B6", person: "#E86FB0", speaker: "#8B6CFF", vacuum: "#5FBF77", sensor: "#7C86B8" };
+const DEV_COL = { light: "#F5B041", ac: "#2EC4B6", curtain: "#4E8CFF", tv: "#8B6CFF", door: "#FF7A59", lock: "#FF7A59", fan: "#2EC4B6", person: "#E86FB0", speaker: "#8B6CFF", vacuum: "#5FBF77", sensor: "#7C86B8", ...Object.fromEntries(Object.entries(THINGS).map(([k, T]) => [k, T.col])) };
 // which fitting from the library a light on the plan is (for its icon)
 function lightSub(d) {
   const look = d.look || "flush";
@@ -1158,6 +1158,22 @@ export class AtelierEditor {
       if (kind === "light" && WALL_LOOKS.has(d.look)) { const nw = nearestWall(this.floor, P, 3); if (nw) { const nx = (P[0] - nw.q[0]) / (nw.d || 1), ny = (P[1] - nw.q[1]) / (nw.d || 1); d.rot = Math.round((Math.atan2(nx, ny) * 180) / Math.PI); d.x = round(nw.q[0] + nx * (nw.w.thick / 2 + 0.005), 3); d.y = round(nw.q[1] + ny * (nw.w.thick / 2 + 0.005), 3); } }
       if (kind === "light" && d.look === "linear" && d.style === "washer") { const nw = nearestWall(this.floor, P, 3); if (nw) { const nx = (P[0] - nw.q[0]) / (nw.d || 1), ny = (P[1] - nw.q[1]) / (nw.d || 1); d.rot = Math.round((Math.atan2(nx, ny) * 180) / Math.PI); d.x = round(nw.q[0] + nx * (nw.w.thick / 2 + 0.12), 3); d.y = round(nw.q[1] + ny * (nw.w.thick / 2 + 0.12), 3); } }
       if (kind === "ac" || kind === "radar") { const nw = nearestWall(this.floor, P, 3); if (nw) { const nx = (P[0] - nw.q[0]) / (nw.d || 1), ny = (P[1] - nw.q[1]) / (nw.d || 1); d.rot = Math.round((Math.atan2(nx, ny) * 180) / Math.PI); d.x = round(nw.q[0] + nx * (nw.w.thick / 2 + (kind === "ac" ? 0.13 : 0.02)), 3); d.y = round(nw.q[1] + ny * (nw.w.thick / 2 + (kind === "ac" ? 0.13 : 0.02)), 3); } }
+      // hidden light goes behind, under or above what it belongs to, at its exact size; or along the nearest wall
+      if (HIDDEN[d.style]) {
+        const K = HIDDEN[d.style], it = K.join && this.floor.items.filter((i) => K.join.includes(i.kind) && Math.hypot(i.x - P[0], i.y - P[1]) < 2.2).sort((a, b) => Math.hypot(a.x - P[0], a.y - P[1]) - Math.hypot(b.x - P[0], b.y - P[1]))[0];
+        if (it) {
+          const dm = dims(it), a = ((it.rot || 0) * Math.PI) / 180, o = K.off(dm), tv = K.frame === "wall";
+          d.rot = it.rot || 0; d.x = round(it.x + Math.sin(a) * o, 3); d.y = round(it.y + Math.cos(a) * o, 3); d.len = round(Math.max(0.3, dm.w - (tv ? 0.03 : K.frame ? 0.02 : 0.08)), 2);
+          if (K.frame) d.dep = round(tv ? (it.kind === "basin" ? 0.7 : dm.h) - 0.03 : dm.d - 0.04, 2);
+          if (tv) { d.z = round(it.kind === "basin" ? 1.5 : (dm.z || 0) + dm.h / 2, 2); if (it.kind === "basin") d.len = round(dm.w * 0.8 - 0.03, 2); }
+          if (K.under) d.z = round((dm.mount === "wall" ? dm.z || 1.6 : dm.h) - 0.03, 2);
+        } else if (!K.frame) { const nw = nearestWall(this.floor, P, 3); if (nw) { const nx = (P[0] - nw.q[0]) / (nw.d || 1), ny = (P[1] - nw.q[1]) / (nw.d || 1), o = nw.w.thick / 2 + (d.style === "curtainlight" ? 0.1 : 0.02); d.rot = Math.round((Math.atan2(nx, ny) * 180) / Math.PI); d.x = round(nw.q[0] + nx * o, 3); d.y = round(nw.q[1] + ny * o, 3); } }
+      }
+      // the other devices: flat on the nearest wall, on their window or door, or joined to the machine they belong to
+      const T = THINGS[kind];
+      if (T?.mount === "wall") { const nw = nearestWall(this.floor, P, 3); if (nw) { const nx = (P[0] - nw.q[0]) / (nw.d || 1), ny = (P[1] - nw.q[1]) / (nw.d || 1); d.rot = Math.round((Math.atan2(nx, ny) * 180) / Math.PI); d.x = round(nw.q[0] + nx * (nw.w.thick / 2 + 0.002), 3); d.y = round(nw.q[1] + ny * (nw.w.thick / 2 + 0.002), 3); } }
+      if (T?.mount === "opening") { const o = this.floor.openings.filter((o) => ["window", "slider", "door"].includes(o.type)).sort((a, b) => Math.hypot(a.x - P[0], a.y - P[1]) - Math.hypot(b.x - P[0], b.y - P[1]))[0]; if (o) { d.x = o.x; d.y = o.y; } }
+      if (T?.join) { const it = this.floor.items.filter((i) => T.join.includes(i.kind) && Math.hypot(i.x - P[0], i.y - P[1]) < 0.9).sort((a, b) => Math.hypot(a.x - P[0], a.y - P[1]) - Math.hypot(b.x - P[0], b.y - P[1]))[0]; if (it) { d.item = it.id; d.x = it.x; d.y = it.y; } }
       if (kind === "curtain" || kind === "door") { const o = this.floor.openings.filter((o) => (kind === "door" ? o.type === "door" : o.type === "window" || o.type === "slider")).sort((a, b) => Math.hypot(a.x - P[0], a.y - P[1]) - Math.hypot(b.x - P[0], b.y - P[1]))[0]; if (o) { d.x = o.x; d.y = o.y; } }
       // a TV device always has a TV to show: on the TV unit it was dropped on, or on the nearest wall
       if (kind === "tv" && !this.floor.items.some((it) => ["tv", "tv_stand", "tv_wall"].includes(it.kind) && Math.hypot(it.x - P[0], it.y - P[1]) < 1.5)) {
@@ -1285,7 +1301,7 @@ export class AtelierEditor {
       const kind = obj.kind || deviceKind(obj.entity), K = KINDS[kind];
       h += head(K.icon, obj.name || t(K.name));
       h += `<div class="field"><h3>${t("Name")}</h3><input type="text" data-k="name" value="${esc(obj.name)}"></div>`;
-      h += `<div class="field"><h3>${t("Entity")}</h3><select data-k="entity"><option value="">${t("Not linked")}</option>${Object.keys(this._hass.states).filter((e) => K.domains.includes(e.split(".")[0]) && (!K.pick || K.pick(e))).sort().map((e) => `<option value="${e}" ${obj.entity === e ? "selected" : ""}>${esc(this._hass.states[e].attributes.friendly_name || e)}</option>`).join("")}</select></div>`;
+      h += `<div class="field"><h3>${t("Entity")}</h3><select data-k="entity"><option value="">${t("Not linked")}</option>${this.entityOptions(K, obj.entity)}</select></div>`;
       // the piece of furniture this device is part of: it lights up with it, is outlined, and switches it when tapped
       {
         const near = this.floor.items.filter((it) => LIBRARY[it.kind] && it.kind !== "stairs").map((it) => [it, Math.hypot(it.x - obj.x, it.y - obj.y)]).filter(([it, dd]) => dd < 3 || it.id === obj.item).sort((a, b) => a[1] - b[1]).slice(0, 12);
@@ -1301,6 +1317,7 @@ export class AtelierEditor {
         + (this.floor.rooms.some((r) => inside([obj.x, obj.y], r.pts)) ? `<div class="row"><button data-linkroom><ra-icon icon="mdi:link-variant"></ra-icon>${t(obj.entity ? "Same switch for every light in this room" : "Same on and off for every light in this room")}</button></div>` : "")
         + (obj.entity ? "" : `<div class="field"><h3>${t("Not smart: when is it on?")}</h3><div class="chips">${Object.entries(RULES).filter(([k]) => k !== "demo").map(([k, v]) => `<button data-rule="${k}" class="${(obj.rule || "on") === k ? "on" : ""}">${t(v)}</button>`).join("")}</div>${obj.rule === "schedule" ? `<div class="row"><input type="text" data-k="from" value="${esc(obj.from || "18:00")}" style="width:90px"> – <input type="text" data-k="to" value="${esc(obj.to || "23:00")}" style="width:90px"></div>` : ""}</div>`);
       if (kind === "ac") h += `<div class="field"><h3>${t("Rotate")}</h3><div class="row"><button data-rotby="-90"><ra-icon icon="mdi:rotate-left"></ra-icon></button><b>${obj.rot || 0}°</b><button data-rotby="90"><ra-icon icon="mdi:rotate-right"></ra-icon></button></div></div>`;
+      if (THINGS[kind] && THINGS[kind].mount !== "opening" && !obj.item) h += (["wall", "table"].includes(THINGS[kind].mount) ? slider("z", "Height", 0, 3, 0.05, obj.z ?? THINGS[kind].z) : "") + (kind === "garage" ? slider("len", "Width", 0.9, 6, 0.05, obj.len || 2.6) : kind === "projector" ? slider("throw", "Distance to the picture", 1, 6, 0.1, obj.throw || 2.8) : "") + `<div class="field"><h3>${t("Turn")}</h3><div class="row"><button data-rotby="-90"><ra-icon icon="mdi:rotate-left"></ra-icon></button><button data-rotby="-15">−15°</button><b>${obj.rot || 0}°</b><button data-rotby="15">+15°</button><button data-rotby="90"><ra-icon icon="mdi:rotate-right"></ra-icon></button></div></div>`;
       if (kind === "radar") h += `<div class="field"><h3>${t("Facing")}</h3><div class="row"><button data-rotby="-15">−15°</button><b>${obj.rot || 0}°</b><button data-rotby="15">+15°</button><button data-rotby="180">${t("Turn round")}</button></div><p class="note">${t("The arrow on the plan shows where the sensor looks. Walk in front of it: if the person moves the wrong way, flip left and right.")}</p><div class="row"><button data-tog="flip" class="${obj.flip ? "on" : ""}"><ra-icon icon="mdi:swap-horizontal"></ra-icon>${t("Flip left and right")}</button></div></div>`;
       if (kind === "person" || kind === "radar") h += `<div class="field"><h3>${t("Colour")}</h3><div class="sw">${["#6D4BFF", "#4E8CFF", "#E86FB0", "#FF7A59", "#2EC4B6", "#F5B041"].map((c) => `<button data-color="${c}" class="${obj.color === c ? "on" : ""}" style="background:${c}"></button>`).join("")}</div></div>`;
       if (obj.group) { const n = this.floor.devices.filter((d) => d.group === obj.group).length; h += `<div class="field"><h3>${t("Switch together")}</h3><p class="tip">${t("In a group of")} ${n}</p><div class="row"><button data-selgroup><ra-icon icon="mdi:select-group"></ra-icon>${t("Pick the group")}</button><button data-ungroup="${esc(obj.group)}"><ra-icon icon="mdi:link-variant-off"></ra-icon>${t("Ungroup")}</button></div></div>`; }
@@ -1429,7 +1446,8 @@ export class AtelierEditor {
       h += `<div class="field"><h3>${t("Point the heads")}</h3><div class="row"><button data-aimby="-45"><ra-icon icon="mdi:rotate-left"></ra-icon></button><button data-aimby="180"><ra-icon icon="mdi:swap-horizontal"></ra-icon></button><button data-aimby="45"><ra-icon icon="mdi:rotate-right"></ra-icon></button></div></div>`;
     }
     if (look === "linear") {
-      h += styles([["strip", "Strip"], ["slot", "Magnetic slot"], ["cove", "Hidden cove"], ["profile", "Aluminium profile"], ["neon", "Neon flex"], ["pendant", "Hanging bar"], ["washer", "Wall washer"]], "strip");
+      h += styles([["strip", "Strip"], ["slot", "Magnetic slot"], ["cove", "Hidden cove"], ["profile", "Aluminium profile"], ["neon", "Neon flex"], ["pendant", "Hanging bar"], ["washer", "Wall washer"], ["ringcove", "Cove all round the room"], ["cabinet", "Under wall cabinets"], ["toekick", "Under kitchen units"], ["tvhalo", "Behind the TV"], ["mirrorhalo", "Behind a mirror"], ["bedglow", "Under the bed"], ["shelf", "Under a shelf"], ["curtainlight", "Above the curtains"], ["skirting", "Along the skirting"], ["handrail", "Inside a handrail"]], "strip");
+      if (HIDDEN[obj.style]) h += slider("z", "Height", 0, 3, 0.02, obj.z ?? HIDDEN[obj.style].z ?? 2.7) + (HIDDEN[obj.style].frame ? slider("dep", "Other side", 0.2, 3, 0.05, obj.dep || 1) : "");
       if (obj.style === "pendant") h += slider("drop", "Hangs down", 0.2, 1.6, 0.05, obj.drop ?? 0.7);
       h += slider("len", "Length", 0.3, 10, 0.05, obj.len || 1.2) + (obj.style === "slot" ? slider("bars", "Lit bars", 0, 12, 1, obj.bars ?? 3, "") : "") + rot;
     }
@@ -1491,12 +1509,19 @@ export class AtelierEditor {
     }
     box.querySelectorAll(".tile[data-kind]").forEach((el) => this.dragNew(el, el.dataset.kind, false, LIBRARY[el.dataset.kind][0]));
   }
+  // the entities that fit a device: first those Home Assistant marks as the same thing, then the others of that sort
+  entityOptions(K, now) {
+    const S = this._hass.states, all = Object.keys(S).filter((e) => K.domains.includes(e.split(".")[0]) && (!K.pick || K.pick(e))).sort(), opt = (e) => `<option value="${esc(e)}" ${now === e ? "selected" : ""}>${esc(S[e].attributes.friendly_name || e)}</option>`;
+    if (!K.dc) return all.map(opt).join("");
+    const fits = (e) => !["sensor", "binary_sensor", "event", "cover"].includes(e.split(".")[0]) || K.dc.includes(S[e].attributes.device_class), a = all.filter(fits), b = all.filter((e) => !fits(e));
+    return (a.length ? `<optgroup label="${esc(t("Best match"))}">${a.map(opt).join("")}</optgroup>` : "") + (b.length ? `<optgroup label="${esc(t("Others"))}">${b.map(opt).join("")}</optgroup>` : "");
+  }
   deviceLibrary() {
     const a = this.aside;
     const tiles = (list) => `<div class="lib icons">${list.map((k) => `<div class="tile" data-kind="light:${k}" data-name="${LIGHT_SUBS[k][2]}" data-tip="${esc(t(LIGHT_SUBS[k][2]))}" aria-label="${esc(t(LIGHT_SUBS[k][2]))}" role="button"><ra-icon icon="light:${k}" style="color:#F5B041"></ra-icon></div>`).join("")}</div>`;
     const recent = this.recent("dev").filter((k) => (k.startsWith("light:") ? LIGHT_SUBS[k.slice(6)] : KINDS[k] && k !== "lock"));
     const recentTile = (k) => (k.startsWith("light:") ? `<div class="tile" data-kind="${k}" data-name="${LIGHT_SUBS[k.slice(6)][2]}" data-tip="${esc(t(LIGHT_SUBS[k.slice(6)][2]))}" aria-label="${esc(t(LIGHT_SUBS[k.slice(6)][2]))}" role="button"><ra-icon icon="light:${k.slice(6)}" style="color:#F5B041"></ra-icon></div>` : `<div class="tile" data-kind="${k}" data-tip="${esc(t(KINDS[k].name))}" aria-label="${esc(t(KINDS[k].name))}" role="button"><ra-icon icon="dev:${k}" style="color:${DEV_COL[k]}"></ra-icon></div>`);
-    a.innerHTML = `<h2><ra-icon icon="mdi:lightbulb-group-outline"></ra-icon>${t("Devices")}</h2>${recent.length ? `<h3 class="sub">${t("Recently used")}</h3><div class="lib icons recent">${recent.map(recentTile).join("")}</div>` : ""}<p class="tip">${t("Drag a piece onto the plan.")}</p>${LIGHT_GROUPS.map(([title, list]) => `<h3 class="sub">${t(title)}</h3>${tiles(list)}`).join("")}<h3 class="sub">${t("Devices")}</h3><div class="lib icons">${Object.entries(KINDS).filter(([k]) => k !== "lock").map(([k, K]) => `<div class="tile" data-kind="${k}" data-tip="${esc(t(K.name))}" aria-label="${esc(t(K.name))}" role="button"><ra-icon icon="dev:${k}" style="color:${DEV_COL[k]}"></ra-icon></div>`).join("")}</div>`;
+    a.innerHTML = `<h2><ra-icon icon="mdi:lightbulb-group-outline"></ra-icon>${t("Devices")}</h2>${recent.length ? `<h3 class="sub">${t("Recently used")}</h3><div class="lib icons recent">${recent.map(recentTile).join("")}</div>` : ""}<p class="tip">${t("Drag a piece onto the plan.")}</p>${LIGHT_GROUPS.map(([title, list]) => `<h3 class="sub">${t(title)}</h3>${tiles(list)}`).join("")}${[["Devices", Object.keys(KINDS).filter((k) => !KINDS[k].thing && k !== "lock" && k !== "sensor")], ...THING_GROUPS.map(([n, g]) => [n, Object.keys(THINGS).filter((k) => THINGS[k].group === g)])].map(([n, list]) => `<h3 class="sub">${t(n)}</h3><div class="lib icons">${list.map((k) => `<div class="tile" data-kind="${k}" data-tip="${esc(t(KINDS[k].name))}" aria-label="${esc(t(KINDS[k].name))}" role="button"><ra-icon icon="dev:${k}" style="color:${DEV_COL[k]}"></ra-icon></div>`).join("")}</div>`).join("")}`;
     a.querySelectorAll(".tile").forEach((el) => this.dragNew(el, el.dataset.kind, true, el.dataset.name || KINDS[el.dataset.kind].name));
   }
   dragNew(el, kind, isDevice, label) {

@@ -360,7 +360,7 @@ export function wood(kind = "oak", color) {
   const k = `wood:${kind}:${color || ""}`;
   if (matCache.has(k)) return matCache.get(k);
   const base = { oak: "#B98A5E", pine: "#BE8146", walnut: "#6A4630", ash: "#D2B48E", ebony: "#3A2A22", white: "#EDEAE4" }[kind] || kind;
-  const p = painted(`woodgrain:${base}`, planks(base, 0.08, { plank: 2 }));
+  const p = painted(`woodgrain:${base}`, kind === "white" ? flat(base, "#8a8a8a", 0.006) : planks(base, 0.08, { plank: 2 }));
   const m = new THREE.MeshPhysicalMaterial({ color: color || "#ffffff", map: tex(p.map, true, 1.2), roughnessMap: tex(p.rough, false, 1.2), roughness: 0.55, clearcoat: 0.2, clearcoatRoughness: 0.3 });
   m.userData.tile = 1.2; m.userData.wood = true;
   m.userData.shared = true; matCache.set(k, m);

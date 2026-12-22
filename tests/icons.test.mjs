@@ -11,6 +11,7 @@ const missing = [];
 for (const k of keys(src("furniture.js"), "export const LIBRARY = {")) if (k !== "stairs" && !have.has(`item:${k}`)) missing.push(`item:${k}`);
 for (const k of keys(src("devices.js"), "export const LIGHT_SUBS = {")) if (!have.has(`light:${k}`)) missing.push(`light:${k}`);
 for (const m of src("devices.js").matchAll(/^\s{2}([a-z]+): \{ name:/gm)) if (!have.has(`dev:${m[1]}`)) missing.push(`dev:${m[1]}`);
+for (const m of src("things.js").matchAll(/^\s{2}([a-z]+): \{$/gm)) if (!have.has(`dev:${m[1]}`)) missing.push(`dev:${m[1]}`);
 for (const k of keys(src("stairs.js"), "export const STAIR_STYLES = {")) if (!have.has(`stair:${k}`)) missing.push(`stair:${k}`);
 const files = readdirSync(new URL("../src", import.meta.url)).filter((f) => f.endsWith(".js") && f !== "icons.js");
 for (const f of files) for (const m of src(f).matchAll(/["`](mdi:[a-z0-9-]+)["`]/g)) if (!have.has(m[1])) missing.push(`${m[1]} (${f})`);

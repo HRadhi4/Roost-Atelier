@@ -15,6 +15,44 @@ export const NEW_LUMENS = { downlight: 600, track: 500, linear: 900, focus: 450,
 // beam half-angles (radians)
 const BEAM = { downlight: 0.62, track: 0.38, focus: 0.26, spots: 0.55 };
 
+// hidden light: strips you never see, only what they light. z: height of the strip; aim: [out from the wall, up];
+// frame: a strip all round something (a TV, a mirror, a bed); join: what they hide behind, and how far from its middle
+export const HIDDEN = {
+  cabinet: { z: 1.482, aim: [0.12, -1], join: ["kitchen_base", "wall_cabinet", "kitchen_wall"], off: (d) => -d.d / 2 + 0.3 },
+  toekick: { z: 0.07, aim: [0.75, -0.65], join: ["kitchen_base", "kitchen_island", "tall_cabinet", "tv_unit", "basin", "wardrobe", "cooker", "kitchen_sink"], off: (d) => d.d / 2 - 0.012 },
+  shelf: { z: 1.6, aim: [-0.1, -1], join: ["wall_shelf", "open_shelves", "bookshelf", "display_cabinet"], off: (d) => d.d / 2 - 0.03, under: true },
+  curtainlight: { z: null, aim: [0.05, -1] },
+  skirting: { z: 0.07, aim: [0.9, -0.45] },
+  handrail: { z: 0.9, aim: [-0.35, -1] },
+  tvhalo: { z: 1.4, frame: "wall", join: ["tv", "tv_wall"], off: (d) => -d.d / 2 + 0.022 },
+  mirrorhalo: { z: 1.5, frame: "wall", join: ["mirror", "mirror_round", "mirror_led", "mirror_cabinet", "wall_art", "basin"], off: (d) => -d.d / 2 + 0.022 },
+  bedglow: { z: 0.082, frame: "floor", join: ["bed_double", "bed_single", "sofa", "sofa_l", "day_bed"], off: () => 0 },
+};
+// the straight pieces of a hidden strip: [middle, direction along it, length, where it shines]
+export function hiddenRuns(dv, H, room) {
+  const u = along(dv.rot || 0), f = facing(dv.rot || 0), x = dv.x, z = dv.y, len = dv.len || 1.2, dep = dv.dep || 1;
+  if (dv.style === "ringcove") {
+    if (!room) return [];
+    const P = room.pts, c = centre(P), out = [];
+    for (let i = 0; i < P.length; i++) {
+      const a = P[i], b = P[(i + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.8) continue;
+      const d = [(b[0] - a[0]) / L, 0, (b[1] - a[1]) / L]; let n = [-d[2], 0, d[0]]; const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; if ((c[0] - m[0]) * n[0] + (c[1] - m[1]) * n[2] < 0) n = n.map((v) => -v);
+      out.push([[m[0] + n[0] * 0.3, H - 0.13, m[1] + n[2] * 0.3], d, L - 0.7, norm([n[0] * 0.8, 0.6, n[2] * 0.8]), n, L]);
+    }
+    return out;
+  }
+  const K = HIDDEN[dv.style]; if (!K) return [];
+  const y = dv.z ?? K.z ?? H - 0.09;
+  if (K.frame === "wall") {
+    const at = (a, b) => [x + u[0] * a, y + b, z + u[2] * a], back = f.map((v) => -v), up = [0, 1, 0], w = len / 2, h = dep / 2;
+    return [[at(0, h), u, len, norm([back[0] * 0.6, 0.8, back[2] * 0.6])], [at(0, -h), u, len, norm([back[0] * 0.6, -0.8, back[2] * 0.6])], [at(w, 0), up, dep, norm([back[0] * 0.6 + u[0] * 0.8, 0, back[2] * 0.6 + u[2] * 0.8])], [at(-w, 0), up, dep, norm([back[0] * 0.6 - u[0] * 0.8, 0, back[2] * 0.6 - u[2] * 0.8])]];
+  }
+  if (K.frame === "floor") {
+    const at = (a, b) => [x + u[0] * a + f[0] * b, y, z + u[2] * a + f[2] * b], w = len / 2, h = dep / 2;
+    return [[at(0, h), u, len, norm([f[0], -0.35, f[2]])], [at(w, 0), f, dep, norm([u[0], -0.35, u[2]])], [at(-w, 0), f, dep, norm([-u[0], -0.35, -u[2]])]];
+  }
+  return [[[x, y, z], u, len, norm([f[0] * K.aim[0], K.aim[1], f[2] * K.aim[0]])]];
+}
 // lamps that sit on a wall face into the room like an AC (rot: 0 faces +z on the 3D floor)
 const facing = (deg) => [Math.sin(deg * D2R), 0, Math.cos(deg * D2R)];
 export const WALL_LOOKS = new Set(["wall", "step", "flood"]);
@@ -25,6 +63,7 @@ export function anchorOf(dv, look, H) {
   if (look === "flood") return { y: dv.z ?? Math.min(2.6, H - 0.2), mount: "wall", turn: true };
   if (look === "table") return { y: dv.z ?? (dv.style === "desk" ? 0.75 : 0.55), mount: "floor", turn: true };
   if (look === "bollard" || look === "uplight") return { y: 0, mount: "floor", turn: true };
+  if (look === "linear" && (HIDDEN[dv.style] || dv.style === "ringcove")) return { y: 0, mount: "hidden", turn: false };
   if (look === "linear" && dv.style === "washer") return { y: 0, mount: "floor", turn: true };
   return { y: H, mount: "ceiling", turn: ["track", "linear", "panel", "downlight"].includes(look) };
 }
@@ -74,6 +113,10 @@ export function emittersFor(dv, look, H, room) {
     return Array.from({ length: n }, (_, i) => { const s = (i - (n - 1) / 2) * (len / n); return { p: [x + u[0] * s, H - 0.14, z + u[2] * s], dir, cone: BEAM.track, r: 0.03, w: 1 }; });
   }
   if (look === "linear") {
+    if (HIDDEN[dv.style] || dv.style === "ringcove") {
+      const out = []; for (const [p, d, L, dir] of hiddenRuns(dv, H, room)) { const k = Math.max(1, Math.round(L / (dv.style === "ringcove" ? 0.5 : 0.25))); for (let i = 0; i < k; i++) { const s = ((i + 0.5) / k - 0.5) * L; out.push({ p: [p[0] + d[0] * s, p[1] + d[1] * s, p[2] + d[2] * s], dir, down: 1, r: 0.012, u: d[1] ? undefined : d, hl: L / k / 2, w: L / k }); } }
+      return out.length ? out : [{ p: [x, H - 0.1, z], dir: [0, 1, 0], down: 1, r: 0.02, w: 0.01 }];
+    }
     const len = dv.len || 1.2, u = along(dv.rot || 0), cove = dv.style === "cove";
     // a magnetic slot: a black channel with a few lit bars along it
     if (dv.style === "slot") return slotBars(dv, len).map(([s, l]) => ({ p: [x + u[0] * s, H - 0.01, z + u[2] * s], dir: [0, -1, 0], down: 1, r: 0.02, u, hl: l / 2, w: l }));
@@ -102,7 +145,7 @@ export function slotBars(dv, len) {
 function centre(pts) { let x = 0, y = 0; for (const p of pts) { x += p[0]; y += p[1]; } return [x / pts.length, y / pts.length]; }
 
 // the lamp itself (at the ceiling, y = 0 is the ceiling plane)
-export function lampModel(dv, look) {
+export function lampModel(dv, look, H = 2.8, room = null) {
   const g = new THREE.Group();
   const white = new THREE.MeshStandardMaterial({ color: "#EDEDED", roughness: 0.35, metalness: 0.1 });
   const black = new THREE.MeshStandardMaterial({ color: "#1E1F24", roughness: 0.45, metalness: 0.3 });
@@ -189,7 +232,18 @@ export function lampModel(dv, look) {
     }
   } else if (look === "linear") {
     const len = dv.len || 1.2;
-    if (dv.style === "slot") {
+    if (HIDDEN[dv.style] || dv.style === "ringcove") {
+      // only the thin strip itself (in the home's own places); a cove also gets its dropped edge
+      const lip = new THREE.Group(); lip.name = "lip";
+      for (const [p, d, L, , n, full] of hiddenRuns(dv, H, room)) {
+        const s = new THREE.Mesh(new THREE.BoxGeometry(L, 0.005, 0.008), glow()); s.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), new THREE.Vector3(...d)); s.position.set(p[0] - dv.x, p[1], p[2] - dv.y); s.name = "glow"; g.add(s);
+        if (n) {
+          const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), new THREE.Vector3(...d)), part = (w, h, dd, out, y) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, dd), white); m.quaternion.copy(turn); m.position.set(p[0] + n[0] * out, y, p[2] + n[2] * out); lip.add(m); };
+          part(full - 0.02, 0.02, 0.36, -0.12, H - 0.17); part(full - 0.68, 0.075, 0.018, 0.05, H - 0.1425);
+        }
+      }
+      if (lip.children.length) g.add(lip);
+    } else if (dv.style === "slot") {
       // a thin black channel set into the ceiling, with lit bars along it
       const ch = new THREE.Mesh(new THREE.BoxGeometry(len, 0.004, 0.03), black); ch.position.y = -0.002; g.add(ch);
       for (const [s, l] of slotBars(dv, len)) { const bar = new THREE.Mesh(new THREE.BoxGeometry(l, 0.004, 0.022), glow()); bar.position.set(s, -0.0045, 0); bar.name = "glow"; g.add(bar); }

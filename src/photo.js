@@ -16,11 +16,21 @@ function softPoint(out, color, I, p, radius, id) {
     out.add(l.target); l.target.updateMatrixWorld(); out.add(l); l.updateMatrixWorld();
   }
 }
+const expanded = new WeakMap();
+function expand(o) {
+  if (expanded.has(o)) return expanded.get(o);
+  const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry, P = g.attributes.position, N = g.attributes.normal, n = o.count, pos = new Float32Array(n * P.count * 3), nor = new Float32Array(n * P.count * 3), M = new THREE.Matrix4(), v = new THREE.Vector3(), c = new THREE.Color(), sum = new THREE.Color(0, 0, 0), nm = new THREE.Matrix3(); let k = 0;
+  for (let i = 0; i < n; i++) { o.getMatrixAt(i, M); nm.getNormalMatrix(M); if (o.instanceColor) { o.getColorAt(i, c); sum.r += c.r / n; sum.g += c.g / n; sum.b += c.b / n; } for (let j = 0; j < P.count; j++, k += 3) { v.fromBufferAttribute(P, j).applyMatrix4(M).toArray(pos, k); v.fromBufferAttribute(N, j).applyMatrix3(nm).normalize().toArray(nor, k); } }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("normal", new THREE.BufferAttribute(nor, 3)); geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(n * P.count * 2), 2));
+  const r = { geo, mat: new THREE.MeshStandardMaterial({ color: o.instanceColor ? sum : o.material.color, roughness: 0.85, side: THREE.DoubleSide }) }; expanded.set(o, r); return r;
+}
 export function photoScene(src, { sun = true, lampCap = 0, lamps = null, sceneLights = true } = {}) {
   const out = new THREE.Scene();
   src.updateMatrixWorld(true);
   src.traverseVisible((o) => {
     if (o.isPoints || o.isLine || o.isSprite) return;
+    // many copies of one shape (grass, leaves): written out once as plain triangles
+    if (o.isInstancedMesh) { const one = expand(o); if (one) { const m = new THREE.Mesh(one.geo, one.mat); m.matrixAutoUpdate = false; m.matrix.copy(o.matrixWorld); m.matrixWorld.copy(o.matrixWorld); out.add(m); } return; }
     if (o.isMesh) {
       if (o.material?.isShadowMaterial || o.userData.sunBlock) return;
       const add = (geo, mat) => { if (!mat || mat.visible === false) return; const m = new THREE.Mesh(geo, mat); m.matrixAutoUpdate = false; m.matrix.copy(o.matrixWorld); m.matrixWorld.copy(o.matrixWorld); out.add(m); };

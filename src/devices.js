@@ -1,6 +1,10 @@
 // How each Home Assistant thing looks and behaves in the 3D home.
-export function deviceKind(entity = "") {
-  const d = entity.split(".")[0];
+import { THINGS, thingFor } from "./things.js";
+export { THINGS, THING_GROUPS, thingFor } from "./things.js";
+// dc: what Home Assistant says the entity measures (its device class), when that is known
+export function deviceKind(entity = "", dc = null) {
+  const d = entity.split(".")[0], th = dc != null || !["binary_sensor", "sensor"].includes(d) ? thingFor(d, dc || "") : null;
+  if (th) return th;
   return { light: "light", switch: "light", climate: "ac", cover: "curtain", lock: "lock", media_player: "tv", fan: "fan", person: "person", device_tracker: "person", vacuum: "vacuum", binary_sensor: "door" }[d] || "sensor";
 }
 export const KINDS = {
@@ -17,6 +21,7 @@ export const KINDS = {
   sensor: { name: "Sensor", icon: "mdi:thermometer", domains: ["sensor", "binary_sensor"] },
   radar: { name: "Presence radar", icon: "mdi:radar", domains: ["sensor"], pick: (e) => /_target_1_x$/.test(e) },
 };
+for (const [k, T] of Object.entries(THINGS)) KINDS[k] = { name: T.name, icon: T.icon, domains: T.domains, dc: T.dc, thing: true };
 // a presence radar (Athom, LD2450 and the like): where the people it sees are, in metres from it
 export function radarTargets(dv, states) {
   const base = (dv.entity || "").replace(/_target_1_x$/, "");
@@ -55,6 +60,7 @@ export function kelvinToHex(k) {
   const c = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0");
   return `#${c(r)}${c(g)}${c(b)}`;
 }
+const SHOWS = new Set(["thermostat", "display", "power", "battery", "tank", "plantcare"]);
 const OFF = ["off", "standby", "unavailable", "unknown", "idle", "paused"];
 
 // The state a device should show. Without a linked entity it shows a calm demo state so the home looks alive.
@@ -62,6 +68,8 @@ const OFF = ["off", "standby", "unavailable", "unknown", "idle", "paused"];
 export function stateOf(rec, states, editing, pretend) {
   const dv = rec.dv, st = (dv.entity ? states?.[dv.entity] : null) || pretend || null, a = st?.attributes || {};
   const kind = rec.kind;
+  // an object that is not linked yet shows a calm example, so the home looks alive
+  if (THINGS[kind]) return THINGS[kind].state(st || (!dv.entity && SHOWS.has(kind) ? THINGS[kind].pretend[0] : null), dv);
   if (kind === "light") {
     const look = rec.look || "flush", lm = (dv.lumens || LUMENS[look] || 1200) * (dv.power || 1), warm = kelvinToHex(dv.kelvin || KELVIN[look] || 2700);
     if (!st) { const on = ruleOn(dv, rec.ctx || {}); return { on, intensity: (BASE[look] || 25) * (dv.power || 1), lm, color: warm, label: dv.entity ? "" : "" }; }
@@ -103,7 +111,8 @@ export function stateOf(rec, states, editing, pretend) {
 }
 
 // Switching a device while testing in the Atelier when it has no working entity: the next made-up state.
-export function pretendNext(kind, now) {
+export function pretendNext(kind, now, last) {
+  if (THINGS[kind]) { const l = THINGS[kind].pretend, i = l.indexOf(last); return l[last ? (i + 1) % l.length : SHOWS.has(kind) ? 1 % l.length : 0]; }
   if (kind === "light") return now.on ? { state: "off", attributes: {} } : { state: "on", attributes: { brightness: 255 } };
   if (kind === "curtain") return now.open > 0.5 ? { state: "closed", attributes: { current_position: 0 } } : { state: "open", attributes: { current_position: 100 } };
   if (kind === "lock") return now.locked ? { state: "unlocked", attributes: {} } : { state: "locked", attributes: {} };
@@ -125,6 +134,12 @@ export function tapAction(hass, entity) {
   if (d === "lock") return call("lock", hass.states[entity]?.state === "locked" ? "unlock" : "lock");
   if (d === "vacuum") return call("vacuum", hass.states[entity]?.state === "cleaning" ? "return_to_base" : "start");
   if (d === "scene" || d === "script") return call(d, "turn_on");
+  if (d === "button" || d === "input_button") return call(d, "press");
+  if (d === "automation") return call("automation", "trigger");
+  if (["humidifier", "siren"].includes(d)) return call(d, "toggle");
+  if (d === "valve") return call("valve", hass.states[entity]?.state === "closed" ? "open_valve" : "close_valve");
+  if (d === "lawn_mower") return call("lawn_mower", hass.states[entity]?.state === "mowing" ? "dock" : "start_mowing");
+  if (d === "water_heater") return call("water_heater", hass.states[entity]?.state === "off" ? "turn_on" : "turn_off");
   return false;
 }
 
@@ -144,6 +159,16 @@ export const LIGHT_SUBS = {
   profile: ["linear", { style: "profile", len: 2 }, "Aluminium profile", "mdi:view-sequential-outline"],
   linpendant: ["linear", { style: "pendant", len: 1.2 }, "Linear pendant", "mdi:ceiling-light-multiple-outline"],
   cove: ["linear", { style: "cove" }, "Hidden cove", "mdi:border-top-variant"],
+  ringcove: ["linear", { style: "ringcove", lumens: 350, kelvin: 2700 }, "Cove all round the room", "mdi:border-top-variant"],
+  cabinet: ["linear", { style: "cabinet", len: 1.8, lumens: 300, kelvin: 3000 }, "Under wall cabinets", "mdi:border-top-variant"],
+  toekick: ["linear", { style: "toekick", len: 1.8, lumens: 250, kelvin: 2700 }, "Under kitchen units", "mdi:border-top-variant"],
+  tvhalo: ["linear", { style: "tvhalo", len: 1.3, dep: 0.75, z: 1.4, lumens: 300, kelvin: 3000 }, "Behind the TV", "mdi:border-top-variant"],
+  mirrorhalo: ["linear", { style: "mirrorhalo", len: 0.7, dep: 0.8, z: 1.5, lumens: 350, kelvin: 3500 }, "Behind a mirror", "mdi:border-top-variant"],
+  bedglow: ["linear", { style: "bedglow", len: 1.7, dep: 2, lumens: 300, kelvin: 2700 }, "Under the bed", "mdi:border-top-variant"],
+  shelf: ["linear", { style: "shelf", len: 0.9, z: 1.6, lumens: 300, kelvin: 2700 }, "Under a shelf", "mdi:border-top-variant"],
+  curtainlight: ["linear", { style: "curtainlight", len: 2.4, lumens: 500, kelvin: 2700 }, "Above the curtains", "mdi:border-top-variant"],
+  skirting: ["linear", { style: "skirting", len: 2, lumens: 150, kelvin: 2700 }, "Along the skirting", "mdi:border-top-variant"],
+  handrail: ["linear", { style: "handrail", len: 2, z: 0.9, lumens: 200, kelvin: 2700 }, "Inside a handrail", "mdi:border-top-variant"],
   neon: ["linear", { style: "neon", len: 1.5 }, "Neon flex", "mdi:led-strip-variant"],
   focus: ["focus", {}, "Focus light", "mdi:spotlight-beam"],
   pendant: ["pendant", {}, "Pendant", "mdi:ceiling-light-outline"],
@@ -164,6 +189,7 @@ export const LIGHT_SUBS = {
 export const LIGHT_GROUPS = [
   ["Ceiling lights", ["downlight", "twin", "deepspot", "squarespot", "surfacespot", "panel", "roundpanel", "flush", "focus"]],
   ["Lines and tracks", ["slot", "track", "linear", "profile", "linpendant", "cove", "neon"]],
+  ["Hidden light", ["ringcove", "cabinet", "toekick", "tvhalo", "mirrorhalo", "bedglow", "shelf", "curtainlight", "skirting", "handrail"]],
   ["Hanging lights", ["pendant", "bulbpendant", "globe", "chandelier"]],
   ["Wall, table and floor", ["wall", "reading", "table", "desk", "floor", "washer"]],
   ["Outdoor", ["step", "bollard", "uplight", "flood"]],

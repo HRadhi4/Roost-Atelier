@@ -49,6 +49,12 @@ export function apartment() {
     dev("light", 8.75, 5.7, { look: "spots", name: "Hall light" }), dev("ac", 6.2, 2.0, { name: "Living AC", rot: -90 }), dev("ac", 10.15, 1.6, { name: "Bedroom AC", rot: 90 }),
     dev("tv", 2.5, 0.14, { name: "TV" }), dev("curtain", 0, 2.5, { name: "Living curtains" }), dev("curtain", 14.5, 1.95, { name: "Bedroom curtains" }),
     dev("door", 1.5, 9, { name: "Front door" }),
+    // hidden light: round the living room ceiling, under and below the kitchen units, behind the TV and under the bed
+    dev("light", 3.25, 2.5, { look: "linear", style: "ringcove", lumens: 350, kelvin: 2700, name: "Living cove" }), dev("light", 9.9, 2.2, { look: "linear", style: "cabinet", rot: -90, len: 1.9, lumens: 300, kelvin: 3000, name: "Kitchen worktop light" }),
+    dev("light", 8.2, 2.72, { look: "linear", style: "toekick", rot: 180, len: 1.7, lumens: 250, kelvin: 2700, name: "Island glow" }), dev("light", 2.5, 0.13, { look: "linear", style: "tvhalo", len: 1.27, dep: 0.72, z: 1.42, lumens: 300, kelvin: 3000, name: "TV glow" }),
+    dev("light", 12.25, 1.25, { look: "linear", style: "bedglow", len: 1.68, dep: 1.98, lumens: 300, kelvin: 2700, name: "Bed glow" }),
+    // sensors and safety
+    dev("thermostat", 4.3, 4.92, { rot: 180, name: "Living thermostat" }), dev("smoke", 8.75, 5.7, { name: "Smoke alarm" }), dev("leak", 7.3, 0.9, { name: "Kitchen leak sensor" }), dev("motion", 3.08, 6.1, { rot: 90, name: "Hall motion" }), dev("contact", 0, 2.5, { name: "Living window" }), dev("alarm", 2.92, 7.6, { rot: -90, name: "Alarm" }),
   ];
   return p;
 }

@@ -46,7 +46,8 @@ import { floorMaterial, wallMaterial, featureMaterial, solid, wood, glass, metal
 import { build as buildItem, dims, DEVICE_LOOKS } from "./furniture.js";
 import { modelCopy, fitPiece, FURNITURE } from "./models.js";
 import { wallNudge, curtainSolids, solidNudge } from "./collide.js";
-import { deviceKind, lightLook, stateOf, kelvinToHex, pretendNext } from "./devices.js";
+import { deviceKind, lightLook, stateOf, kelvinToHex, pretendNext, THINGS } from "./devices.js";
+import { t as tr } from "./i18n.js";
 import { BakeManager, refreshBaked } from "./bake/index.js";
 import { emittersFor, lampModel, aimModel, anchorOf } from "./lights.js";
 import { stairHole, stairsArriving, holeRails, clipTo, riseTo, elevOf } from "./stairs.js";
@@ -99,7 +100,7 @@ export function mergeParts(g) { if (globalThis.__noMerge) return g;
 // pieces that change the walls, ceilings or other levels: a change to these rebuilds the whole home
 const shellItem = (i) => i.kind === "stairs" || i.kind === "beam" || FULL_HEIGHT.has(i.kind);
 // devices that live inside a window or door (curtains, doors, locks, a TV in its unit): also rebuilt with the home
-const shellDevice = (d) => ["curtain", "door", "lock", "tv"].includes(d.kind || deviceKind(d.entity));
+const shellDevice = (d) => ["curtain", "door", "lock", "tv", "contact"].includes(d.kind || deviceKind(d.entity));
 function shellSig(plan, fi, looks) {
   const f = plan.floors[fi] || plan.floors[0];
   const others = plan.settings?.levels ? plan.floors.map((x, j) => (j === fi ? null : x)) : null;
@@ -532,10 +533,12 @@ export class AtelierEngine {
     for (const p of rec.people || []) { this.devG.remove(p); this.free(this.collect(p, new Set())); }
     if (rec.lip) { this.ceilings.remove(rec.lip); this.free(this.collect(rec.lip, new Set())); }
     if (rec.light) { this.scene.remove(rec.light); if (rec.light.target) this.scene.remove(rec.light.target); rec.light.dispose?.(); }
-    for (const k of ["r", "a", "f", "l", "t"]) { const fn = this._anim?.[k + id]; if (fn) { this.anims.delete(fn); delete this._anim[k + id]; } }
+    for (const k of ["r", "a", "f", "l", "t", "v"]) { const fn = this._anim?.[k + id]; if (fn) { this.anims.delete(fn); delete this._anim[k + id]; } }
+    rec.obj?.traverse((o) => { if (o.material) { this._shining?.delete(o.material); this._airy?.delete(o.material); } });
     this.devices.delete(id); this.pretends?.delete(id);
   }
   clear() {
+    this._shining?.clear(); this._airy?.clear(); this._shineAt = 0; this._devLit?.forEach((m) => m.dispose()); this._devLit?.clear();
     // shapes and the materials made only for this build are freed; shared materials stay for the next build
     const gone = new Set();
     for (const c of [...this.root.children]) { this.root.remove(c); this.collect(c, gone); }
@@ -1025,9 +1028,10 @@ export class AtelierEngine {
       let l;
       if (em) {
         // recessed spots, track lights, linear and cove lights, focus lights: exact emitters
-        const model = lampModel(dv, look), an = anchorOf(dv, look, H); g.add(model); g.position.set(dv.x, an.y, dv.y); rec.mount = an.mount;
+        const model = lampModel(dv, look, H, this.floor.rooms.find((r) => inside([dv.x, dv.y], r.pts))), an = anchorOf(dv, look, H); g.add(model); g.position.set(dv.x, an.y, dv.y); rec.mount = an.mount;
         const lip = model.getObjectByName("lip");
-        if (lip) { model.remove(lip); lip.material = solid("#F7F5F1", { rough: 0.95 }); lip.position.set(dv.x, H - 0.125, dv.y); lip.rotation.y = ((dv.rot || 0) * Math.PI) / 180; this.ceilings.add(lip); rec.lip = lip; }
+        if (lip?.isGroup) { model.remove(lip); lip.traverse((o) => { if (o.isMesh) { o.material = solid("#F7F5F1", { rough: 0.95 }); o.castShadow = o.receiveShadow = true; } }); this.ceilings.add(lip); rec.lip = lip; }
+        else if (lip) { model.remove(lip); lip.material = solid("#F7F5F1", { rough: 0.95 }); lip.position.set(dv.x, H - 0.125, dv.y); lip.rotation.y = ((dv.rot || 0) * Math.PI) / 180; this.ceilings.add(lip); rec.lip = lip; }
         if (an.turn) g.rotation.y = ((dv.rot || 0) * Math.PI) / 180;
         aimModel(g, dv, look, em);
         rec.emitters = em; rec.lmScale = em.reduce((a, e) => a + (e.w ?? 1), 0);
@@ -1057,6 +1061,7 @@ export class AtelierEngine {
       g.position.set(dv.x, dv.z ?? 1.9, dv.y); g.rotation.y = ((dv.rot || 0) * Math.PI) / 180; rec.mount = "wall";
       rec.people = [0, 1, 2].map(() => { const p = DEVICE_LOOKS.person({ color: dv.color || "#E86FB0" }); p.visible = false; p.userData.device = dv.id; this.devG.add(p); return p; });
     }
+    else if (THINGS[kind]) this.addThing(rec, g, H);
     else if (kind === "curtain") rec.window = this.attachCurtain(dv, H);
     else if (kind === "door" || kind === "lock") rec.door = this.findOpening(dv, ["door"]);
     else if (kind === "tv") rec.screen = dv.item ? null : this.findScreen(dv);
@@ -1064,6 +1069,72 @@ export class AtelierEngine {
     if (dv.item) this.linkItem(rec, g);
     this.devG.add(g);
     this.devices.set(dv.id, rec);
+  }
+  // a device from the library of real objects (things.js): put where it belongs, with the few helpers its motion needs
+  addThing(rec, g, H) {
+    const { dv, kind } = rec, T = THINGS[kind], model = T.make(dv); g.add(model);
+    rec.mount = T.mount; g.position.set(dv.x, 0, dv.y); g.rotation.y = ((dv.rot || 0) * Math.PI) / 180;
+    if (T.mount === "wall") g.position.y = dv.z ?? T.z;
+    else if (T.mount === "ceiling") g.position.y = H;
+    else if (T.mount === "table") g.position.y = dv.z ?? this.topAt(dv.x, dv.y);
+    else if (T.mount === "opening") {
+      const win = this.findOpening(dv, ["window", "slider", "door"]);
+      if (win) { const op = this.floor.openings.find((o) => o.id === win.userData.opening), n = new THREE.Vector3(0, 0, 1).applyQuaternion(win.quaternion), u = new THREE.Vector3(1, 0, 0).applyQuaternion(win.quaternion), room = this.floor.rooms.find((r) => inside([op.x + n.x * 0.4, op.y + n.z * 0.4], r.pts)), s = room && !ROOM_TYPES[room.type]?.outdoor ? 1 : -1; rec.opening = win; g.position.set(op.x + n.x * s * 0.055 + u.x * (op.width / 2 - 0.09), op.sill + op.height - 0.16, op.y + n.z * s * 0.055 + u.z * (op.width / 2 - 0.09)); g.rotation.y = win.rotation.y + (s < 0 ? Math.PI : 0); }
+      else g.position.y = 1.95;
+    }
+    const part = (n) => { const list = []; rec.obj.traverse((o) => { if (o.name === n && o.material) list.push(o.material); }); return list; };
+    rec.shine = (n, v) => { for (const m of part(n)) this.shine(m, v); };
+    rec.tint = (n, c) => { for (const m of part(n)) m.emissive.set(c); };
+    // an alarm fills its room with flashing light (a real lamp, so walls and furniture catch it)
+    rec.alarmLight = (c, on) => { rec.alarming = !!on; if (on && !rec.flash) { rec.flash = new THREE.PointLight(c, 0, 0, 2); rec.flash.position.set(0, T.mount === "ceiling" ? -0.35 : 0.1, 0.35); g.add(rec.flash); } if (rec.flash) { rec.flash.visible = !!on; if (!on) rec.flash.intensity = 0; } };
+    rec.pulse = (p) => { if (rec.flash) rec.flash.intensity = (2.6 * p) / Math.max(1e-6, this.renderer.toneMappingExposure); };
+  }
+  // the height of what stands at a spot (a table, a chest of drawers), so small things stand on it
+  topAt(x, y) {
+    let top = 0; for (const it of this.floor.items) { const d = dims(it); if (d.mount === "ceiling" || d.mount === "wall" || d.h > 1.35 || it.kind === "rug") continue; const a = ((it.rot || 0) * Math.PI) / 180, dx = x - it.x, dy = y - it.y; if (Math.abs(dx * Math.cos(a) - dy * Math.sin(a)) < d.w / 2 && Math.abs(dx * Math.sin(a) + dy * Math.cos(a)) < d.d / 2) top = Math.max(top, d.h); }
+    return top;
+  }
+  word(s) { return tr(s); }
+  // how bright something that shines looks on screen (1 = white), whatever the camera's exposure is just now
+  shine(m, v) { (this._shining ||= new Map()).set(m, v); m.emissiveIntensity = v / this.shineEx(); }
+  shineEx() { return this._shineFix || Math.max(1e-6, this.renderer.toneMappingExposure); }
+  applyShine() {
+    const ex = this.shineEx(); if (ex === this._shineAt) return; this._shineAt = ex;
+    for (const [m, v] of this._shining || []) m.emissiveIntensity = v / ex;
+    for (const [m, c] of this._airy || []) m.color.copy(c).multiplyScalar(0.92 / ex);
+  }
+  // drifting dots, beams and rings keep their own colour too
+  airy(root) { root.traverse((o) => { const m = o.material; if (m && (o.isPoints || m.isMeshBasicMaterial) && !(this._airy ||= new Map()).has(m)) { this._airy.set(m, m.color.clone()); m.color.multiplyScalar(0.92 / this.shineEx()); } }); }
+  // a window, a sliding door or a door that follows its sensor
+  swingTo(g, open) {
+    const slide = g.getObjectByName("slideL"), base = slide && (slide.userData.x0 ??= slide.position.x);
+    return (dt) => {
+      let done = true;
+      g.traverse((o) => { if (o.name !== "leaf" && o.name !== "sash") return; const tgt = (open ? (o.name === "leaf" ? 1.4 : 0.9) : 0) * o.userData.side * o.userData.swing, cur = o.rotation.y; o.rotation.y = cur + Math.sign(tgt - cur) * Math.min(Math.abs(tgt - cur), dt * 2); if (Math.abs(tgt - o.rotation.y) > 0.001) done = false; });
+      if (slide) { const tgt = base + (open ? (g.userData.width || 1.6) * 0.45 : 0), cur = slide.position.x; slide.position.x = cur + Math.sign(tgt - cur) * Math.min(Math.abs(tgt - cur), dt * 1.2); if (Math.abs(tgt - slide.position.x) > 0.001) done = false; }
+      this.shadowsDirty = true; return !done;
+    };
+  }
+  // a robot that drives itself round: straight on until something is in the way, then a turn. Off: back to its place.
+  roam(rec, on, speed = 0.3, outside = false) {
+    const g = rec.obj, dv = rec.dv, room = this.floor.rooms.find((r) => inside([dv.x, dv.y], r.pts)), b = this.bounds, solids = (this._solidsR ||= new Map());
+    const key = this.version + "|" + this.floor.items.length; if (solids.key !== key) { solids.key = key; solids.list = this.floor.items.map((it) => { const d = dims(it), a = ((it.rot || 0) * Math.PI) / 180; return d.mount === "wall" || d.mount === "ceiling" || it.kind === "rug" ? null : { x: it.x, y: it.y, c: Math.cos(a), s: Math.sin(a), w: d.w / 2 + 0.2, d: d.d / 2 + 0.2 }; }).filter(Boolean); }
+    const free = (x, y) => {
+      if (outside) { if (x > b.x0 - 1.8 && x < b.x1 + 1.8 && y > b.y0 - 1.8 && y < b.y1 + 1.8 && !room) return false; if (!room && Math.hypot(x - dv.x, y - dv.y) > 6) return false; }
+      if (room) { if (!inside([x, y], room.pts)) return false; for (let i = 0, P = room.pts; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length], L = (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2, k = Math.max(0, Math.min(1, ((x - p[0]) * (q[0] - p[0]) + (y - p[1]) * (q[1] - p[1])) / L)); if (Math.hypot(x - p[0] - k * (q[0] - p[0]), y - p[1] - k * (q[1] - p[1])) < 0.27) return false; } }
+      return !solids.list.some((o) => { const dx = x - o.x, dy = y - o.y; return Math.abs(dx * o.c - dy * o.s) < o.w && Math.abs(dx * o.s + dy * o.c) < o.d; });
+    };
+    if (!rec.way) rec.way = { a: ((dv.rot || 0) * Math.PI) / 180, turn: 0 };
+    const W = rec.way; W.on = on;
+    return (dt) => {
+      dt = Math.min(dt, 0.1); this.shadowsDirty = true;
+      if (!W.on) { const dx = dv.x - g.position.x, dy = dv.y - g.position.z, L = Math.hypot(dx, dy); if (L < 0.02) { g.position.set(dv.x, 0, dv.y); return false; } const st = Math.min(L, dt * speed * 2.2); g.rotation.y = Math.atan2(dx, dy); g.position.x += (dx / L) * st; g.position.z += (dy / L) * st; return true; }
+      if (Math.abs(W.turn) > 0.02) { const k = Math.sign(W.turn) * Math.min(Math.abs(W.turn), dt * 2); W.turn -= k; W.a += k; g.rotation.y = W.a; return true; }
+      const nx = g.position.x + Math.sin(W.a) * dt * speed, ny = g.position.z + Math.cos(W.a) * dt * speed;
+      if (free(nx + Math.sin(W.a) * 0.06, ny + Math.cos(W.a) * 0.06) || !free(g.position.x, g.position.z)) { g.position.x = nx; g.position.z = ny; g.rotation.y = W.a; }
+      else { W.n = (W.n || 0) + 1; W.turn = (W.n % 2 ? 1 : -1) * (1.7 + ((W.n * 0.618) % 1) * 1.1); }
+      return true;
+    };
   }
   itemGroup(id) { return this.items.children.find((c) => c.userData.item === id) || null; }
   // a device that is part of a piece of furniture: a TV is that unit's screen, a light is that lamp's bulb (the lamp
@@ -1097,6 +1168,7 @@ export class AtelierEngine {
       else if (rec.window) { add(rec.window.panels?.[0]?.parent?.children.find((c) => c.geometry?.type === "CylinderGeometry")); for (const pnl of rec.window.panels || []) add(pnl); }
       else if (rec.door) add(rec.door);
       else if (rec.screen) add(rec.screen);
+      else if (rec.fx) { for (const c of rec.obj.children) for (const o of c.children.length ? c.children : [c]) if (o !== rec.fx) add(o); }
       else if (rec.obj?.children.length) add(rec.obj);
       if (box.isEmpty()) continue;
       const r = (v) => Math.round(v * 100) / 100;
@@ -1155,11 +1227,16 @@ export class AtelierEngine {
     const op = this.floor.openings.find((p) => p.id === win.userData.opening);
     const width = op.width + 0.4, drop = Math.min(H - 0.08, op.sill + op.height + 0.25);
     const panels = [];
-    const mat = fabric(dv.color || "#E6DCCB").clone(); mat.side = THREE.DoubleSide; mat.transparent = true; mat.opacity = 0.96;
+    const mat = fabric(dv.color || "#E6DCCB").clone(); mat.side = THREE.DoubleSide; mat.userData.shared = false;
     const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, width + 0.1, 8), metal("#2B2D33")); rail.rotation.z = Math.PI / 2; rail.position.set(0, drop + 0.04, 0.16); rail.material = rail.material.clone(); rail.userData.cuttable = true; rail.userData.noBake = true; win.add(rail);
+    for (const s of [-1, 1]) { const f = new THREE.Mesh(new THREE.SphereGeometry(0.022, 20, 14), rail.material); f.position.set((s * (width + 0.12)) / 2, drop + 0.04, 0.16); f.userData.cuttable = true; f.userData.noBake = true; win.add(f); const k = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.014, 0.13), rail.material); k.position.set((s * width) / 2.15, drop + 0.04, 0.09); k.userData.cuttable = true; k.userData.noBake = true; win.add(k); }
     for (const s of [-1, 1]) {
-      const geo = new THREE.PlaneGeometry(width / 2, drop, 40, 1), pos = geo.attributes.position;
-      for (let i = 0; i < pos.count; i++) pos.setZ(i, Math.sin((pos.getX(i) / (width / 2)) * Math.PI * 9) * 0.03);
+      const P = Math.max(4, Math.round(width * 2.2)), geo = new THREE.PlaneGeometry(width / 2, drop, P * 12, 10), pos = geo.attributes.position, uv = geo.attributes.uv;
+      for (let i = 0; i < pos.count; i++) {
+        // pleats pinched together at the top, opening into soft uneven folds toward the floor
+        const u = pos.getX(i) / (width / 2) + 0.5, v = 0.5 - pos.getY(i) / drop, a = u * Math.PI * 2 * P, open = 0.35 + 0.65 * Math.min(1, v * 3), drift = Math.sin(u * 23 + v * 2.4) * 0.35 * v;
+        pos.setZ(i, (Math.sin(a + drift) * 0.042 + Math.sin(a * 0.5 + 1.7 + v) * 0.01 * v) * open); pos.setX(i, pos.getX(i) + Math.cos(a + drift) * 0.006 * open); uv.setXY(i, u * width * 0.9, v * drop);
+      }
       geo.computeVertexNormals(); geo.translate(s * width / 4, drop / 2, 0);
       const m = new THREE.Mesh(geo, mat); m.position.set(0, 0, 0.16); m.castShadow = true; m.userData.side = s; m.userData.cuttable = true; m.userData.noBake = true;
       win.add(m); panels.push(m);
@@ -1180,7 +1257,7 @@ export class AtelierEngine {
     const rec = this.devices.get(id); if (!rec) return false;
     this.pretends ||= new Map();
     const now = stateOf(rec, this.states, this.opts.editing, this.pretends.get(id));
-    if (want === undefined || isOn(rec.kind, now) !== want) this.pretends.set(id, pretendNext(rec.kind, now));
+    if (want === undefined || isOn(rec.kind, now) !== want) { const last = this.pretends.get(id); this.pretends.set(id, pretendNext(rec.kind, now, last)); }
     this.updateDevices(false); this.updateHot?.(); this.request(false);
     return true;
   }
@@ -1199,26 +1276,30 @@ export class AtelierEngine {
       const key = JSON.stringify(s);
       if (!first && key === rec.key) { if (rec.kind === "light" && s.on) lightsOn.push([rec, s]); continue; }
       rec.key = key;
-      if (rec.kind === "light") {
+      if (THINGS[rec.kind] && rec.shine) {
+        rec.s = s; const step = THINGS[rec.kind].run(rec, s, this); if (rec.fx) this.airy(rec.fx); this.shadowsDirty = true;
+        if (step) { if (this._instant) { for (let k = 0; k < 40 && step(0.2) !== false; k++); } else this.animate(`v${rec.dv.id}`, step); } else if (this._anim?.[`v${rec.dv.id}`]) { this.anims.delete(this._anim[`v${rec.dv.id}`]); delete this._anim[`v${rec.dv.id}`]; }
+      } else if (rec.kind === "light") {
         lightsChanged = true;
         if (s.on) lightsOn.push([rec, s]);
         this.fadeLight(rec, s);
       } else if (rec.kind === "curtain" && rec.window) {
-        rec.window.target = s.open; this.animate(`c${rec.dv.id}`, (dt) => { const w = rec.window; w.open += Math.sign(w.target - w.open) * Math.min(Math.abs(w.target - w.open), dt * 0.6); for (const p of w.panels) { const sc = 0.18 + 0.82 * (1 - w.open); p.scale.x = sc; p.position.x = p.userData.side * (w.width / 4) * (1 - sc) * 1.05; } this.shadowsDirty = true; return Math.abs(w.target - w.open) > 0.001; });
+        rec.window.target = s.open; this.animate(`c${rec.dv.id}`, (dt) => { const w = rec.window; w.open += Math.sign(w.target - w.open) * Math.min(Math.abs(w.target - w.open), dt * 0.6); for (const p of w.panels) { const sc = 0.24 + 0.76 * (1 - w.open); p.scale.x = sc; p.position.x = p.userData.side * (w.width / 4) * (1 - sc) * 1.05; } this.shadowsDirty = true; return Math.abs(w.target - w.open) > 0.001; });
       } else if ((rec.kind === "door" || rec.kind === "lock") && rec.door) {
         const target = s.open ? 1.4 : 0;
         this.animate(`d${rec.dv.id}`, (dt) => { let done = true; rec.door.traverse((o) => { if (o.name !== "leaf") return; const tgt = target * o.userData.side * o.userData.swing; const cur = o.rotation.y; const nx = cur + Math.sign(tgt - cur) * Math.min(Math.abs(tgt - cur), dt * 2.2); o.rotation.y = nx; if (Math.abs(tgt - nx) > 0.001) done = false; }); this.shadowsDirty = true; return !done; });
       } else if (rec.kind === "ac") {
         rec.air.pts.visible = s.on;
-        const led = rec.obj.getObjectByName("glow"); if (led) led.material.emissiveIntensity = s.on ? 4 : 0;
+        const led = rec.obj.getObjectByName("glow"); if (led) this.shine(led.material, s.on ? 2 : 0); this.airy(rec.obj);
         if (s.on) this.animate(`a${rec.dv.id}`, (dt) => this.stepAir(rec, dt)); else this.anims.delete(this._anim?.[`a${rec.dv.id}`]);
         const louver = rec.obj.getObjectByName("louver"); if (louver) louver.rotation.x = s.on ? 0.7 : 0;
       } else if (rec.kind === "tv" && rec.screen) {
-        rec.screen.material.emissiveIntensity = s.on ? 1.6 : 0;
+        this.shine(rec.screen.material, s.on ? 0.85 : 0);
         if (s.on) this.animate(`t${rec.dv.id}`, (dt) => { this._tvT = (this._tvT || 0) + dt * 0.3; if (((this._tvF = (this._tvF || 0) + 1) % 6) === 0) this.paintTv(this._tvT); return this.states && rec.screen.material.emissiveIntensity > 0; });
       } else if (rec.kind === "fan") {
         const spin = rec.obj.getObjectByName("spin");
         if (s.on && spin) this.animate(`f${rec.dv.id}`, (dt) => { spin.rotation.y += dt * 6 * (s.speed || 0.7); return rec.key === key; });
+      } else if (rec.kind === "vacuum") { this.animate(`v${rec.dv.id}`, this.roam(rec, s.on, 0.28));
       } else if (rec.kind === "person") { rec.obj.visible = s.on; this.shadowsDirty = true; }
       else if (rec.kind === "radar") this.placePeople(rec, s.people || []);
       // a linked piece of furniture glows softly in the device's colour while it is on
@@ -1237,7 +1318,7 @@ export class AtelierEngine {
     this.animate(`l${rec.dv.id}`, (dt) => {
       rec.f += (target - rec.f) * Math.min(1, dt * 7); if (Math.abs(rec.f - target) < 0.01) rec.f = target;
       this.lightIntensity(rec);
-      for (const gw of glows) { gw.material.emissive.copy(col); gw.material.emissiveIntensity = rec.f > 0.01 ? 2.5 * Math.max(0.15, rec.f) * (this.baked ? 1.5 : 1) : 0; }
+      for (const gw of glows) { gw.material.emissive.copy(col); this.shine(gw.material, rec.f > 0.01 ? 2.1 * Math.max(0.15, rec.f) : 0); }
       return rec.f !== target;
     });
     this.shadowsDirty = true;
@@ -1245,6 +1326,8 @@ export class AtelierEngine {
   // live: the old simple lights; baked: the real candela (only for the shine, the light itself is baked)
   lightIntensity(rec) {
     const s = rec.s || {}; if (!rec.light) return;
+    // hidden strips are never seen shining: all their light is in the stored light
+    if ((this.baked || this.rebaking) && rec.mount === "hidden" || rec.dv.style === "cove" && this.baked) { rec.light.intensity = 0; return; }
     const lm = (s.lm || 0) * (rec.lmScale || 1);
     if (this.baked || this.rebaking) { rec.light.distance = 0; rec.light.decay = 2; rec.light.intensity = (rec.cone ? lm / (2 * Math.PI * (1 - Math.cos(rec.cone))) : lm / (4 * Math.PI)) * rec.f * 0.5; }
     else { rec.light.distance = 9; rec.light.intensity = (s.intensity || 0) * rec.f * 0.6; }
@@ -1284,6 +1367,8 @@ export class AtelierEngine {
           const own = this.bakeMgr.shine(room.id, live), had = !!own.envMap; own.envMap = rec.env.texture; own.envMapIntensity = 1; if (!had) own.needsUpdate = true; o.material = own;
         });
       }
+      // curtains hang in the light of their room too
+      for (const r2 of this.devices.values()) if (r2.window?.panels) { const w0 = r2.window.panels[0], p = w0.getWorldPosition(new THREE.Vector3()), q = w0.parent.quaternion, n = new THREE.Vector3(0, 0, 0.35).applyQuaternion(q); if (!inside([p.x + n.x, p.z + n.z], room.pts) && !inside([p.x - n.x, p.z - n.z], room.pts)) continue; const mm = w0.material, had = !!mm.envMap; mm.envMap = rec.env.texture; mm.envMapIntensity = 1; if (!had) mm.needsUpdate = true; }
       // devices (they carry no stored light, so they can move) stand in the light of their room
       for (const r2 of this.devices.values()) {
         if (!r2.obj || !inside([r2.dv.x, r2.dv.y], room.pts)) continue;
@@ -1341,7 +1426,7 @@ export class AtelierEngine {
     // Lamps then add a soft, capped pool and their warmth on top (see bakeLampCap): more lamps feel cosier, not glaring.
     const LK = this.look, NIGHT = LK.night, mood = this.plan?.settings?.mood ?? 1;
     const Lb = Math.max(0, (0.45 * (mgr.Ebase || 0)) / Math.PI), Lref = Math.sqrt(Lb * Lb + NIGHT * NIGHT);
-    const dayW = (Lb * Lb) / (Lb * Lb + 225), target = (LK.nightKey + (LK.key - LK.nightKey) * dayW) / Lref;
+    const dayW = (Lb * Lb) / (Lb * Lb + 225), target = (LK.nightKey + (LK.key * (this.view === "walk" ? 1 : 1.3) - LK.nightKey) * dayW) / Lref;
     // the strongest a lamp's light can get on a surface (lux): a bright pool near the lamp, softer further away
     mgr.U.bakeLampCap.value = LK.cap * mood;
     // the dark is never pitch black: a soft, slightly cool fill (moonlight and the glow of other rooms) that only
@@ -1351,11 +1436,11 @@ export class AtelierEngine {
     const now = performance.now(), el = Math.min(1, (now - (this._expoT || now)) / 1000); this._expoT = now;
     const ratio = this.expo ? Math.max(target / this.expo, this.expo / target) : 99;
     this.expo = ratio > 4 ? target : this.expo + (target - this.expo) * Math.min(1, el * 1.5);
-    this.renderer.toneMappingExposure = this.expo * (this.plan?.settings?.exposure || 1);
+    this.renderer.toneMappingExposure = this.expo * (this.plan?.settings?.exposure || 1); this.applyShine();
     this._expoMoving = Math.abs(target - this.expo) > target * 0.01;
     if (this._expoMoving) this.dirty = true;
     // where the picture starts to ease off towards white, and the most it can reach, for the stored light and the live sun
-    const exNow = Math.max(1e-6, this.renderer.toneMappingExposure); mgr.U.bakeKnee.value.set(1.35 / exNow, 3.05 / exNow);
+    const exNow = Math.max(1e-6, this.renderer.toneMappingExposure); mgr.U.bakeKnee.value.set(1.25 / exNow, 2.75 / exNow);
     if (this.sunLux != null && this.sun.intensity > 0) this.sun.intensity = Math.min(this.sunLux, 1.9 / exNow);
     // reflections of the sky follow the daylight only (no glare at night)
     this.scene.environmentIntensity = Math.max(0.03, Lb) * 0.9;
@@ -1469,7 +1554,7 @@ export class AtelierEngine {
     // the outdoor panoramas are much brighter than a room, so they are toned down indoors
     if (!this.baked && !this.rebaking) this.scene.environmentIntensity = 0.1 + 0.28 * day;
     this.useSky(kind);
-    if (!this.baked && !this.rebaking) this.renderer.toneMappingExposure = 0.55 + (1 - day) * 0.25;
+    if (!this.baked && !this.rebaking) { this.renderer.toneMappingExposure = 0.55 + (1 - day) * 0.25; this.applyShine(); }
     // without stored light the garden is lit like the rooms (it must not keep the levels of a home shown before)
     if (!this.baked && !this.rebaking) { GARDEN.gEnvK.value = 1; GARDEN.gSunCol.value.copy(this.sun.color).multiplyScalar(this.sun.intensity * 0.5); GARDEN.gFill.value.setRGB(0, 0, 0); }
     this.isDay = day > 0.3;
@@ -1659,7 +1744,7 @@ export class AtelierEngine {
     this.hot = [];
     for (const rec of this.devices.values()) {
       const dv = rec.dv;
-      const y = rec.kind === "light" ? (rec.mount === "ceiling" ? Math.min(CUT + 0.6, this.H - 0.3) : 1.6) : rec.kind === "ac" ? (this.view === "walk" ? this.H - 0.62 : Math.min(CUT + 0.5, this.H - 0.45)) : rec.kind === "curtain" ? 1.6 : rec.kind === "tv" ? 1.4 : rec.kind === "door" || rec.kind === "lock" ? 1.2 : rec.kind === "person" ? 1.9 : 1.0;
+      const y = THINGS[rec.kind] ? (rec.mount === "ceiling" ? (this.view === "walk" ? this.H - 0.3 : CUT + 0.5) : rec.mount === "floor" ? { solar: 1, garage: 1.3, tank: 1.75, mower: 0.4, plantcare: 0.7, appliance: 1.05 }[rec.kind] ?? 0.55 : Math.min(this.view === "walk" ? 9 : CUT + 0.6, (rec.obj?.position.y ?? 1.4) + 0.16)) : rec.kind === "light" ? (rec.mount === "ceiling" ? Math.min(CUT + 0.6, this.H - 0.3) : 1.6) : rec.kind === "ac" ? (this.view === "walk" ? this.H - 0.62 : Math.min(CUT + 0.5, this.H - 0.45)) : rec.kind === "curtain" ? 1.6 : rec.kind === "tv" ? 1.4 : rec.kind === "door" || rec.kind === "lock" ? 1.2 : rec.kind === "person" ? 1.9 : 1.0;
       const top = rec.link ? new THREE.Box3().setFromObject(rec.link).max.y + 0.12 : null;
       this.hot.push({ id: dv.id, kind: rec.kind, entity: dv.entity, name: dv.name, pos: new THREE.Vector3(dv.x, top ?? (this.view === "walk" && rec.kind === "light" ? this.H - 0.3 : y), dv.y), state: stateOf(rec, this.states, this.opts.editing, this.pretends?.get(dv.id)) });
     }

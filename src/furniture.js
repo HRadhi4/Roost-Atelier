@@ -271,18 +271,12 @@ function bed(o) {
 }
 function nightstand(o) { const g = new THREE.Group(), wd = wood(o.wood || "walnut"); B(g, o.w, 0.42, o.d, 0.015, wd, 0, 0.12, 0); legs(g, o.w, o.d, 0.12, 0.04, metal("#1B1B1F"), 0.01); B(g, o.w - 0.04, 0.16, 0.01, 0.003, wood(o.wood || "walnut", "#cfc7bb"), 0, 0.33, o.d / 2); const lamp = C(g, 0.09, 0.11, 0.16, solid("#F3EBDD", { rough: 0.9, emissive: "#FFD9A0", emissiveIntensity: 0 }), 0.04, 0.72, -0.04, 24); lamp.material = lamp.material.clone(); lamp.name = "glow"; C(g, 0.05, 0.06, 0.18, solid("#C9B79C", { rough: 0.4, clear: 0.6 }), 0.04, 0.54, -0.04); return g; }
 function wardrobe(o) {
-  // a plinth, framed doors with a sunk panel each (shaker style), round knobs, and a slim cornice on top
-  const g = new THREE.Group(), wd = wood(o.wood || "white"), kn = brass();
-  B(g, o.w - 0.04, 0.08, o.d - 0.05, 0.004, wd, 0, 0, -0.01); B(g, o.w, o.h - 0.12, o.d, 0.008, wd, 0, 0.08, 0); B(g, o.w + 0.03, 0.04, o.d + 0.02, 0.01, wd, 0, o.h - 0.04, 0.005);
-  const n = Math.max(2, Math.round(o.w / 0.5)), dw = o.w / n, dh = o.h - 0.16, z = o.d / 2;
-  for (let i = 0; i < n; i++) {
-    const x = -o.w / 2 + (i + 0.5) * dw;
-    B(g, dw - 0.006, dh, 0.018, 0.003, wd, x, 0.1, z + 0.009);
-    // the frame round the sunk panel
-    for (const sx of [-1, 1]) B(g, 0.07, dh - 0.02, 0.01, 0.003, wd, x + sx * (dw / 2 - 0.04), 0.11, z + 0.022);
-    for (const y of [0.11, 0.1 + dh - 0.08, 0.1 + dh * 0.42]) B(g, dw - 0.02, 0.07, 0.01, 0.003, wd, x, y, z + 0.022);
-    const k = mesh(new THREE.SphereGeometry(0.016, 14, 10), kn, x + (i % 2 ? -1 : 1) * (dw / 2 - 0.04), 0.1 + dh * 0.46, z + 0.045); g.add(k);
-  }
+  // a plinth, tall framed doors with bar handles over two drawers, and a slim cornice on top
+  const g = new THREE.Group(), wd = wood(o.wood || "white"), hm = o.metal ? metal(o.metal, 0.35) : brass(), z = o.d / 2;
+  B(g, o.w - 0.04, 0.07, o.d - 0.07, 0.004, wd, 0, 0, -0.02); B(g, o.w, o.h - 0.11, o.d - 0.02, 0.005, wd, 0, 0.07, -0.01); B(g, o.w + 0.03, 0.035, o.d + 0.03, 0.01, wd, 0, o.h - 0.035, 0.005);
+  const n = Math.max(2, Math.round(o.w / 0.48)), dw = o.w / n, y0 = 0.08, dr = 0.4, dh = o.h - 0.125 - y0 - dr;
+  for (let i = 0; i < n; i++) front(g, dw - 0.005, dh, wd, -o.w / 2 + (i + 0.5) * dw, y0 + dr, z, { side: i % 2 ? -1 : 1, hm, frame: 0.065, handle: "mid" });
+  const m = Math.max(1, Math.round(o.w / 0.95)), rw = o.w / m; for (let i = 0; i < m; i++) for (let k = 0; k < 2; k++) front(g, rw - 0.005, dr / 2 - 0.005, wd, -o.w / 2 + (i + 0.5) * rw, y0 + k * (dr / 2), z, { handle: "h", hm, frame: 0.045 });
   return g;
 }
 function dresser(o) {
@@ -346,7 +340,7 @@ function front(g, w, h, mat, x, y, z, { handle = "v", side = 1, hm = brass(), fr
     for (const yy of [y, y + h - frame]) B(g, w - frame * 2, frame, 0.008, 0.002, mat, x, yy, z + 0.01);
   }
   if (!handle) return;
-  const L = handle === "h" ? Math.min(0.22, w * 0.45) : Math.min(0.2, h * 0.4), hx = handle === "h" ? x : x + side * (w / 2 - frame / 2), hy = handle === "h" ? y + h - (h > 0.2 ? frame / 2 : h / 2) : handle === "low" ? y + 0.06 + L / 2 : y + h - 0.06 - L / 2;
+  const L = handle === "h" ? Math.min(0.22, w * 0.45) : Math.min(0.2, h * 0.4), hx = handle === "h" ? x : x + side * (w / 2 - frame / 2), hy = handle === "h" ? y + h - (h > 0.2 ? frame / 2 : h / 2) : handle === "low" ? y + 0.06 + L / 2 : handle === "mid" ? y + h * 0.42 : y + h - 0.06 - L / 2;
   const bar = mesh(new THREE.CylinderGeometry(0.006, 0.006, L, 10), hm, hx, hy, z + 0.044); if (handle === "h") bar.rotation.z = Math.PI / 2; g.add(bar);
   for (const s of [-1, 1]) { const p = mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.034, 8), hm, hx + (handle === "h" ? s * L * 0.36 : 0), hy + (handle === "h" ? 0 : s * L * 0.36), z + 0.027); p.rotation.x = Math.PI / 2; g.add(p); }
 }
