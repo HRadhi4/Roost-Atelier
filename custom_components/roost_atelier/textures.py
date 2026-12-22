@@ -23,6 +23,7 @@ TEXTURES = {
     "laminate_floor_02", "wood_floor", "herringbone_parquet", "large_floor_tiles_02", "marble_01",
     "wood_planks", "leafy_grass", "white_plaster_02", "patterned_paving_02", "rough_linen",
     "oak_veneer_01", "walnut_veneer", "plywood", "wood_table_001", "fabric_leather_02", "painted_plaster_wall", "marble_tiles",
+    "curly_teddy_natural", "long_white_tiles",
 }
 MAPS = {"diff": "diff", "nor": "nor_gl", "rough": "rough", "disp": "disp"}
 NAME = re.compile(r"^[a-z0-9_]+$")

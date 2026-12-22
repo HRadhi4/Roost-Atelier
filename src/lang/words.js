@@ -124,5 +124,13 @@ const NEW = {
   "Running": ["يعمل", "En marcha", "Работает", "运行中"],
   "Finished": ["انتهى", "Terminado", "Готово", "已完成"],
   "Breeze in the garden and curtains": ["نسيم في الحديقة والستائر", "Brisa en el jardín y las cortinas", "Ветерок в саду и шторах", "花园与窗帘的微风"],
+  "Classic buttoned sofa": ["كنبة كلاسيكية مبطّنة", "Sofá clásico capitoné", "Классический стёганый диван", "经典拉扣沙发"],
+  "Carved palace sofa": ["كنبة ملكية منقوشة", "Sofá palaciego tallado", "Резной дворцовый диван", "雕花宫廷沙发"],
+  "Classic armchair": ["كرسي كلاسيكي بذراعين", "Butaca clásica", "Классическое кресло", "经典扶手椅"],
+  "Carved chair": ["كرسي منقوش", "Silla tallada", "Резной стул", "雕花椅"],
+  "Steel and wood shelves": ["أرفف حديد وخشب", "Estantería de acero y madera", "Стеллаж из стали и дерева", "钢木置物架"],
+  "Shelves with drawers": ["أرفف بأدراج", "Estantería con cajones", "Стеллаж с ящиками", "带抽屉置物架"],
+  "Classic bedside table": ["طاولة سرير كلاسيكية", "Mesita de noche clásica", "Классическая тумбочка", "经典床头柜"],
+  "Small things on the furniture": ["تحف صغيرة على الأثاث", "Detalles sobre los muebles", "Мелочи на мебели", "家具上的小摆件"],
 };
 for (const [en, [ar, es, ru, zh]] of Object.entries(NEW)) { AR_MORE[en] ??= ar; ES[en] ??= es; RU[en] ??= ru; ZH[en] ??= zh; }

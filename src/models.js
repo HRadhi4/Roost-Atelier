@@ -18,6 +18,7 @@ export const FURNITURE = {
   sideboard: ["modern_wooden_cabinet", 0], tv_unit: ["modern_wooden_cabinet", 0], cube_shelf: ["wooden_display_shelves_01", -90],
   outdoor_dining: ["outdoor_table_chair_set_01", 0],
   // real products scanned by Amazon (Amazon Berkeley Objects, CC BY 4.0)
+  classic_sofa: ["sofa_02", 0], carved_sofa: ["sofa_03", 0], classic_armchair: ["ArmChair_01", 0], classic_chair: ["GreenChair_01", 0], steel_shelves: ["steel_frame_shelves_01", 0], shelf_drawers: ["drawer_cabinet", 0], classic_nightstand: ["ClassicNightstand_01", 0], wall_clock: ["wall_clock", 0], vase: ["ceramic_vase_02", 0],
   sofa: ["abo_B07QFP4ZN5", 0], sofa_l: ["abo_B07BWK59ND", 0],
   dresser: ["abo_B075YZ16V7", 0], bar_stool: ["abo_B07TXPXV12", 0],
   office_chair: ["abo_B082BLFMRC", 0], desk: ["abo_B07B7DL32P", 0],

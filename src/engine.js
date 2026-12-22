@@ -45,6 +45,8 @@ import { walls, openingsOn, centroid, inside, planBounds, bounds, ROOM_TYPES, ne
 import { floorMaterial, wallMaterial, featureMaterial, solid, wood, glass, metal, fabric, onTextures, terraceMaterial } from "./materials.js";
 import { build as buildItem, dims, DEVICE_LOOKS } from "./furniture.js";
 import { modelCopy, fitPiece, FURNITURE } from "./models.js";
+import { styleItem, STYLED } from "./styling.js";
+import { Walker, EYE } from "./walk.js";
 import { wallNudge, curtainSolids, solidNudge } from "./collide.js";
 import { deviceKind, lightLook, stateOf, kelvinToHex, pretendNext, THINGS } from "./devices.js";
 import { t as tr } from "./i18n.js";
@@ -290,15 +292,18 @@ export class AtelierEngine {
     this.renderer.domElement.addEventListener("pointerup", (e) => this.pointerUp(e));
     this.renderer.domElement.addEventListener("pointermove", (e) => this.walkLook(e));
     // arrow keys (or W A S D) walk through the home; only after the 3D view was used, so they don't steal keys elsewhere
-    this.keys = new Set(); this._fc = 0;
-    const WK = { ArrowUp: "f", KeyW: "f", ArrowDown: "b", KeyS: "b", ArrowLeft: "l", KeyA: "l", ArrowRight: "r", KeyD: "r" };
+    this.keys = new Set(); this._fc = 0; this.walker = new Walker(this);
+    // the wheel takes a step forward or back
+    this._wh = (e) => { if (this.view !== "walk") return; e.preventDefault(); this.tween = null; this.walker.path = null; this.walker.push = Math.max(-1.6, Math.min(1.6, this.walker.push - Math.sign(e.deltaY) * Math.min(0.5, Math.abs(e.deltaY) * 0.005))); this.request(true); };
+    this.renderer.domElement.addEventListener("wheel", this._wh, { passive: false });
+    const WK = { ArrowUp: "f", KeyW: "f", ArrowDown: "b", KeyS: "b", ArrowLeft: "l", KeyQ: "l", ArrowRight: "r", KeyE: "r", KeyA: "sl", KeyD: "sr", ShiftLeft: "run", ShiftRight: "run" };
     this._kd = (e) => {
       const k = WK[e.code]; if (!k || this.view !== "walk" || !this.kbActive || !this.alive || !this.host.isConnected) return;
       if (e.composedPath().some((n) => n.matches?.("input,select,textarea,[contenteditable]"))) return;
-      e.preventDefault(); if (!this.keys.has(k)) { this.keys.add(k); this.interacting(true); this.request(true); }
+      e.preventDefault(); if (!this.keys.has(k)) { this.keys.add(k); this.tween = null; this.request(true); }
     };
-    this._ku = (e) => { const k = WK[e.code]; if (!k || !this.keys.delete(k)) return; if (!this.keys.size) this.interacting(false); };
-    this._blur = () => { if (this.keys.size) { this.keys.clear(); this.interacting(false); } };
+    this._ku = (e) => { const k = WK[e.code]; if (k) this.keys.delete(k); };
+    this._blur = () => this.keys.clear();
     this._pd = (e) => { this.kbActive = e.composedPath().includes(this.renderer.domElement); };
     window.addEventListener("keydown", this._kd); window.addEventListener("keyup", this._ku); window.addEventListener("blur", this._blur); window.addEventListener("pointerdown", this._pd, true);
     this._t = performance.now();
@@ -343,7 +348,8 @@ export class AtelierEngine {
     this.busy = on; this.photo?.stop();
     clearTimeout(this._idle);
     // while moving: lower resolution and no soft shadows or glow; the full picture returns when still
-    if (on) { if (!this.lowRes) { this.lowRes = true; this.fx(false); this.resize(); } }
+    // (a strong graphics card that keeps up shows the full picture all the time, so nothing changes as you start to move)
+    if (on) { if (!this.lowRes && !(this.quality === "high" && (this._ft || 16) < 27 && !this._weak)) { this.lowRes = true; this.fx(false); this.resize(); } }
     else this._idle = setTimeout(() => { this.lowRes = false; this.fx(true); this.resize(); if (this.opts.photo) this.startPhoto(); }, 250);
   }
   fx(on) { if (this.ao) { this.ao.enabled = on; this.renderPass.enabled = !on; } if (this.glow) this.glow.enabled = on; this.request(false);
@@ -359,7 +365,7 @@ export class AtelierEngine {
     if (this.tween) this.stepTween(Math.min(0.25, raw));
     const damping = this.controls.enabled && this.controls.update();
     if (this.anims.size) { for (const a of [...this.anims]) if (a(dt) === false) this.anims.delete(a); this.dirty = true; }
-    if (this.view === "walk" && this.keys.size) this.stepWalk(dt);
+    if (this.view === "walk" && !this.tween) this.walker.step(raw, this.keys); else if (this.walker.moving) this.walker.stop();
     // the light mix only changes when something changes; otherwise it is checked twice a second
     if (this.baked && (this.dirty || damping || this.anims.size || this.tween || this.keys.size || this._expoMoving || now - (this._wT || 0) > 500)) { this._wT = now; this.bakeWeights(dt); }
     if (this.photo?.active) { try { this.photo.step(); } catch (err) { console.warn("Roost Atelier photo mode:", err); this.photo.stop(); this.opts.photo = false; this.emit("photo", { progress: -2, error: String(err?.message || err) }); } return; }
@@ -376,7 +382,8 @@ export class AtelierEngine {
     else if (gap < 120) {
       this._ft = this._ft ? this._ft * 0.9 + gap * 0.1 : gap;
       if (++this._fc % 30 === 0) {
-        if (this._ft > 40 && (this.scale || 1) > 0.5) { this.scale = Math.max(0.5, (this.scale || 1) * 0.85); this.resize(); }
+        if (this._ft > 33 && this.busy && !this.lowRes) { this._weak = true; this.lowRes = true; this.fx(false); this.resize(); }
+        else if (this._ft > 40 && (this.scale || 1) > 0.5) { this.scale = Math.max(0.5, (this.scale || 1) * 0.85); this.resize(); }
         else if (this._ft < 21 && (this.scale || 1) < 1) { this.scale = Math.min(1, (this.scale || 1) / 0.85); this.resize(); }
       }
     }
@@ -553,7 +560,7 @@ export class AtelierEngine {
     for (const p of rec.people || []) { this.devG.remove(p); this.free(this.collect(p, new Set())); }
     if (rec.lip) { this.ceilings.remove(rec.lip); this.free(this.collect(rec.lip, new Set())); }
     if (rec.light) { this.scene.remove(rec.light); if (rec.light.target) this.scene.remove(rec.light.target); rec.light.dispose?.(); }
-    for (const k of ["r", "a", "f", "l", "t", "v"]) { const fn = this._anim?.[k + id]; if (fn) { this.anims.delete(fn); delete this._anim[k + id]; } }
+    for (const k of ["r", "a", "f", "l", "t", "v", "u", "q"]) { const fn = this._anim?.[k + id]; if (fn) { this.anims.delete(fn); delete this._anim[k + id]; } }
     rec.obj?.traverse((o) => { if (o.material) { this._shining?.delete(o.material); this._airy?.delete(o.material); } });
     this.devices.delete(id); this.pretends?.delete(id);
   }
@@ -804,7 +811,9 @@ export class AtelierEngine {
     mergeParts(g);
     Object.assign(g.userData, { item: it.id, w: d.w, d: d.d, h: d.h, color: it.color, look: [it.wood, it.metal, it.mat, it.toCeiling, it.real].join("|"), H });
     this.items.add(g);
-    if ((SKINS[it.kind] || (FURNITURE[it.kind] && it.real !== false)) && this.quality !== "low") this.skinItem(g, it, d);
+    if ((SKINS[it.kind] || (FURNITURE[it.kind] && it.real !== false && !(it.kind === "vase" && it.color))) && this.quality !== "low") this.skinItem(g, it, d);
+    // the small things that stand on it
+    if (STYLED.has(it.kind) && this.quality !== "low" && this.plan?.settings?.styled !== false) styleItem(it, this.floor).then((q) => { if (!q || !g.parent || g.children.some((c) => c.name === "styling")) return; g.add(q); this.shadowsDirty = true; this.reflectSoon(1200); this.request(true); }).catch(() => {});
   }
   // plants: a real scanned plant is shown; the simple one stays underneath (hidden) so the stored light is the same
   // on every screen, and the real one takes its light from it
@@ -819,7 +828,7 @@ export class AtelierEngine {
       if (m) m.rotation.y = ((it.id.length * 37) % 360) * (Math.PI / 180);
     }
     if (!m || !g.parent || g.children.some((c) => c.userData.skin)) return;
-    g.traverse((o) => { if (o.isMesh) o.visible = false; });
+    g.traverse((o) => { if (o.isMesh && !o.userData.styled) o.visible = false; });
     m.userData.skin = true; m.traverse((o) => { if (o.isMesh) Object.assign(o.userData, { noBake: true, skin: true, item: it.id }); });
     g.add(m);
     if (this.baked) this.bakeMgr.applySkin(m, g);
@@ -1214,9 +1223,11 @@ export class AtelierEngine {
       let moving = false;
       for (const p of rec.people) {
         const g = p.userData.goal; if (!g || !p.visible) continue;
-        const dx = g[0] - p.position.x, dz = g[1] - p.position.z, d = Math.hypot(dx, dz); if (d < 0.01) continue;
-        const k = Math.min(1, dt * 4); p.position.x += dx * k; p.position.z += dz * k; moving = true;
-        if (d > 0.05) p.rotation.y = Math.atan2(dx, dz);
+        const dx = g[0] - p.position.x, dz = g[1] - p.position.z, d = Math.hypot(dx, dz), U = p.userData, want = d < 0.03 ? 0 : Math.min(1.5, 0.35 + d * 1.4); U.sp = (U.sp || 0) + (want - (U.sp || 0)) * (1 - Math.exp(-dt * 5));
+        if (d >= 0.03) { const st = Math.min(d, U.sp * dt); p.position.x += (dx / d) * st; p.position.z += (dz / d) * st; if (d > 0.06) { const a = Math.atan2(dx, dz) - p.rotation.y; p.rotation.y += Math.atan2(Math.sin(a), Math.cos(a)) * (1 - Math.exp(-dt * 6)); } }
+        U.ph = (U.ph || 0) + (U.sp * dt * Math.PI) / 0.62; const sw = Math.min(1, U.sp / 1.1) * 0.55, limb = (n) => p.getObjectByName(n);
+        for (const [n, q] of [["legL", 1], ["legR", -1], ["armL", -0.75], ["armR", 0.75]]) { const o = limb(n); if (o) o.rotation.x = Math.sin(U.ph) * sw * q; }
+        if (d < 0.03 && U.sp < 0.02) continue; moving = true;
       }
       this.shadowsDirty = true;
       return moving;
@@ -1311,19 +1322,19 @@ export class AtelierEngine {
       } else if (rec.kind === "curtain" && rec.window) {
         rec.window.target = s.open; this.animate(`c${rec.dv.id}`, (dt) => { const w = rec.window; w.open = spring(w, "o", w.open, w.target, dt, 5, 4.2); for (const p of w.panels) { const sc = 0.24 + 0.76 * (1 - w.open); p.scale.x = sc; p.position.x = p.userData.side * (w.width / 4) * (1 - sc) * 1.05; } this.shadowsDirty = true; return w.open !== w.target; });
       } else if ((rec.kind === "door" || rec.kind === "lock") && rec.door) {
-        const target = s.open ? 1.4 : 0;
+        rec.sOpen = !!s.open; const target = s.open ? 1.4 : 0;
         this.animate(`d${rec.dv.id}`, (dt) => { let done = true; rec.door.traverse((o) => { if (o.name !== "leaf") return; const tgt = target * o.userData.side * o.userData.swing; const nx = spring(o.userData, "r", o.rotation.y, tgt, dt, 13, 5.6); o.rotation.y = nx; if (Math.abs(tgt - nx) > 0.001) done = false; }); this.shadowsDirty = true; return !done; });
       } else if (rec.kind === "ac") {
         rec.air.pts.visible = s.on;
         const led = rec.obj.getObjectByName("glow"); if (led) this.shine(led.material, s.on ? 2 : 0); this.airy(rec.obj);
         if (s.on) this.animate(`a${rec.dv.id}`, (dt) => this.stepAir(rec, dt)); else this.anims.delete(this._anim?.[`a${rec.dv.id}`]);
-        const louver = rec.obj.getObjectByName("louver"); if (louver) louver.rotation.x = s.on ? 0.7 : 0;
+        const louver = rec.obj.getObjectByName("louver"); if (louver) this.animate(`u${rec.dv.id}`, (dt) => { louver.rotation.x = spring(louver.userData, "x", louver.rotation.x, s.on ? 0.7 : 0, dt, 9, 5.6); return louver.rotation.x !== (s.on ? 0.7 : 0); });
       } else if (rec.kind === "tv" && rec.screen) {
-        this.shine(rec.screen.material, s.on ? 0.85 : 0);
+        { const sm = rec.screen.material, a0 = this._shining?.get(sm) || 0, a1 = s.on ? 0.85 : 0; if (this._instant || a0 === a1) this.shine(sm, a1); else { let q = 0; this.animate(`q${rec.dv.id}`, (dt) => { q = Math.min(1, q + dt / (s.on ? 0.7 : 0.25)); this.shine(sm, a0 + (a1 - a0) * (s.on ? q * q * (3 - 2 * q) : 1 - (1 - q) ** 2)); return q < 1; }); this.shine(sm, a0 + 0.001); } }
         if (s.on) this.animate(`t${rec.dv.id}`, (dt) => { this._tvT = (this._tvT || 0) + dt * 0.3; if (((this._tvF = (this._tvF || 0) + 1) % 6) === 0) this.paintTv(this._tvT); return this.states && rec.screen.material.emissiveIntensity > 0; });
       } else if (rec.kind === "fan") {
         const spin = rec.obj.getObjectByName("spin");
-        if (s.on && spin) this.animate(`f${rec.dv.id}`, (dt) => { spin.rotation.y += dt * 6 * (s.speed || 0.7); return rec.key === key; });
+        if (spin) this.animate(`f${rec.dv.id}`, (dt) => { const want = s.on ? 11 * (0.25 + (s.speed || 0.7)) : 0; rec.w = (rec.w || 0) + (want - (rec.w || 0)) * (1 - Math.exp(-dt * (s.on ? 1.1 : 0.55))); spin.rotation.y += dt * rec.w; return s.on ? rec.key === key : rec.w > 0.03; });
       } else if (rec.kind === "vacuum") { this.animate(`v${rec.dv.id}`, this.roam(rec, s.on, 0.28));
       } else if (rec.kind === "person") { rec.obj.visible = s.on; this.shadowsDirty = true; }
       else if (rec.kind === "radar") this.placePeople(rec, s.people || []);
@@ -1341,7 +1352,7 @@ export class AtelierEngine {
     rec.light.color.copy(col);
     const glows = [...(rec.linkGlows || [])]; rec.obj.traverse((o) => { if (o.name === "glow") glows.push(o); });
     this.animate(`l${rec.dv.id}`, (dt) => {
-      rec.f += (target - rec.f) * Math.min(1, dt * 7); if (Math.abs(rec.f - target) < 0.01) rec.f = target;
+      rec.f += (target - rec.f) * (1 - Math.exp(-dt * (s.on ? 8 : 5))); if (Math.abs(rec.f - target) < 0.01) rec.f = target;
       this.lightIntensity(rec);
       for (const gw of glows) { gw.material.emissive.copy(col); this.shine(gw.material, rec.f > 0.01 ? 2.1 * Math.max(0.15, rec.f) : 0); }
       return rec.f !== target;
@@ -1404,6 +1415,11 @@ export class AtelierEngine {
       }
       // curtains hang in the light of their room too
       for (const r2 of this.devices.values()) if (r2.window?.panels) { const w0 = r2.window.panels[0], p = w0.getWorldPosition(new THREE.Vector3()), q = w0.parent.quaternion, n = new THREE.Vector3(0, 0, 0.35).applyQuaternion(q); if (!inside([p.x + n.x, p.z + n.z], room.pts) && !inside([p.x - n.x, p.z - n.z], room.pts)) continue; const mm = w0.material, had = !!mm.envMap; mm.envMap = rec.env.texture; mm.envMapIntensity = 1; (this._roomLit ||= new Set()).add(mm); if (!had) mm.needsUpdate = true; }
+      // the small things on the furniture
+      for (const g of this.items.children) {
+        const st = g.children.find((c) => c.name === "styling"); if (!st || !inside([g.position.x, g.position.z], room.pts)) continue;
+        st.traverse((o) => { if (!o.isMesh || Array.isArray(o.material)) return; const base = o.userData.roomless || o.material; o.userData.roomless = base; const key = `${room.id}|${base.uuid}`; let m = (this._devLit ||= new Map()).get(key); if (!m) { m = base.clone(); m.userData.keep = true; this._devLit.set(key, m); } const had = !!m.envMap; m.envMap = rec.env.texture; m.envMapIntensity = 1; (this._roomLit ||= new Set()).add(m); if (!had) m.needsUpdate = true; o.material = m; });
+      }
       // devices (they carry no stored light, so they can move) stand in the light of their room
       for (const r2 of this.devices.values()) {
         if (!r2.obj || !inside([r2.dv.x, r2.dv.y], room.pts)) continue;
@@ -1633,7 +1649,7 @@ export class AtelierEngine {
       const [x, y] = centroid(room.pts), bb = room.pts;
       const far = bb.reduce((m, p) => (Math.hypot(p[0] - x, p[1] - y) > Math.hypot(m[0] - x, m[1] - y) ? p : m), bb[0]);
       // eye level, looking straight ahead so walls stay upright like in a professional interior photo
-      pos = new THREE.Vector3(x + (far[0] - x) * 0.72, 1.35, y + (far[1] - y) * 0.72); target = new THREE.Vector3(x - (far[0] - x) * 0.4, 1.35, y - (far[1] - y) * 0.4); fov = 60;
+      pos = new THREE.Vector3(x + (far[0] - x) * 0.72, EYE, y + (far[1] - y) * 0.72); target = new THREE.Vector3(x - (far[0] - x) * 0.4, EYE - 0.14, y - (far[1] - y) * 0.4); fov = 60;
     } else if (close && walkRoom && view === "3d") {
       // one room close up, seen from the same angle as the whole home (so the dashboard can zoom from one to the other)
       const rb = bounds(walkRoom.pts), [rx, ry] = [(rb.x0 + rb.x1) / 2, (rb.y0 + rb.y1) / 2];
@@ -1650,7 +1666,7 @@ export class AtelierEngine {
     return { pos, target, fov, room };
   }
   frame(view, instant = false) {
-    this.view = view;
+    this.view = view; this.walker?.stop();
     const { pos, target, fov, room } = this.pose(view, this.walkRoom);
     if (view === "walk" && room) { this.walkRoomId = room.id; this.kbActive = true; }
     this.controls.enabled = view !== "walk";
@@ -1660,7 +1676,7 @@ export class AtelierEngine {
     // seen from above, one finger or the left button moves the plan around (there is nothing to turn)
     this.controls.mouseButtons.LEFT = view === "top" ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
     this.controls.touches.ONE = view === "top" ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
-    this.tweenTo(pos, target, fov, instant ? 0 : 0.9);
+    this.tweenTo(pos, target, fov, instant ? 0 : 1.15);
     this.applyWalls();
     if (this.devices.size) this.updateHot();
     this.emit("view", view);
@@ -1676,41 +1692,33 @@ export class AtelierEngine {
     this.request(true);
     if (tw.t >= 1) this.tween = null;
   }
-  // one step of walking with the keys; walls and closed doors stop you
-  stepWalk(dt) {
-    const k = this.keys, fast = 1.4, turn = (k.has("l") ? 1 : 0) - (k.has("r") ? 1 : 0), go = (k.has("f") ? 1 : 0) - (k.has("b") ? 1 : 0);
-    if (this.tween) this.tween = null;
-    const dir = new THREE.Vector3().subVectors(this.controls.target, this.camera.position);
-    if (turn) dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), turn * 1.7 * dt);
-    if (go) {
-      const flat = new THREE.Vector3(dir.x, 0, dir.z).normalize().multiplyScalar(go), step = fast * dt;
-      this._walkRay ||= new THREE.Raycaster();
-      const from = new THREE.Vector3(this.camera.position.x, 1.0, this.camera.position.z);
-      this._walkRay.set(from, flat); this._walkRay.far = step + 0.3;
-      const hit = this._walkRay.intersectObjects([this.wallsG], true).some((h) => { let o = h.object; while (o) { if (!o.visible) return false; o = o.parent; } return !h.object.material?.transparent; });
-      if (!hit) this.camera.position.addScaledVector(flat, step);
-    }
-    this.controls.target.copy(this.camera.position).add(dir); this.camera.lookAt(this.controls.target);
-    const room = this.roomOf(this.camera.position); if (room && room !== this.walkRoomId) { this.walkRoomId = room; this.walkRoom = this.floor.rooms.find((r) => r.id === room); }
-    this.request(true);
-  }
   home() { this.userMoved = false; this.frame(this.view === "walk" ? "3d" : this.view || "3d"); }
-  // walk to a spot (from a tap on the plan), still looking the same way
+  // walk to a spot (from a tap on the plan or on the floor): on foot, round what is in the way
   walkToPoint(x, y) {
-    const room = this.floor?.rooms.find((r) => inside([x, y], r.pts)); if (!room) return false;
-    const dir = new THREE.Vector3().subVectors(this.controls.target, this.camera.position), to = new THREE.Vector3(x, 1.35, y);
-    this.walkRoomId = room.id; this.walkRoom = room; this.kbActive = true;
-    this.tweenTo(to, to.clone().add(dir), this.camera.fov, 0.7); this.updateHot(); return true;
+    const room = this.floor?.rooms.find((r) => inside([x, y], r.pts)); if (!room) return false; this.kbActive = true; this.tween = null;
+    this.touchMark(new THREE.Vector3(x, 0.012, y), null);
+    if (this.walker.goTo(x, y)) return true;
+    // no way on foot (another part of the home): straight there
+    this.walker.stop(); const dir = new THREE.Vector3().subVectors(this.controls.target, this.camera.position), to = new THREE.Vector3(x, EYE, y);
+    this.walkRoomId = room.id; this.walkRoom = room; this.tweenTo(to, to.clone().add(dir), this.camera.fov, 1.1); this.updateHot(); return true;
   }
-  walkTo(roomId) { this.walkRoom = this.floor.rooms.find((r) => r.id === roomId); this.frame("walk"); }
+  // another room: on foot when you are already inside
+  walkTo(roomId) {
+    const room = this.floor.rooms.find((r) => r.id === roomId); if (!room) return;
+    if (this.view === "walk" && !this.tween) { const { pos, target } = this.pose("walk", room); if (this.walker.goTo(pos.x, pos.z, Math.atan2(target.x - pos.x, target.z - pos.z))) { this.emit("view", "walk"); return; } }
+    this.walkRoom = room; this.frame("walk");
+  }
   walkLook(e) {
     if (this.view !== "walk" || !this._drag) return;
     const dx = e.clientX - this._drag.x, dy = e.clientY - this._drag.y; this._drag.x = e.clientX; this._drag.y = e.clientY; this._drag.moved += Math.abs(dx) + Math.abs(dy);
-    const dir = new THREE.Vector3().subVectors(this.controls.target, this.camera.position);
-    const sph = new THREE.Spherical().setFromVector3(dir); sph.theta -= dx * 0.005; sph.phi = Math.max(0.6, Math.min(2.4, sph.phi - dy * 0.004));
-    this.controls.target.copy(this.camera.position).add(new THREE.Vector3().setFromSpherical(sph)); this.camera.lookAt(this.controls.target);
-    if (!this.lowRes) this.interacting(true);
-    this.request(true);
+    if (this._drag.moved < 5) return; this.tween = null; this.walker.turn(dx, dy);
+  }
+  // a soft ring where you touched: on the floor, or flat on whatever you pressed
+  touchMark(p, n, color = "#ffffff") {
+    const m = new THREE.Mesh(this._ringGeo ||= new THREE.RingGeometry(0.82, 1, 56), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide })); m.raycast = () => {};
+    m.position.copy(p); if (n) { m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n); m.position.addScaledVector(n, 0.006); } else m.rotation.x = -Math.PI / 2;
+    this.airy(m); this.scene.add(m); let t = 0; const R = n ? 0.075 : 0.24;
+    this.animate(`m${(this._mark = (this._mark || 0) + 1)}`, (dt) => { t += dt / 0.65; const k = 1 - (1 - Math.min(1, t)) ** 3; m.scale.setScalar(R * (0.25 + 0.75 * k)); m.material.opacity = 0.6 * (1 - Math.min(1, t)) ** 1.4; if (t < 1) return true; this.scene.remove(m); this._airy?.delete(m.material); m.material.dispose(); return false; });
   }
 
   // ---------------------------------------------------------------- tapping things
@@ -1718,15 +1726,15 @@ export class AtelierEngine {
   pointerUp(e) {
     clearTimeout(this._holdT);
     const d = this._drag; this._drag = null;
-    if (this.view === "walk" && d && d.moved > 6) this.interacting(false);
+    this.walker.letGo();
     if (this._held) { this._held = false; return; }
     if (!d || d.moved > 8 || performance.now() - d.t > 500) return;
     const hit = this.pick(e);
-    if (hit?.opening) { this.swingOpening(hit.group); return; }
+    if (hit?.opening) { this.touchMark(hit.point, hit.normal); this.swingOpening(hit.group); return; }
+    if (hit?.device) this.touchMark(hit.point || this.devices.get(hit.device)?.obj?.position, hit.normal);
     if (hit) this.emit("tap", hit);
     if (this.view === "walk" && hit?.room && !hit.device) {
-      const p = hit.point, dir = new THREE.Vector3().subVectors(this.controls.target, this.camera.position);
-      const to = new THREE.Vector3(p.x, 1.35, p.z); this.tweenTo(to, to.clone().add(dir), this.camera.fov, 0.7);
+      this.walkToPoint(hit.point.x, hit.point.z);
     }
   }
   // a door or window opened or closed by hand (only on this screen, nothing is saved)
@@ -1752,26 +1760,27 @@ export class AtelierEngine {
     for (const h of hits) {
       let o = h.object; while (o && !o.userData.device && !o.userData.item && !o.userData.room && !o.userData.opening) o = o.parent;
       if (!o) continue;
-      if (o.userData.device) return { device: o.userData.device, point: h.point };
+      const nn = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : null; if (nn && nn.dot(ray.ray.direction) > 0) nn.negate();
+      if (o.userData.device) return { device: o.userData.device, point: h.point, normal: nn };
       if (o.userData.opening) {
         // walking round the home, a door or window opens and closes by hand: the glass and frame of a window (its
         // curtain still switches the curtain), or a door with no device behind it
         const byHand = this.view === "walk" && (!this.opts.editing || this.testing);
         const curtain = [...this.devices.values()].find((x) => x.window?.panels?.includes(h.object));
-        if (curtain) return { device: curtain.dv.id, point: h.point };
-        if (byHand && (o.getObjectByName("sash") || o.getObjectByName("slideL"))) return { opening: o.userData.opening, group: o, point: h.point };
-        const rec = [...this.devices.values()].find((x) => x.door === o || x.window?.panels?.[0]?.parent === o); if (rec) return { device: rec.dv.id, point: h.point };
-        if (byHand && (o.getObjectByName("leaf") || o.getObjectByName("sash") || o.getObjectByName("slideL"))) return { opening: o.userData.opening, group: o, point: h.point };
+        if (curtain) return { device: curtain.dv.id, point: h.point, normal: nn };
+        if (byHand && (o.getObjectByName("sash") || o.getObjectByName("slideL"))) return { opening: o.userData.opening, group: o, point: h.point, normal: nn };
+        const rec = [...this.devices.values()].find((x) => x.door === o || x.window?.panels?.[0]?.parent === o); if (rec) return { device: rec.dv.id, point: h.point, normal: nn };
+        if (byHand && (o.getObjectByName("leaf") || o.getObjectByName("sash") || o.getObjectByName("slideL"))) return { opening: o.userData.opening, group: o, point: h.point, normal: nn };
         continue;
       }
       if (o.userData.item) {
         // a piece of furniture a device belongs to switches that device (while editing, it is picked as furniture)
         const live = !this.opts.editing || this.testing;
         const ln = live && [...this.devices.values()].find((x) => x.dv.item === o.userData.item && x.dv.tapItem !== false);
-        if (ln) return { device: ln.dv.id, point: h.point };
-        const sc = [...this.devices.values()].find((x) => !x.dv.item && x.screen && x.screen.parent?.parent === o.parent?.parent); if (sc) return { device: sc.dv.id, point: h.point }; return { item: o.userData.item, point: h.point };
+        if (ln) return { device: ln.dv.id, point: h.point, normal: nn };
+        const sc = [...this.devices.values()].find((x) => !x.dv.item && x.screen && x.screen.parent?.parent === o.parent?.parent); if (sc) return { device: sc.dv.id, point: h.point, normal: nn }; return { item: o.userData.item, point: h.point, normal: nn };
       }
-      if (o.userData.room) return { room: o.userData.room, point: h.point };
+      if (o.userData.room) return { room: o.userData.room, point: h.point, normal: nn };
     }
     return null;
   }
@@ -1825,7 +1834,7 @@ export class AtelierEngine {
     this.userMoved = true; this.tweenTo(to.clone().add(dir.setLength(Math.max(3.2, len * 0.45))), to, this.camera.fov, 0.6);
   }
   breezeOn() {
-    if (this.quality !== "high" || this.busy || this.section || this.lineStyle || this.planStyle || this.photo?.active || this.plan?.settings?.breeze === false || (this._ft || 0) > 38 || (this._slowG || 0) > 12 || (this.scale || 1) < 0.95 || document.hidden) return false;
+    if (this.quality !== "high" || this.lowRes || this.section || this.lineStyle || this.planStyle || this.photo?.active || this.plan?.settings?.breeze === false || (this._ft || 0) > 38 || (this._slowG || 0) > 12 || (this.scale || 1) < 0.95 || document.hidden) return false;
     if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return false;
     // how much each curtain moves: its window open, or a cooler running in the room
     const t = performance.now(); if (t - (this._airT || 0) > 1000) { this._airT = t; for (const r of this.devices.values()) if (r.window?.air) { const g = this.wallsG.children.find((c) => c.userData.opening === r.window.opening), open = g?.userData.handOpen || [...this.devices.values()].some((d) => d.opening === g && d.s?.open), ac = [...this.devices.values()].some((d) => d.kind === "ac" && d.air?.pts.visible && Math.hypot(d.dv.x - r.dv.x, d.dv.y - r.dv.y) < 5); r.window.air.cA.value = open ? 1.6 : ac ? 0.9 : 0.35; } }
@@ -2097,7 +2106,7 @@ export class AtelierEngine {
   dispose() {
     this._offTex?.();
     this.bakeMgr.dispose(); clearTimeout(this._rebake);
-    window.removeEventListener("keydown", this._kd); window.removeEventListener("keyup", this._ku); window.removeEventListener("blur", this._blur); window.removeEventListener("pointerdown", this._pd, true);
+    this.renderer.domElement.removeEventListener("wheel", this._wh); window.removeEventListener("keydown", this._kd); window.removeEventListener("keyup", this._ku); window.removeEventListener("blur", this._blur); window.removeEventListener("pointerdown", this._pd, true);
     for (const rec of this._refl?.values() || []) { rec.env?.dispose(); rec.rt.dispose(); } this._refl?.clear(); this._pmrem?.dispose();
     for (const s of Object.values(this._skies || {})) s.equirect?.dispose(); this._tv?.dispose();
     for (const g of this._shapes?.values() || []) g.dispose(); this._shapes = null;

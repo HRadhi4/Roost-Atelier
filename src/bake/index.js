@@ -7,7 +7,7 @@ import { encode, decode } from "./post.js";
 export { decode };
 import { pomPatch } from "../materials.js";
 
-const MAXL = 64, TEXW = 2048, RAYS = 96, PASSES = 3;
+const MAXL = 64, TEXW = 2048, RAYS = 96, PASSES = 4;
 const lum = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
 // ---------------------------------------------------------------- the sun's path today

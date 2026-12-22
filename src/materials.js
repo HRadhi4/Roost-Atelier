@@ -356,6 +356,13 @@ export function fabric(color = "#8E8C92") {
   m.userData.shared = true; matCache.set(k, m); linenOn(m);
   return m;
 }
+// the thick looped pile of a rug
+export function pileCloth(color = "#B9AE9C") {
+  const k = `pile:${color}`; if (matCache.has(k)) return matCache.get(k);
+  const p = painted("pile", (c, r, hgt, w, h) => { c.fillStyle = "#f4f4f4"; c.fillRect(0, 0, w, h); r.fillStyle = "#ffffff"; r.fillRect(0, 0, w, h); hgt.fillStyle = "#404040"; hgt.fillRect(0, 0, w, h); for (let i = 0; i < 9000; i++) { const x = rnd() * w, y = rnd() * h, q = 2 + rnd() * 3.5, v = 110 + rnd() * 130; hgt.fillStyle = `rgba(${v},${v},${v},.8)`; hgt.beginPath(); hgt.arc(x, y, q, 0, 7); hgt.fill(); const t = 200 + rnd() * 55; c.fillStyle = `rgba(${t},${t},${t},.35)`; c.beginPath(); c.arc(x, y, q, 0, 7); c.fill(); } });
+  const m = new THREE.MeshPhysicalMaterial({ color, map: tex(p.map, true, 0.35), normalMap: tex(p.normal, false, 0.35), roughness: 1, sheen: 0.8, sheenRoughness: 0.7, sheenColor: new THREE.Color(color).lerp(new THREE.Color("#ffffff"), 0.3) });
+  m.normalScale.set(0.9, 0.9); m.userData.tile = 0.35; m.userData.shared = true; matCache.set(k, m); useReal(m, null, ["curly_teddy_natural", 0.6], true, 1.1); return m;
+}
 export function wood(kind = "oak", color) {
   const k = `wood:${kind}:${color || ""}`;
   if (matCache.has(k)) return matCache.get(k);
@@ -426,7 +433,7 @@ export function featureSwatch(name) {
 export function stoneTop() {
   const k = "stone:top"; if (matCache.has(k)) return matCache.get(k);
   const p = painted(k, (c, r, hgt, w, h) => { flat("#EFECE7", "#404040", 0.01)(c, r, hgt, w, h); for (let i = 0; i < 26; i++) { const x = rnd() * w, y = rnd() * h, q = 60 + rnd() * 120, a = c.createRadialGradient(x, y, 0, x, y, q); a.addColorStop(0, "rgba(168,164,160,.07)"); a.addColorStop(1, "rgba(168,164,160,0)"); c.fillStyle = a; c.fillRect(0, 0, w, h); } marbleVeins(c, w, h, 9); }, 1024);
-  const m = new THREE.MeshPhysicalMaterial({ map: tex(p.map, true, 1.4), roughness: 0.2, clearcoat: 0.6, clearcoatRoughness: 0.08 }); m.userData.tile = 1.4; m.userData.shared = true; matCache.set(k, m); return m;
+  const m = new THREE.MeshPhysicalMaterial({ map: tex(p.map, true, 1.4), roughness: 0.2, clearcoat: 0.6, clearcoatRoughness: 0.08 }); m.userData.tile = 1.4; m.userData.shared = true; matCache.set(k, m); useReal(m, null, ["marble_01", 1.6]); return m;
 }
 // small glazed wall tiles, laid like bricks
 export function tileWall() {
@@ -435,7 +442,7 @@ export function tileWall() {
     c.fillStyle = "#CFCAC2"; c.fillRect(0, 0, w, h); r.fillStyle = "#c0c0c0"; r.fillRect(0, 0, w, h); hgt.fillStyle = "#404040"; hgt.fillRect(0, 0, w, h);
     const tw = w / 3, th = h / 8; for (let j = 0; j < 8; j++) for (let i = -1; i < 4; i++) { const x = i * tw + (j % 2 ? tw / 2 : 0), v = 238 + rnd() * 12; c.fillStyle = rgb(v, v - 2, v - 7); c.fillRect(x + 2, j * th + 2, tw - 4, th - 4); r.fillStyle = "#303030"; r.fillRect(x + 2, j * th + 2, tw - 4, th - 4); hgt.fillStyle = "#808080"; hgt.fillRect(x + 2, j * th + 2, tw - 4, th - 4); hgt.fillStyle = "#a0a0a0"; hgt.fillRect(x + 5, j * th + 5, tw - 10, th - 10); }
   });
-  const m = new THREE.MeshPhysicalMaterial({ map: tex(p.map, true, 0.6), normalMap: tex(p.normal, false, 0.6), roughnessMap: tex(p.rough, false, 0.6), roughness: 1, clearcoat: 0.5, clearcoatRoughness: 0.1 }); m.normalScale.set(0.4, 0.4); m.userData.tile = 0.6; m.userData.shared = true; matCache.set(k, m); return m;
+  const m = new THREE.MeshPhysicalMaterial({ map: tex(p.map, true, 0.6), normalMap: tex(p.normal, false, 0.6), roughnessMap: tex(p.rough, false, 0.6), roughness: 1, clearcoat: 0.5, clearcoatRoughness: 0.1 }); m.normalScale.set(0.4, 0.4); m.userData.tile = 0.6; m.userData.shared = true; matCache.set(k, m); useReal(m, null, ["long_white_tiles", 1.2]); return m;
 }
 
 export const glass = () => solid("#DDEBF2", { rough: 0.04, transmission: 0.95, opacity: 0.35, side: THREE.DoubleSide });

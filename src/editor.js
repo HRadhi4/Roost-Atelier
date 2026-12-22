@@ -1583,6 +1583,7 @@ export class AtelierEditor {
       <label class="sl"><span>${t("Lamp glow")}</span><b data-out="mood">${round(st.mood || 1, 2)}×</b><input type="range" data-mood min="0.5" max="2" step="0.05" value="${st.mood || 1}"></label>
       <div class="row between"><span>${t("Real sun")}</span><button data-sun class="${st.sun !== false ? "on" : ""}"><ra-icon icon="mdi:white-balance-sunny"></ra-icon></button></div>
       <div class="row between"><span>${t("Breeze in the garden and curtains")}</span><button data-breeze class="${st.breeze !== false ? "on" : ""}"><ra-icon icon="mdi:fan"></ra-icon></button></div>
+      <div class="row between"><span>${t("Small things on the furniture")}</span><button data-styled class="${st.styled !== false ? "on" : ""}"><ra-icon icon="item:vase"></ra-icon></button></div>
       <div class="row between"><span>${t("Real sky")}</span><button data-hdr class="${st.hdr !== false ? "on" : ""}"><ra-icon icon="mdi:weather-partly-cloudy"></ra-icon></button></div>
       <p class="tip">${t("On High quality the dashboard traces the real light whenever you stop moving, like a studio render.")}</p>
       <div class="field"><h3>${t("Quality")}</h3><div class="seg">${["auto", "low", "medium", "high"].map((q) => `<button data-q="${q}" class="${(st.quality || "auto") === q ? "on" : ""}">${t(q[0].toUpperCase() + q.slice(1))}</button>`).join("")}</div></div>
@@ -1620,6 +1621,7 @@ export class AtelierEditor {
     a.querySelector("[data-north]").addEventListener("change", () => this.changed(false));
     a.querySelector("[data-lang]").onchange = async (e) => { saveLang(e.target.value); try { await this.save(true); } catch {} location.reload(); };
     a.querySelector("[data-breeze]").onclick = () => { set(() => { if (st.breeze === false) delete st.breeze; else st.breeze = false; }, false); this.view.engine.request(true); this.homePanel(); };
+    a.querySelector("[data-styled]").onclick = () => { set(() => { if (st.styled === false) delete st.styled; else st.styled = false; }); this.homePanel(); };
     a.querySelector("[data-hdr]").onclick = () => { set(() => { if (st.hdr === false) delete st.hdr; else st.hdr = false; }, false); this.view.engine.dirty = true; this.view.engine.request(true); this.homePanel(); };
     a.querySelectorAll("[data-time]").forEach((b) => (b.onclick = () => { set(() => { if (b.dataset.time) st.time = b.dataset.time; else delete st.time; }, false); this.view.engine.fitSun(); this.view.engine.request(true); this.homePanel(); }));
     a.querySelector("[data-sun]").onclick = () => { set(() => (st.sun = st.sun === false)); this.homePanel(); this.view.hass = this._hass; this.view._sun = undefined; this.view.hass = this._hass; };

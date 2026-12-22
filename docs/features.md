@@ -67,7 +67,7 @@ Roost Atelier lights your home **once**, then never has to render it again.
 ### Easy to use
 - **Ceiling mode:** one button on the plan fades the furniture so only the lights remain. Lights line up with each other and with the middle of the room as you drag (guide lines show it), **Fill the room evenly** makes a grid (for example 3 × 4) in one tap, and you can type a light's exact distance from the walls.
 - **Real reflections:** glossy floors (tiles, marble, polished concrete, lacquered wood) reflect their own room; worked out once when the light changes, never every frame.
-- **Walk with the keys:** in Walk, the arrow keys (or W A S D) walk and turn; walls stop you. Tapping a spot on the plan walks you there.
+- **Walk with the keys:** in Walk, W and S (or the up and down arrows) walk, A and D step sideways, the left and right arrows turn, Shift walks faster and the mouse wheel takes a step. You slide along walls and furniture, and doors open for you and close behind you. Tap a spot on the floor or on the plan and you walk there, round the furniture and through the doors.
 - **Type any size:** every slider also takes a typed number.
 - **See the piece you pick:** a small 3D model of the chosen furniture turns in the side panel and follows every change.
 

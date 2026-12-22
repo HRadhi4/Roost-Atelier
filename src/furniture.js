@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { TessellateModifier } from "three/addons/modifiers/TessellateModifier.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { fabric, wood, solid, metal, brass, chrome, glass, porcelain, ownMaterial, stoneTop, tileWall, steel } from "./materials.js";
+import { fabric, wood, solid, metal, brass, chrome, glass, porcelain, ownMaterial, stoneTop, tileWall, steel, pileCloth } from "./materials.js";
 import { buildStairs } from "./stairs.js";
 
 const geoCache = new Map();
@@ -18,7 +18,7 @@ function rbox(w, h, d, r) {
     for (let i = 0; i < p.count; i++) { const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), az = Math.abs(n.getZ(i)); if (ay >= ax && ay >= az) uv.setXY(i, p.getX(i), p.getZ(i)); else if (ax >= az) uv.setXY(i, p.getZ(i), p.getY(i)); else uv.setXY(i, p.getX(i), p.getY(i)); }
     uv.needsUpdate = true;
     // large flat faces get points in between, so light and shade run smoothly over them
-    geoCache.set(k, Math.max(w, h, d) > 0.6 ? mergeVertices(new TessellateModifier(0.36, 5).modify(g)) : g);
+    geoCache.set(k, Math.max(w, h, d) > 0.45 ? mergeVertices(new TessellateModifier(0.24, 6).modify(g)) : g);
   }
   return geoCache.get(k);
 }
@@ -133,7 +133,7 @@ function tv(o) {
 }
 function rug(o) {
   // a thick soft pile with rounded edges, a darker woven border, and a fringe at both ends
-  const g = new THREE.Group(), col = o.color || "#B9AE9C", f = fabric(col), edge = fabric(new THREE.Color(col).multiplyScalar(0.72).getStyle());
+  const g = new THREE.Group(), col = o.color || "#B9AE9C", f = pileCloth(col), edge = fabric(new THREE.Color(col).multiplyScalar(0.72).getStyle());
   const base = B(g, o.w, 0.008, o.d, 0.003, edge, 0, 0, 0); base.castShadow = false;
   const pile = S(g, o.w - 0.12, 0.022, o.d - 0.12, 0.01, 0.006, f, 0, 0.004, 0); pile.castShadow = false;
   const n = Math.max(6, Math.round(o.w / 0.05)), fr = fabric("#E9E2D2");
@@ -235,7 +235,7 @@ function duvet(w, len, top, drop, foot, seed = 1) {
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); return g;
 }
 // a real pillow: full in the middle, thin seams, pinched corners, creases running in from them
-function pillow(w, d, h, seed) {
+export function pillow(w, d, h, seed) {
   const n = 26, P = [], U = [], I = [];
   for (const s of [1, -1]) for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
     const a = (i / n) * 2 - 1, b = (j / n) * 2 - 1, ea = 1 - Math.abs(a) ** 2.6, eb = 1 - Math.abs(b) ** 2.6, fat = Math.max(0, ea * eb) ** 0.42, c = Math.abs(a * b);
@@ -269,7 +269,16 @@ function bed(o) {
   }
   return g;
 }
-function nightstand(o) { const g = new THREE.Group(), wd = wood(o.wood || "walnut"); B(g, o.w, 0.42, o.d, 0.015, wd, 0, 0.12, 0); legs(g, o.w, o.d, 0.12, 0.04, metal("#1B1B1F"), 0.01); B(g, o.w - 0.04, 0.16, 0.01, 0.003, wood(o.wood || "walnut", "#cfc7bb"), 0, 0.33, o.d / 2); const lamp = C(g, 0.09, 0.11, 0.16, solid("#F3EBDD", { rough: 0.9, emissive: "#FFD9A0", emissiveIntensity: 0 }), 0.04, 0.72, -0.04, 24); lamp.material = lamp.material.clone(); lamp.name = "glow"; C(g, 0.05, 0.06, 0.18, solid("#C9B79C", { rough: 0.4, clear: 0.6 }), 0.04, 0.54, -0.04); return g; }
+function nightstand(o) {
+  // two framed drawers with bar handles on slim legs, a top that overhangs, and a lamp with a turned base and a linen shade
+  const g = new THREE.Group(), wd = wood(o.wood || "walnut"), z = o.d / 2, h = o.h || 0.54, y0 = 0.13, bh = h - y0 - 0.022;
+  legs(g, o.w - 0.03, o.d - 0.03, y0, 0.035, metal("#1B1B1F"), 0.009); B(g, o.w - 0.012, bh, o.d - 0.02, 0.004, wd, 0, y0, -0.01); B(g, o.w + 0.012, 0.022, o.d + 0.01, 0.006, wd, 0, h - 0.022, 0);
+  for (let i = 0; i < 2; i++) front(g, o.w - 0.024, bh / 2 - 0.006, wd, 0, y0 + 0.004 + i * (bh / 2), z - 0.014, { handle: "h", frame: 0.028 });
+  const lx = o.w * 0.16, lz = -o.d * 0.12, base = [[0, 0], [0.055, 0], [0.058, 0.008], [0.03, 0.02], [0.022, 0.05], [0.05, 0.1], [0.055, 0.14], [0.035, 0.19], [0.012, 0.215], [0.01, 0.24], [0, 0.24]].map(([x, y]) => new THREE.Vector2(x, y));
+  g.add(mesh(new THREE.LatheGeometry(base, 40), solid("#C9B79C", { rough: 0.35, clear: 0.6 }), lx, h, lz));
+  const lamp = mesh(new THREE.CylinderGeometry(0.085, 0.12, 0.17, 48, 1, true), solid("#F3EBDD", { rough: 0.9, emissive: "#FFD9A0", emissiveIntensity: 0, side: THREE.DoubleSide }).clone(), lx, h + 0.31, lz); lamp.name = "glow"; g.add(lamp);
+  return g;
+}
 function wardrobe(o) {
   // a plinth, tall framed doors with bar handles over two drawers, and a slim cornice on top
   const g = new THREE.Group(), wd = wood(o.wood || "white"), hm = o.metal ? metal(o.metal, 0.35) : brass(), z = o.d / 2;
@@ -480,7 +489,7 @@ function basin(o) {
   // drain, a mixer tap with a curved spout, and a mirror above
   const g = new THREE.Group(), wd = wood(o.wood || "walnut"), ch = chrome(), p = porcelain(), z = o.d / 2;
   B(g, o.w - 0.06, 0.1, o.d - 0.08, 0.004, solid("#2B2B2E", { rough: 0.6 }), 0, 0, -0.02); B(g, o.w, 0.68, o.d, 0.008, wd, 0, 0.1, 0);
-  for (const sx of [-1, 1]) { B(g, o.w / 2 - 0.012, 0.64, 0.016, 0.004, wd, sx * o.w / 4, 0.12, z + 0.008); B(g, 0.012, 0.16, 0.014, 0.004, ch, sx * 0.04, 0.5, z + 0.026); }
+  for (const sx of [-1, 1]) front(g, o.w / 2 - 0.006, 0.655, wd, sx * o.w / 4, 0.112, z + 0.008, { side: -sx, hm: ch });
   B(g, o.w + 0.02, 0.03, o.d + 0.02, 0.008, marbleTop(), 0, 0.78, 0.005);
   const bowl = mesh(new THREE.LatheGeometry([[0.0, 0.0], [0.02, 0.0], [0.12, 0.02], [0.17, 0.07], [0.185, 0.1], [0.2, 0.105], [0.2, 0.115], [0.18, 0.115]].map(([x, y]) => new THREE.Vector2(x, y)), 36), p, 0, 0.745, 0.03); bowl.scale.set(Math.min(1.25, (o.w - 0.16) / 0.4), 1, Math.min(1, (o.d - 0.14) / 0.4)); g.add(bowl);
   C(g, 0.02, 0.02, 0.004, ch, 0, 0.748, 0.03, 16);
@@ -545,9 +554,14 @@ function vacuum() {
   return g;
 }
 function person(o) {
-  const g = new THREE.Group(), c = o.color || "#6D4BFF";
-  const body = mesh(new THREE.CapsuleGeometry(0.2, 0.75, 6, 16), solid(c, { rough: 0.6 }), 0, 0.6, 0); g.add(body);
-  const head = mesh(new THREE.SphereGeometry(0.13, 24, 16), solid("#E6C9A8", { rough: 0.6 }), 0, 1.38, 0); g.add(head);
+  // a calm, faceless figure with arms and legs that swing as it walks
+  const g = new THREE.Group(), c = solid(o.color || "#6D4BFF", { rough: 0.75 }), tr = solid("#33363F", { rough: 0.85 }), sk = solid("#D9B896", { rough: 0.6 }), sh = solid("#EDEAE3", { rough: 0.6 });
+  const V = (x, y) => new THREE.Vector2(x, y), torso = mesh(new THREE.LatheGeometry([V(0, 0.86), V(0.135, 0.87), V(0.142, 0.95), V(0.13, 1.06), V(0.15, 1.22), V(0.168, 1.34), V(0.15, 1.42), V(0.07, 1.47), V(0.05, 1.5), V(0, 1.5)], 36), c); torso.scale.z = 0.68; g.add(torso);
+  C(g, 0.042, 0.048, 0.09, sk, 0, 1.47, 0, 20); const head = mesh(new THREE.SphereGeometry(0.105, 32, 24), sk, 0, 1.655, 0.008); head.scale.set(0.86, 1.13, 0.98); g.add(head); const hair = mesh(new THREE.SphereGeometry(0.112, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.52), solid("#2B211B", { rough: 0.9 }), 0, 1.665, -0.008); hair.scale.set(0.87, 1.12, 1); hair.rotation.x = -0.32; g.add(hair);
+  for (const s of [-1, 1]) {
+    const leg = new THREE.Group(); leg.name = s < 0 ? "legL" : "legR"; leg.position.set(s * 0.075, 0.89, 0); g.add(leg); leg.add(mesh(new THREE.CylinderGeometry(0.076, 0.05, 0.84, 20), tr, 0, -0.41, 0)); const ft = mesh(rbox(0.085, 0.07, 0.24, 0.03), sh, 0, -0.855, 0.045); leg.add(ft);
+    const arm = new THREE.Group(); arm.name = s < 0 ? "armL" : "armR"; arm.position.set(s * 0.178, 1.38, 0); arm.rotation.z = s * 0.07; g.add(arm); arm.add(mesh(new THREE.CapsuleGeometry(0.041, 0.42, 8, 18), c, 0, -0.24, 0)); arm.add(mesh(new THREE.SphereGeometry(0.043, 20, 14), sk, 0, -0.53, 0));
+  }
   return g;
 }
 
@@ -961,6 +975,13 @@ export const LIBRARY = {
   wall_clock: ["Wall clock", "Decor", wallClock, 0.4, 0.05, 0.4, "wall", 1.8],
   stairs: ["Stairs", "Building", buildStairs, 1.0, 3.6, 2.8, "floor"],
   sofa: ["Sofa", "Living", (o) => sofa(o), 2.2, 0.95, 0.8, "floor"],
+  classic_sofa: ["Classic buttoned sofa", "Living", (o) => sofa(o), 1.81, 0.82, 0.72, "floor"],
+  carved_sofa: ["Carved palace sofa", "Living", (o) => sofa(o), 2.73, 0.92, 1.12, "floor"],
+  classic_armchair: ["Classic armchair", "Living", armchair, 0.85, 0.77, 1.06, "floor"],
+  classic_chair: ["Carved chair", "Living", armchair, 0.67, 0.66, 1.06, "floor"],
+  steel_shelves: ["Steel and wood shelves", "Living", cubeShelf, 1.1, 0.5, 2.1, "floor"],
+  shelf_drawers: ["Shelves with drawers", "Living", cubeShelf, 1.14, 0.49, 1.88, "floor"],
+  classic_nightstand: ["Classic bedside table", "Bedroom", nightstand, 0.57, 0.42, 0.7, "floor"],
   sofa_l: ["Corner sofa", "Living", sofaL, 2.8, 1.6, 0.8, "floor"],
   armchair: ["Armchair", "Living", armchair, 0.8, 0.9, 0.9, "floor"],
   coffee_table: ["Coffee table", "Living", coffeeTable, 1.2, 0.65, 0.4, "floor"],
