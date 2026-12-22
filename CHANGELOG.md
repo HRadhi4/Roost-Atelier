@@ -3,6 +3,13 @@
 Every version of Roost Atelier, newest first. Update from HACS, then restart Home Assistant.
 
 ## Not released yet
+
+- **Light and colour**: daylight now looks like daylight (colours were converted twice, which made day rooms nearly black and night rooms pale). No more light leaking along ceilings, windows show the sky and garden, and very bright places keep their detail
+- **Reflections** that line up with the room: windows in the floor, the room in mirrors, the TV and steel
+- **Hidden light**: a cove all round the room, under cabinets and kitchen units, behind the TV or a mirror, under the bed or a shelf, above curtains, along the skirting, in a handrail
+- **28 more devices as real objects**: thermostat, radiator, air purifier, humidifier, water heater, motion, window and door sensors, smoke alarm, leak sensor, camera, doorbell, alarm keypad, siren, socket, scene button, energy meter, solar panels, home battery, car charger, garage door, water valve, sprinkler, water tank, plant sensor, robot mower, projector, washer, and a wall display for any reading
+- **Movement**: doors, windows and curtains move with weight; curtains, grass and trees move in a gentle breeze (can be switched off); the robot vacuum drives round the furniture
+- **Furniture and garden**: new kitchen, island, fridge, washer, shower, wardrobe, air conditioner, bed and curtains; brushed steel, stone and tiles; grass, shrubs and flowers
 - **A better air conditioner.** A rounded body with a smooth front panel, the slotted air intake on top, a dark outlet along the bottom, a flap that swings open when it runs, and a small display that lights up.
 - **A better robot vacuum,** with its bumper, laser turret and light.
 - **Room pictures know more about the room.** Each picture now carries the shape of every device (a TV's screen, the front of an AC, a fan's circle) and a map of the free floor. The Roost Atelier Rooms cards use it for motion that fits each device, and to show the robot vacuum driving round the furniture. Press **Make room pictures** again to get it.

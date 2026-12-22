@@ -321,7 +321,7 @@ export function floorMaterial(name) {
   const p = painted(k, def[1], 1024);
   const m = new THREE.MeshPhysicalMaterial({
     map: tex(p.map, true, def[2]), roughnessMap: tex(p.rough, false, def[2]), normalMap: tex(p.normal, false, def[2]),
-    roughness: def[3], metalness: 0, clearcoat: def[3] < 0.5 ? 0.35 : 0.08, clearcoatRoughness: 0.25, envMapIntensity: 0.9,
+    roughness: def[3], metalness: 0, clearcoat: name === "grass" || name === "carpet" ? 0 : def[3] < 0.5 ? 0.55 : def[3] < 0.62 ? 0.32 : 0.06, clearcoatRoughness: def[3] < 0.5 ? 0.12 : 0.24, envMapIntensity: 0.9,
   });
   m.normalScale.set(0.6, 0.6);
   m.userData.tile = def[2];
@@ -361,7 +361,7 @@ export function wood(kind = "oak", color) {
   if (matCache.has(k)) return matCache.get(k);
   const base = { oak: "#B98A5E", pine: "#BE8146", walnut: "#6A4630", ash: "#D2B48E", ebony: "#3A2A22", white: "#EDEAE4" }[kind] || kind;
   const p = painted(`woodgrain:${base}`, kind === "white" ? flat(base, "#8a8a8a", 0.006) : planks(base, 0.08, { plank: 2 }));
-  const m = new THREE.MeshPhysicalMaterial({ color: color || "#ffffff", map: tex(p.map, true, 1.2), roughnessMap: tex(p.rough, false, 1.2), roughness: 0.55, clearcoat: 0.2, clearcoatRoughness: 0.3 });
+  const m = new THREE.MeshPhysicalMaterial({ color: color || "#ffffff", map: tex(p.map, true, 1.2), roughnessMap: tex(p.rough, false, 1.2), roughness: 0.5, clearcoat: kind === "white" ? 0.35 : 0.42, clearcoatRoughness: kind === "white" ? 0.28 : 0.22 });
   m.userData.tile = 1.2; m.userData.wood = true;
   m.userData.shared = true; matCache.set(k, m);
   // real scanned wood (its own colour, unless a colour was chosen: then only its grain and relief)
@@ -441,6 +441,13 @@ export function tileWall() {
 export const glass = () => solid("#DDEBF2", { rough: 0.04, transmission: 0.95, opacity: 0.35, side: THREE.DoubleSide });
 export const metal = (c = "#1B1B1F", rough = 0.35) => solid(c, { rough, metal: 1 });
 export const brass = () => solid("#C9A35A", { rough: 0.3, metal: 1 });
+// brushed steel: fine lines in one direction, so light stretches across it the way it does on a real fridge or hood
+export function steel(c = "#C9CCD1", up = true) {
+  const k = `steel:${c}:${up}`; if (matCache.has(k)) return matCache.get(k);
+  const p = painted(`brushed:${up}`, (a, r, hgt, w, h) => { a.fillStyle = "#fff"; a.fillRect(0, 0, w, h); r.fillStyle = "#9a9a9a"; r.fillRect(0, 0, w, h); hgt.fillStyle = "#808080"; hgt.fillRect(0, 0, w, h); for (let i = 0; i < 2600; i++) { const v = 120 + rnd() * 90, q = rnd() * w, l = 60 + rnd() * 300, s = rnd() * h; for (const [x, al] of [[r, 0.35], [hgt, 0.25]]) { x.fillStyle = `rgba(${v},${v},${v},${al})`; up ? x.fillRect(q, s, 1, l) : x.fillRect(s, q, l, 1); } } });
+  const m = new THREE.MeshPhysicalMaterial({ color: c, metalness: 0.92, roughness: 0.52, roughnessMap: tex(p.rough, false, 0.4), normalMap: tex(p.normal, false, 0.4), anisotropy: 0.65, anisotropyRotation: up ? Math.PI / 2 : 0 });
+  m.normalScale.set(0.12, 0.12); m.userData.tile = 0.4; m.userData.shared = true; matCache.set(k, m); return m;
+}
 export const chrome = () => solid("#E6E8EB", { rough: 0.12, metal: 1 });
 export const porcelain = () => solid("#FBFBFA", { rough: 0.12, clear: 0.6 });
 

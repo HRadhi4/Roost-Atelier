@@ -123,5 +123,6 @@ const NEW = {
   "Problem": ["مشكلة", "Problema", "Проблема", "故障"],
   "Running": ["يعمل", "En marcha", "Работает", "运行中"],
   "Finished": ["انتهى", "Terminado", "Готово", "已完成"],
+  "Breeze in the garden and curtains": ["نسيم في الحديقة والستائر", "Brisa en el jardín y las cortinas", "Ветерок в саду и шторах", "花园与窗帘的微风"],
 };
 for (const [en, [ar, es, ru, zh]] of Object.entries(NEW)) { AR_MORE[en] ??= ar; ES[en] ??= es; RU[en] ??= ru; ZH[en] ??= zh; }

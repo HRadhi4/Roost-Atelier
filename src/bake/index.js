@@ -85,12 +85,26 @@ export function refreshBaked(m) {
     b.color?.copy(m.color); b.roughness = m.roughness; b.normalScale?.copy(m.normalScale); b.needsUpdate = true;
   }
 }
+// A room's reflection picture is taken from its middle. Seen from anywhere else, each reflected ray is followed to the
+// wall, floor or ceiling it really meets, so a window shines in the floor exactly where it should.
+export function roomReflection(sh, RF) {
+  Object.assign(sh.uniforms, RF);
+  sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRfW;").replace("#include <project_vertex>", "#include <project_vertex>\nvRfW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;");
+  const fn = `varying vec3 vRfW; uniform vec3 rfMin; uniform vec3 rfMax; uniform vec3 rfPos;
+vec3 rfFix( vec3 d ) { if ( rfMax.x > 9e3 ) return d; vec3 a = ( rfMax - vRfW ) / d, b = ( rfMin - vRfW ) / d, f = max( a, b ); float k = min( min( f.x, f.y ), f.z ); return vRfW + d * max( k, 0.0 ) - rfPos; }`;
+  const chunk = THREE.ShaderChunk.envmap_physical_pars_fragment, a = "reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );";
+  if (!chunk.includes(a)) return;
+  sh.fragmentShader = sh.fragmentShader.replace("#include <envmap_physical_pars_fragment>", fn + "\n" + chunk.replace(a, a + " reflectVec = rfFix( reflectVec );"));
+}
 function bakedMaterial(m, own) {
   if (!own && bakedCache.has(m)) return bakedCache.get(m);
   const b = m.clone(); b.userData.pom = m.userData.pom; // (a copy would turn the relief picture into plain data)
   if (own) { if (!ownCopies.has(m)) ownCopies.set(m, new Set()); ownCopies.get(m).add(b); }
+  if (own) b.userData.room = { rfMin: { value: new THREE.Vector3(-1e4, -1e4, -1e4) }, rfMax: { value: new THREE.Vector3(1e4, 1e4, 1e4) }, rfPos: { value: new THREE.Vector3() } };
+  const RF = b.userData.room;
   b.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
+    if (RF) roomReflection(sh, RF);
     sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>
 attribute float bakeId; attribute vec2 lmUV; attribute vec4 bakeA; attribute vec4 bakeC; attribute vec4 bakeWA; attribute vec4 bakeWC;
 vec3 bakeAt( float f, highp sampler2D m, int w ) { int b = int( f + 0.5 ); return texelFetch( m, ivec2( b % w, b / w ), 0 ).rgb; }
@@ -105,7 +119,7 @@ varying vec3 vBaked; varying vec2 vLm;`).replace("#include <begin_vertex>", `#in
       .replace("#include <lights_fragment_maps>", "#include <lights_fragment_maps>\niblIrradiance = vLm.y >= 0.5 ? texture( bakeMix, vLm / vec2( textureSize( bakeMix, 0 ) ) ).rgb : vBaked;");
     pomPatch(sh, b);
   };
-  b.customProgramCacheKey = () => `roost-baked${b.userData.pom ? "-pom" : ""}${b.userData.noSun ? "-nosun" : ""}`;
+  b.customProgramCacheKey = () => `roost-baked${b.userData.pom ? "-pom" : ""}${b.userData.noSun ? "-nosun" : ""}${RF ? "-room" : ""}`;
   if (!own) { bakedCache.set(m, b); if (m.userData?.shared) b.userData.sharedBaked = true; }
   return b;
 }
@@ -398,6 +412,7 @@ export class BakeManager {
   // a shiny material's own copy for one room, so it can carry that room's reflection
   shine(room, live) { const k = `${room}|${live.uuid}`; let m = (this._shine ||= new Map()).get(k); if (!m) { m = bakedMaterial(live, true); m.userData.keep = true; this._shine.set(k, m); } return m; }
   restoreLive() {
+    this.e.roomEnv?.(false);
     for (const r of this.prep?.recv || []) if (r.mesh.userData.liveMaterial) r.mesh.material = r.mesh.userData.liveMaterial;
     this.e.items?.traverse((o) => { if (o.isMesh && o.userData.skin && o.userData.liveMaterial) o.material = o.userData.liveMaterial; });
     this.active = false; this.e.baked = false;

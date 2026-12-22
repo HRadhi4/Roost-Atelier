@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { TessellateModifier } from "three/addons/modifiers/TessellateModifier.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { fabric, wood, solid, metal, brass, chrome, glass, porcelain, ownMaterial, stoneTop, tileWall } from "./materials.js";
+import { fabric, wood, solid, metal, brass, chrome, glass, porcelain, ownMaterial, stoneTop, tileWall, steel } from "./materials.js";
 import { buildStairs } from "./stairs.js";
 
 const geoCache = new Map();
@@ -358,7 +358,7 @@ function hobGlass(g, x, y, z, w = 0.58, d = 0.5) {
   for (let i = 0; i < 5; i++) B(g, 0.012, 0.0006, 0.012, 0.0002, ink, x - 0.06 + i * 0.03, y + 0.0092, z + d / 2 - 0.03);
 }
 function kitchenBase(o) {
-  const g = new THREE.Group(), cab = solid(o.color || "#3D4A5C", { rough: 0.42, clear: 0.25 }), top = marbleTop(), steel = metal("#C6C9CE", 0.28), z = o.d / 2;
+  const g = new THREE.Group(), cab = solid(o.color || "#3D4A5C", { rough: 0.42, clear: 0.25 }), top = marbleTop(), sinkM = steel("#CDD0D5", false), z = o.d / 2;
   B(g, o.w - 0.02, 0.1, o.d - 0.1, 0.004, solid("#1B1B1F"), 0, 0, -0.04);
   const n = Math.max(1, Math.round(o.w / 0.6)), uw = o.w / n, full = (o.w > 1.6 && !o.noSink) || !!o.sinkOnly, sx = o.sinkOnly ? 0 : o.w / 4, hx = -o.w / 4;
   // the carcass stops below the bowl of the sink; the sides, back and fronts go all the way up
@@ -375,7 +375,7 @@ function kitchenBase(o) {
     const bw = Math.min(0.5, o.w - 0.1), bd = 0.38, bz = 0.02, x0 = -W / 2, x1 = W / 2, z0 = -D / 2 + 0.005, z1 = D / 2 + 0.005;
     B(g, sx - bw / 2 - x0, T, D, 0.004, top, (x0 + sx - bw / 2) / 2, ty, 0.005); B(g, x1 - sx - bw / 2, T, D, 0.004, top, (x1 + sx + bw / 2) / 2, ty, 0.005);
     B(g, bw + 0.004, T, bz - bd / 2 - z0, 0.003, top, sx, ty, (z0 + bz - bd / 2) / 2); B(g, bw + 0.004, T, z1 - bz - bd / 2, 0.003, top, sx, ty, (z1 + bz + bd / 2) / 2);
-    B(g, bw, 0.008, bd, 0.003, steel, sx, 0.7, bz); for (const s of [-1, 1]) { B(g, 0.008, 0.18, bd, 0.003, steel, sx + s * bw / 2, 0.7, bz); B(g, bw, 0.18, 0.008, 0.003, steel, sx, 0.7, bz + s * bd / 2); }
+    B(g, bw, 0.008, bd, 0.003, sinkM, sx, 0.7, bz); for (const s of [-1, 1]) { B(g, 0.008, 0.18, bd, 0.003, sinkM, sx + s * bw / 2, 0.7, bz); B(g, bw, 0.18, 0.008, 0.003, sinkM, sx, 0.7, bz + s * bd / 2); }
     C(g, 0.035, 0.035, 0.004, chrome(), sx, 0.708, bz, 24); swanTap(g, sx, ty + T, -0.215 * (o.d / 0.6)); if (!o.sinkOnly) hobGlass(g, hx, ty + T, 0.01);
   } else B(g, W, T, D, 0.004, top, 0, ty, 0.005);
   if (!o.noWall) {
@@ -384,7 +384,7 @@ function kitchenBase(o) {
     const wm = solid(o.color2 || "#EDEAE4", { rough: 0.4, clear: 0.25 }), uz = -z + 0.165, m = Math.max(1, Math.round(o.w / 0.5)), dw = o.w / m;
     B(g, o.w, 0.7, 0.33, 0.004, wm, 0, 1.5, uz); for (let i = 0; i < m; i++) front(g, dw - 0.005, 0.692, wm, -o.w / 2 + (i + 0.5) * dw, 1.504, uz + 0.172, { handle: "low", side: i % 2 ? -1 : 1 });
     B(g, o.w + 0.03, 0.03, 0.37, 0.008, wm, 0, 2.2, uz + 0.015);
-    if (full) { B(g, 0.58, 0.022, 0.4, 0.004, steel, hx, 1.476, uz + 0.04); B(g, 0.46, 0.004, 0.22, 0.001, solid("#4A4D54", { rough: 0.5, metal: 0.6 }), hx, 1.473, uz + 0.02); }
+    if (full) { B(g, 0.58, 0.022, 0.4, 0.004, sinkM, hx, 1.476, uz + 0.04); B(g, 0.46, 0.004, 0.22, 0.001, solid("#4A4D54", { rough: 0.5, metal: 0.6 }), hx, 1.473, uz + 0.02); }
     const strip = B(g, o.w - 0.04, 0.01, 0.02, 0.003, solid("#FFF3DC", { emissive: "#FFD9A0", emissiveIntensity: 0 }), 0, 1.488, -z + 0.05); strip.material = strip.material.clone(); strip.name = "glow";
   }
   return g;
@@ -402,7 +402,7 @@ function island(o) {
 }
 function fridge(o) {
   // two tall doors over two drawers, dark seams between them, long bar handles and a water dispenser
-  const g = new THREE.Group(), st = solid("#BFC2C7", { rough: 0.3, metal: 0.75 }), side = solid("#8B8E94", { rough: 0.4, metal: 0.5 }), dark = solid("#1B1B1F", { rough: 0.5 }), hm = metal("#D5D8DC", 0.2), z = o.d / 2, up = o.h * 0.4;
+  const g = new THREE.Group(), st = steel("#A6A9AF"), side = solid("#8B8E94", { rough: 0.4, metal: 0.5 }), dark = solid("#1B1B1F", { rough: 0.5 }), hm = metal("#D5D8DC", 0.2), z = o.d / 2, up = o.h * 0.4;
   B(g, o.w, o.h - 0.03, o.d - 0.07, 0.006, side, 0, 0.03, -0.035); B(g, o.w - 0.02, 0.06, o.d - 0.1, 0.003, dark, 0, 0, -0.03); B(g, o.w - 0.012, o.h - 0.1, 0.012, 0.002, dark, 0, 0.07, z - 0.066);
   for (const s of [-1, 1]) { B(g, o.w / 2 - 0.004, o.h - up - 0.012, 0.055, 0.012, st, s * o.w / 4, up + 0.006, z - 0.032); const h = mesh(new THREE.CylinderGeometry(0.009, 0.009, o.h * 0.42, 14), hm, s * 0.045, up + (o.h - up) * 0.48, z + 0.035); g.add(h); for (const q of [-1, 1]) B(g, 0.012, 0.014, 0.036, 0.004, hm, s * 0.045, up + (o.h - up) * 0.48 + q * o.h * 0.19, z + 0.014); B(g, 0.05, 0.016, 0.05, 0.004, dark, s * (o.w / 2 - 0.05), o.h - 0.006, z - 0.05); }
   const dh = (up - 0.075) / 2; for (let i = 0; i < 2; i++) { const y = 0.07 + i * (dh + 0.004); B(g, o.w - 0.004, dh, 0.055, 0.012, st, 0, y, z - 0.032); const h = mesh(new THREE.CylinderGeometry(0.009, 0.009, o.w * 0.72, 14), hm, 0, y + dh - 0.05, z + 0.035); h.rotation.z = Math.PI / 2; g.add(h); for (const q of [-1, 1]) B(g, 0.014, 0.012, 0.036, 0.004, hm, q * o.w * 0.32, y + dh - 0.056, z + 0.014); }
@@ -580,7 +580,7 @@ const cabMat = (o) => solid(o.color || "#B9AEA2", { rough: 0.55, clear: 0.15 });
 function doors(g, o, y0, h, n, mat, z) { const w = o.w / n; for (let i = 0; i < n; i++) front(g, w - 0.005, h - 0.006, mat, -o.w / 2 + (i + 0.5) * w, y0 + 0.003, z - 0.007, { hm: metal("#1B1B1F", 0.4), handle: y0 > 1 ? "low" : "v", side: n > 1 ? (i % 2 ? -1 : 1) : 1 }); }
 function wallCabinet(o) { const g = new THREE.Group(), m = cabMat({ color: o.color || "#6E6C6A" }); B(g, o.w, o.h, o.d - 0.018, 0.005, m, 0, 0, -0.009); doors(g, o, 0, o.h, Math.max(1, Math.round(o.w / 0.5)), m, o.d / 2 - 0.009); return g; }
 function tallCabinet(o) { const g = new THREE.Group(), m = cabMat(o); B(g, o.w, 0.1, o.d - 0.06, 0.005, metal("#B9BCC2", 0.4), 0, 0, -0.03); B(g, o.w, o.h - 0.1, o.d - 0.018, 0.005, m, 0, 0.1, -0.009); const n = Math.max(1, Math.round(o.w / 0.6)); doors(g, o, 0.1, (o.h - 0.1) * 0.55, n, m, o.d / 2 - 0.009); doors(g, o, 0.1 + (o.h - 0.1) * 0.55, (o.h - 0.1) * 0.45, n, m, o.d / 2 - 0.009); return g; }
-function ovenFront(g, w, y, h, z) { const st = solid("#C3C6CB", { rough: 0.25, metal: 0.8 }); B(g, w, h, 0.02, 0.004, st, 0, y, z); B(g, w - 0.1, h * 0.55, 0.004, 0.002, solid("#0B0B0E", { rough: 0.08, clear: 1 }), 0, y + h * 0.15, z + 0.011); B(g, w - 0.12, 0.016, 0.03, 0.006, chrome(), 0, y + h * 0.78, z + 0.025); }
+function ovenFront(g, w, y, h, z) { const st = steel("#C3C6CB", false); B(g, w, h, 0.02, 0.004, st, 0, y, z); B(g, w - 0.1, h * 0.55, 0.004, 0.002, solid("#0B0B0E", { rough: 0.08, clear: 1 }), 0, y + h * 0.15, z + 0.011); B(g, w - 0.12, 0.016, 0.03, 0.006, chrome(), 0, y + h * 0.78, z + 0.025); }
 function ovenTower(o) { const g = tallCabinet(o); ovenFront(g, Math.min(0.58, o.w - 0.02), 0.82, 0.58, o.d / 2 + 0.002); ovenFront(g, Math.min(0.58, o.w - 0.02), 1.42, 0.45, o.d / 2 + 0.002); return g; }
 function cooker(o) { const g = kitchenBase({ ...o, noWall: true, noSink: true }); ovenFront(g, Math.min(0.58, o.w - 0.02), 0.16, 0.6, o.d / 2 + 0.018); hobGlass(g, 0, 0.91, 0.01, Math.min(0.72, o.w - 0.05), 0.5); return g; }
 function kitchenSink(o) { return kitchenBase({ ...o, noWall: true, noSink: false, sinkOnly: true }); }
