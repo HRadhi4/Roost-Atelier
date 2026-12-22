@@ -346,7 +346,10 @@ export function wallMaterial(name) {
   plasterOn(m);
   return m;
 }
-export function fabric(color = "#8E8C92") {
+// kinds of cloth: [name, size of the pattern in metres, does it have a second colour]
+export const PATTERNS = { velvet: ["Velvet", 0.3], leather: ["Leather", 0.3], boucle: ["Bouclé", 0.35], quilt: ["Quilted", 0.24], stripe: ["Stripes", 0.16, 1], check: ["Checks", 0.16, 1], herringbone: ["Herringbone", 0.13, 1], dots: ["Dots", 0.12, 1] };
+export function fabric(color = "#8E8C92", pattern = "", color2 = "#F2EDE3") {
+  if (PATTERNS[pattern]) return patterned(color, pattern, color2);
   const k = `fabric:${color}`;
   if (matCache.has(k)) return matCache.get(k);
   const p = painted("fabric", weave("#ffffff"));
@@ -357,6 +360,27 @@ export function fabric(color = "#8E8C92") {
   return m;
 }
 // the thick looped pile of a rug
+function patterned(color, pattern, color2) {
+  const two = PATTERNS[pattern][2], T = PATTERNS[pattern][1], k = `fabric:${color}:${pattern}:${two ? color2 : ""}`; if (matCache.has(k)) return matCache.get(k);
+  const light = new THREE.Color(color).lerp(new THREE.Color("#ffffff"), 0.4), done = (m) => { m.userData.tile = T; m.userData.shared = true; m.userData.cloth = true; matCache.set(k, m); return m; };
+  if (pattern === "velvet") return done(new THREE.MeshPhysicalMaterial({ color: new THREE.Color(color).multiplyScalar(0.8), roughness: 0.62, sheen: 1, sheenRoughness: 0.32, sheenColor: light }));
+  if (pattern === "boucle") { const m = pileCloth(color).clone(); return done(m); }
+  const p = painted(`cloth:${pattern}:${two ? color + color2 : ""}`, (c, r, h, W, H) => {
+    r.fillStyle = "#ffffff"; r.fillRect(0, 0, W, H); h.fillStyle = "#808080"; h.fillRect(0, 0, W, H); c.fillStyle = two ? color : "#ffffff"; c.fillRect(0, 0, W, H);
+    if (pattern === "leather") for (let i = 0; i < 5200; i++) { const x = rnd() * W, y = rnd() * H, q = 1.5 + rnd() * 4, v = 90 + rnd() * 90; h.strokeStyle = `rgba(${v},${v},${v},.5)`; h.lineWidth = 1.2; h.beginPath(); h.ellipse(x, y, q, q * 0.7, rnd() * 3, 0, 7); h.stroke(); }
+    if (pattern === "quilt") { // puffed diamonds between lines of stitching
+      const im = h.getImageData(0, 0, W, H), d = im.data; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const a = Math.abs(Math.sin(Math.PI * (x / W + y / H) * 2)), b = Math.abs(Math.sin(Math.PI * (x / W - y / H) * 2)), v = 60 + 190 * Math.pow(a * b, 0.35), i = (y * W + x) * 4; d[i] = d[i + 1] = d[i + 2] = v; } h.putImageData(im, 0, 0);
+    }
+    c.fillStyle = color2;
+    if (pattern === "stripe") for (let i = 0; i < 2; i++) { c.fillRect((i * W) / 2, 0, W / 4, H); }
+    if (pattern === "check") { c.globalAlpha = 0.55; for (let i = 0; i < 2; i++) { c.fillRect((i * W) / 2, 0, W / 4, H); c.fillRect(0, (i * H) / 2, W, H / 4); } c.globalAlpha = 1; }
+    if (pattern === "dots") for (const [x, y] of [[0.25, 0.25], [0.75, 0.75]]) { c.beginPath(); c.arc(x * W, y * H, W * 0.085, 0, 7); c.fill(); }
+    if (pattern === "herringbone") { c.strokeStyle = color2; c.lineWidth = W / 26; for (let i = -8; i < 16; i++) { const y = (i * H) / 8; c.beginPath(); c.moveTo(0, y); c.lineTo(W / 2, y + H / 2); c.lineTo(W, y); c.stroke(); } }
+  });
+  const m = new THREE.MeshPhysicalMaterial({ color: two ? "#ffffff" : color, map: two ? tex(p.map, true, T) : null, normalMap: two ? null : tex(p.normal, false, T), roughness: pattern === "leather" ? 0.46 : 0.94, clearcoat: pattern === "leather" ? 0.12 : 0, clearcoatRoughness: 0.5, sheen: pattern === "leather" ? 0.05 : 0.5, sheenRoughness: 0.8, sheenColor: light });
+  if (pattern === "leather") m.normalScale.set(0.35, 0.35); if (pattern === "quilt") m.normalScale.set(1.3, 1.3);
+  done(m); if (two) linenOn(m); return m;
+}
 export function pileCloth(color = "#B9AE9C") {
   const k = `pile:${color}`; if (matCache.has(k)) return matCache.get(k);
   const p = painted("pile", (c, r, hgt, w, h) => { c.fillStyle = "#f4f4f4"; c.fillRect(0, 0, w, h); r.fillStyle = "#ffffff"; r.fillRect(0, 0, w, h); hgt.fillStyle = "#404040"; hgt.fillRect(0, 0, w, h); for (let i = 0; i < 9000; i++) { const x = rnd() * w, y = rnd() * h, q = 2 + rnd() * 3.5, v = 110 + rnd() * 130; hgt.fillStyle = `rgba(${v},${v},${v},.8)`; hgt.beginPath(); hgt.arc(x, y, q, 0, 7); hgt.fill(); const t = 200 + rnd() * 55; c.fillStyle = `rgba(${t},${t},${t},.35)`; c.beginPath(); c.arc(x, y, q, 0, 7); c.fill(); } });
@@ -430,7 +454,10 @@ export function featureSwatch(name) {
 }
 
 // a stone worktop: pale marble with soft clouds and thin veins, polished
-export function stoneTop() {
+// worktops: white marble, or the same veined stone in other colours
+export const STONES = { white: ["White marble", "#F1EEE9"], beige: ["Beige marble", "#E2CFAE"], grey: ["Grey marble", "#8F9196"], black: ["Black marble", "#2A2A2D"], green: ["Green marble", "#4C6355"] };
+export function stoneTop(kind = "white") {
+  if (kind !== "white") { const hue = STONES[kind]?.[1] || kind, q = `stone:${hue}`; if (matCache.has(q)) return matCache.get(q); const m = new THREE.MeshPhysicalMaterial({ color: hue, map: stoneTop().map, roughness: 0.2, clearcoat: 0.6, clearcoatRoughness: 0.08 }); m.userData.tile = 1.4; m.userData.shared = true; matCache.set(q, m); useReal(m, null, ["marble_01", 1.6, hue]); return m; }
   const k = "stone:top"; if (matCache.has(k)) return matCache.get(k);
   const p = painted(k, (c, r, hgt, w, h) => { flat("#EFECE7", "#404040", 0.01)(c, r, hgt, w, h); for (let i = 0; i < 26; i++) { const x = rnd() * w, y = rnd() * h, q = 60 + rnd() * 120, a = c.createRadialGradient(x, y, 0, x, y, q); a.addColorStop(0, "rgba(168,164,160,.07)"); a.addColorStop(1, "rgba(168,164,160,0)"); c.fillStyle = a; c.fillRect(0, 0, w, h); } marbleVeins(c, w, h, 9); }, 1024);
   const m = new THREE.MeshPhysicalMaterial({ map: tex(p.map, true, 1.4), roughness: 0.2, clearcoat: 0.6, clearcoatRoughness: 0.08 }); m.userData.tile = 1.4; m.userData.shared = true; matCache.set(k, m); useReal(m, null, ["marble_01", 1.6]); return m;

@@ -4,7 +4,12 @@ import { t, isRtl, LANGS, savedLang, saveLang } from "./i18n.js";
 import { ROOM_TYPES, uid, clone, snap, round, rect, area, centroid, bounds, inside, walls, openingsOn, nearestWall, snapTargets, snapTo, planBounds, validate, newPlan } from "./model.js";
 import { SAMPLES } from "./samples.js";
 import { LIBRARY, CATEGORIES, dims } from "./furniture.js";
-import { FURNITURE } from "./models.js";
+import { FURNITURE, SKINS } from "./models.js";
+import { PATTERNS, STONES } from "./materials.js";
+import { partsOf, OPTIONS } from "./furniture.js";
+import { roomAreas } from "./layers.js";
+import { planFromAreas } from "./fromareas.js";
+import { WINDOW_STYLES, DOOR_STYLES, BAR_STYLES, GLASS_STYLES, CURTAIN_STYLES } from "./openings.js";
 import { FLOORS, WALLS, FABRICS, FEATURES, WOODS, METALS, swatchColor, swatchCanvas, featureSwatch, setOwnMaterials } from "./materials.js";
 import { THINGS, THING_GROUPS, KINDS, LIGHT_LOOKS, LIGHT_SUBS, LIGHT_GROUPS, deviceKind, LUMENS, KELVIN, RULES, kelvinToHex, radarTargets } from "./devices.js";
 import { WALL_LOOKS, HIDDEN } from "./lights.js";
@@ -123,6 +128,14 @@ input[type=range]{width:100%;accent-color:var(--acc1);height:28px}
 .chips button.on{background:linear-gradient(135deg,var(--acc1),var(--acc2))}
 .sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(40px,1fr));gap:6px}
 .sw button{height:40px;padding:0;border-radius:12px;background-size:cover;border:2px solid transparent}
+.sw label{height:40px;border-radius:12px;position:relative;overflow:hidden;cursor:pointer;display:grid;place-items:center;border:2px solid transparent;color:#fff;background:conic-gradient(from 210deg,#E5484D,#F5B041,#5FBF77,#2EC4B6,#4E8CFF,#8B6CFF,#E86FB0,#E5484D)}
+.sw label.on{border-color:var(--acc2);box-shadow:0 0 0 2px var(--acc1)}
+.sw label input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;padding:0}
+.sw label ra-icon{pointer-events:none;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))}
+.parts{display:flex;flex-wrap:wrap;gap:6px}
+.parts button{height:auto;min-height:36px;padding:7px 12px;border-radius:12px;background:var(--inset);gap:7px;font-size:12px;text-align:start}
+.parts button i{width:14px;height:14px;border-radius:50%;flex:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.25)}
+.parts button.on{background:linear-gradient(135deg,var(--acc1),var(--acc2))}
 .sw button.on{border-color:var(--acc2);box-shadow:0 0 0 2px var(--acc1)}
 .lib{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:8px}
 .lib .tile{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 6px;border-radius:14px;background:var(--inset);cursor:grab;touch-action:none;font-size:11px;text-align:center}
@@ -1199,6 +1212,43 @@ export class AtelierEditor {
   }
 
   // ------------------------------------------------------------ the right side
+  // the parts of a piece of furniture and what each is made of
+  finishValue(it, p) { return it.parts?.[p.id] ?? (p.id === "color" ? (it.mat ? `own:${it.mat}` : it.color) : p.type === "wood" && it.wood ? `wood:${it.wood}` : p.type === "metal" && it.metal ? `metal:${it.metal}` : ["fabric", "pile"].includes(p.type) && it.mat ? `own:${it.mat}` : "") ?? ""; }
+  finishPanel(obj, any, own) {
+    let list = []; try { list = partsOf(obj); } catch {}
+    if (!list.length) return "";
+    const p = list.find((x) => x.id === this.partPick) || list[0], v = this.finishValue(obj, p), cloth = ["fabric", "pile"].includes(p.type), dot = (x) => { const q = String(this.finishValue(obj, x)); return q.startsWith("wood:") ? WOODS[q.slice(5)]?.[1] : q.startsWith("metal:") ? q.slice(6) : q.startsWith("stone:") ? STONES[q.slice(6)]?.[1] || q.slice(6) : q.includes("|") ? q.split("|")[1] : q.startsWith("#") ? q : "transparent"; };
+    const [pt, c1, c2] = v.includes("|") ? v.split("|") : ["", v, "#F2EDE3"], none = `<button data-fin="" title="${t("As it is")}" class="${v ? "" : "on"}" style="background:linear-gradient(135deg,var(--inset) 45%,var(--muted) 50%,var(--inset) 55%)"></button>`;
+    const sw = (l) => l.map(([k, n, c]) => `<button data-fin="${esc(k)}" title="${esc(t(n))}" class="${(cloth ? c1 : v) === k ? "on" : ""}" style="background:${c}"></button>`).join("");
+    const woods = Object.entries(WOODS).map(([k, w]) => [`wood:${k}`, w[0], w[1]]), metals = Object.entries(METALS).map(([k, n]) => [`metal:${k}`, n, `linear-gradient(135deg,${k},#fff8 50%,${k})`]), stones = Object.entries(STONES).map(([k, x]) => [`stone:${k}`, x[0], x[1]]), paints = [["#F7F5F1", "White", "#F7F5F1"], ["#B9AEA2", "Stone", "#B9AEA2"], ["#8FA08A", "Sage", "#8FA08A"], ["#2F4A44", "Deep green", "#2F4A44"], ["#3D4A5C", "Blue grey", "#3D4A5C"], ["#1E1F23", "Black", "#1E1F23"]], cloths = Object.entries(FABRICS).map(([k, c]) => [c, k[0].toUpperCase() + k.slice(1), c]);
+    const lists = { fabric: cloths, pile: cloths, wood: [...woods, ...paints], metal: [...metals], stone: [...stones, ...woods], paint: [...paints, ...woods] }[p.type], known = lists.some(([k]) => k === (cloth ? c1 : v)), bare = (cloth ? c1 : v).replace(/^(metal|stone):/, "");
+    return `<div class="field"><h3>${t("Colours and materials")}</h3>${list.length > 1 ? `<div class="parts">${list.map((x) => `<button data-part="${esc(x.id)}" class="${x.id === p.id ? "on" : ""}"><i style="background:${esc(dot(x) || "transparent")}"></i>${t(x.name)}${x.n > 1 ? ` ${x.n}` : ""}</button>`).join("")}</div>` : ""}
+      <div class="sw">${none}${sw(lists)}${cloth ? own.map(([k, n, st]) => `<button data-fin="${esc(k)}" title="${esc(n)}" class="${v === k ? "on" : ""}" style="${st}"></button>`).join("") : ""}${any("data-anyfin", bare, bare.startsWith("#") && !known)}</div></div>`
+      + (cloth && p.type !== "pile" ? `<div class="field"><h3>${t("Cloth")}</h3><div class="parts">${[["", ["Woven"]], ...Object.entries(PATTERNS)].map(([k, x]) => `<button data-pat="${k}" class="${pt === k && !v.startsWith("own:") ? "on" : ""}">${t(x[0])}</button>`).join("")}</div></div>` : "")
+      + (PATTERNS[pt]?.[2] ? `<div class="field"><h3>${t("Second colour")}</h3><div class="sw">${["#F2EDE3", ...Object.values(FABRICS)].map((c) => `<button data-fin2="${c}" class="${c2 === c ? "on" : ""}" style="background:${c}"></button>`).join("")}${any("data-anyfin2", c2, ![...Object.values(FABRICS), "#F2EDE3"].includes(c2))}</div></div>` : "")
+      + (obj.parts || obj.color || obj.wood || obj.metal || obj.mat ? `<div class="row"><button data-finreset><ra-icon icon="mdi:backup-restore"></ra-icon>${t("Original colours")}</button></div>` : "");
+  }
+  bindFinish(a, obj, set) {
+    let list = []; if (a.querySelector("[data-fin]")) try { list = partsOf(obj); } catch {}
+    const p = list.find((x) => x.id === this.partPick) || list[0], again = () => this.inspector();
+    a.querySelectorAll("[data-part]").forEach((b) => (b.onclick = () => { this.partPick = b.dataset.part; again(); }));
+    a.querySelector("[data-finreset]")?.addEventListener("click", () => { set(() => { for (const k of ["parts", "color", "wood", "metal", "mat"]) delete obj[k]; }); again(); });
+    if (!p) return;
+    const cloth = ["fabric", "pile"].includes(p.type), now = () => { const v = this.finishValue(obj, p); return v.includes("|") ? v.split("|") : ["", v.startsWith("own:") ? "" : v, "#F2EDE3"]; };
+    const save = (v) => { set(() => {
+      const parts = { ...(obj.parts || {}) }; delete parts[p.id];
+      // the piece's main colour also shows on the plan
+      if (p.id === "color") { delete obj.mat; const c = v.includes("|") ? v.split("|")[1] : v; if (c.startsWith("#")) obj.color = c; else if (!v) delete obj.color; if (v && v !== obj.color) parts.color = v; }
+      else if (v) parts[p.id] = v;
+      if (!v && p.type === "wood") delete obj.wood; if (!v && p.type === "metal") delete obj.metal;
+      if (Object.keys(parts).length) obj.parts = parts; else delete obj.parts;
+    }); again(); };
+    const colour = (c) => { const [pt, , c2] = now(); save(cloth && pt && c ? `${pt}|${c}|${c2}` : c && p.type === "metal" && c.startsWith("#") ? `metal:${c}` : c && p.type === "stone" && c.startsWith("#") ? `stone:${c}` : c); };
+    a.querySelectorAll("[data-fin]").forEach((b) => (b.onclick = () => (b.dataset.fin.startsWith("own:") ? save(b.dataset.fin) : colour(b.dataset.fin))));
+    a.querySelectorAll("[data-anyfin]").forEach((i) => (i.onchange = () => colour(i.value)));
+    a.querySelectorAll("[data-pat]").forEach((b) => (b.onclick = () => { const [, c, c2] = now(), k = b.dataset.pat; save(k ? `${k}|${c || p.base || "#8C9198"}|${c2}` : c); }));
+    a.querySelectorAll("[data-fin2],[data-anyfin2]").forEach((b) => (b[b.tagName === "INPUT" ? "onchange" : "onclick"] = () => { const [pt, c] = now(); save(`${pt}|${c}|${b.dataset.fin2 || b.value}`); }));
+  }
   inspector(mode) {
     const a = this.aside, s = this.sel, obj = this.find(s);
     // on narrow screens the panel is a sheet that opens only for a selection, a tool or the settings
@@ -1226,6 +1276,8 @@ export class AtelierEditor {
     const lockBtn = `<button data-lock class="${obj.locked ? "on" : ""}" title="${t(obj.locked ? "Allow moving" : "Lock in place")}"><ra-icon icon="${obj.locked ? "mdi:lock" : "mdi:lock-open-variant-outline"}"></ra-icon>${t(obj.locked ? "Locked in place" : "Lock in place")}</button>`;
     const swatches = (attr, list, cur) => `<div class="sw">${list.map(([k, title, style]) => `<button ${attr}="${esc(k)}" title="${esc(t(title))}" class="${cur === k ? "on" : ""}" style="${style}"></button>`).join("")}</div>`;
     const own = (this.plan.materials || []).map((m) => [`own:${m.id}`, m.name, `background:url(${m.thumb}) center/cover`]);
+    const any = (attr, cur, on) => `<label class="${on ? "on" : ""}" title="${t("Any colour")}" ${on ? `style="background:${esc(cur)}"` : ""}><ra-icon icon="mdi:palette-outline"></ra-icon><input type="color" ${attr} value="${/^#[0-9a-f]{6}$/i.test(cur || "") ? esc(cur) : "#8C9198"}" aria-label="${t("Any colour")}"></label>`;
+    const choose = (key, title, list, cur) => `<div class="field"><h3>${t(title)}</h3><div class="parts">${list.map(([k, l]) => `<button data-choose="${key}" data-v="${k}" class="${String(cur ?? "") === String(k) ? "on" : ""}">${t(l)}</button>`).join("")}</div></div>`;
     if (s.t === "note") {
       h += head(obj.type === "dim" ? "mdi:ruler" : "mdi:note-text-outline", t(obj.type === "dim" ? "Dimension" : "Note"));
       if (obj.type === "dim") h += `<div class="card"><div class="row between"><span class="tip">${t("Length")}</span><b>${Math.hypot(obj.b[0] - obj.a[0], obj.b[1] - obj.a[1]).toFixed(2)} m</b></div></div>`;
@@ -1237,9 +1289,10 @@ export class AtelierEditor {
       h += head(type.icon, obj.name || t(type.name));
       h += `<div class="field"><h3>${t("Name")}</h3><input type="text" data-k="name" value="${esc(obj.name)}" placeholder="${esc(t(type.name))}"></div>`;
       h += `<div class="field"><h3>${t("Type")}</h3><div class="chips">${Object.entries(ROOM_TYPES).map(([k, v]) => `<button data-type="${k}" class="${obj.type === k ? "on" : ""}"><ra-icon icon="${v.icon}"></ra-icon>${t(v.name)}</button>`).join("")}</div></div>`;
+      const ha = Object.entries(this._hass?.areas || {}); if (ha.length) { const now = roomAreas(this._hass, this.floor).get(obj.id); h += `<div class="field"><h3>${t("Home Assistant area")}</h3><select data-roomarea><option value="-" ${obj.area == null ? "selected" : ""}>${t("By name")}${obj.area == null && now ? ` · ${esc(this._hass.areas[now].name)}` : ""}</option><option value="" ${obj.area === "" ? "selected" : ""}>${t("None")}</option>${ha.map(([id, x]) => `<option value="${esc(id)}" ${obj.area === id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div>`; }
       h += slider("rw", "Width", 0.5, 30, 0.05, round(b.x1 - b.x0, 2)) + slider("rd", "Length", 0.5, 30, 0.05, round(b.y1 - b.y0, 2));
       h += `<div class="field"><h3>${t("Floor")}</h3><div class="sw">${Object.entries(FLOORS).map(([k, v]) => `<button data-floor="${k}" title="${esc(v[0])}" class="${(obj.floor || type.floor) === k ? "on" : ""}" style="background-image:url(${floorThumb(k)})"></button>`).join("")}${own.map(([k, n, st]) => `<button data-floor="${esc(k)}" title="${esc(n)}" class="${obj.floor === k ? "on" : ""}" style="${st}"></button>`).join("")}</div></div>`;
-      if (!type.outdoor) h += `<div class="field"><h3>${t("Walls")}</h3><div class="sw">${Object.entries(WALLS).map(([k, v]) => `<button data-wall="${k}" title="${esc(v[0])}" class="${(obj.wall || "warm-white") === k ? "on" : ""}" style="background:${v[1]}"></button>`).join("")}</div></div>`;
+      if (!type.outdoor) h += `<div class="field"><h3>${t("Walls")}</h3><div class="sw">${Object.entries(WALLS).map(([k, v]) => `<button data-wall="${k}" title="${esc(v[0])}" class="${(obj.wall || "warm-white") === k ? "on" : ""}" style="background:${v[1]}"></button>`).join("")}${any("data-anyk=\"wall\"", obj.wall, String(obj.wall || "").startsWith("#"))}</div></div>`;
       if (!type.outdoor) {
         const fh = this.floor.height || 2.8, cs = obj.ceil?.style || "flat";
         h += slider("height", "Ceiling height", 2, fh, 0.05, Math.min(fh, obj.height || fh));
@@ -1265,9 +1318,15 @@ export class AtelierEditor {
       if (obj.type === "arch") h += `<div class="row between"><span>${t("Up to the ceiling")}</span><button data-tog="full" class="${obj.full ? "on" : ""}"><ra-icon icon="mdi:wall-gap"></ra-icon></button></div>`;
       if (obj.type === "window") h += slider("sill", "Sill", 0, 1.8, 0.05, obj.sill);
       if (obj.type === "door") h += `<div class="row"><button data-flip><ra-icon icon="mdi:swap-vertical"></ra-icon>${t("Flip")}</button><button data-tog="double" class="${obj.double ? "on" : ""}"><ra-icon icon="mdi:door-open"></ra-icon>Double</button><button data-tog="main" class="${obj.main ? "on" : ""}"><ra-icon icon="mdi:home-import-outline"></ra-icon>Main</button></div>`;
-      const tints = [["", "As it is"], ["#F7F5F1", "White"], ["#1E1F23", "Black"], ["#6B5B4B", "Bronze"], ["wood:oak", "Light oak"], ["wood:walnut", "Walnut"]];
-      if (obj.type !== "arch") h += `<div class="field"><h3>${t("Frame")}</h3><div class="chips">${tints.map(([k, l]) => `<button data-frame="${k}" class="${(obj.frame || "") === k ? "on" : ""}">${t(l)}</button>`).join("")}</div></div>`;
-      if (obj.type === "door") h += `<div class="field"><h3>${t("Door colour")}</h3><div class="chips">${[...tints, ["#8E2F2F", "Red"], ["#2F3E5C", "Navy"]].map(([k, l]) => `<button data-leaf="${k}" class="${(obj.leaf || "") === k ? "on" : ""}">${t(l)}</button>`).join("")}</div></div>`;
+      const hues = (key, title, list) => `<div class="field"><h3>${t(title)}</h3><div class="sw">${list.map(([k, l]) => { const w = k.startsWith("wood:") ? WOODS[k.slice(5)][1] : k; return `<button data-choose="${key}" data-v="${k}" title="${esc(t(l))}" class="${(obj[key] || "") === k ? "on" : ""}" style="background:${w || "linear-gradient(135deg,var(--inset) 45%,var(--muted) 50%,var(--inset) 55%)"}"></button>`; }).join("")}${any(`data-anyk="${key}"`, obj[key], !!obj[key] && !list.some(([k]) => k === obj[key]))}</div></div>`;
+      const tints = [["", "As it is"], ["#F7F5F1", "White"], ["#1E1F23", "Black"], ["#6B5B4B", "Bronze"], ["#8E9096", "Grey"], ...Object.entries(WOODS).filter(([k]) => k !== "white").map(([k, v]) => [`wood:${k}`, v[0]])], glassy = obj.type === "window" || obj.type === "slider", glassDoor = obj.type === "door" && ["glass", "half"].includes(obj.style);
+      if (obj.type === "window") h += choose("style", "Style", WINDOW_STYLES, obj.style);
+      if (obj.type === "door") h += choose("style", "Style", DOOR_STYLES, obj.style);
+      if (glassy) h += slider("panes", "Panes", obj.type === "slider" || obj.style === "slide" ? 2 : 1, 6, 1, obj.panes || (obj.type === "slider" || obj.style === "slide" || obj.width > 1.2 ? 2 : 1), "");
+      if (glassy || glassDoor) h += choose("bars", "Glazing bars", BAR_STYLES, obj.bars) + choose("glass", "Glass", GLASS_STYLES, obj.glass);
+      if (obj.type === "window" || (obj.type === "arch" && !obj.full)) h += `<div class="row between"><span>${t("Arched top")}</span><button data-tog="round" class="${obj.round ? "on" : ""}"><ra-icon icon="mdi:gate-arrow-right"></ra-icon></button></div>`;
+      if (obj.type !== "arch") h += hues("frame", "Frame", tints);
+      if (obj.type === "door") h += hues("leaf", "Door colour", [...tints, ["#8E2F2F", "Red"], ["#2F3E5C", "Navy"]]) + hues("handle", "Handle", [["", "As it is"], ...Object.entries(METALS)]);
       h += `<div class="row">${lockBtn}<button class="danger" data-del><ra-icon icon="mdi:delete-outline"></ra-icon>${t("Delete")}</button></div>`;
     } else if (s.t === "item" && obj.kind === "stairs") {
       const S = STAIR_STYLES[obj.style || "wood"] || STAIR_STYLES.wood, up = this.plan.floors[obj.link];
@@ -1289,12 +1348,8 @@ export class AtelierEditor {
       const structural = ["column", "round_column", "beam"].includes(obj.kind);
       if (BACKED.has(obj.kind) || LIBRARY[obj.kind]?.[6] === "wall") h += `<div class="row"><button data-fit><ra-icon icon="mdi:arrow-expand-horizontal"></ra-icon>${t("Fit to the wall")}</button>${obj.kind === "fitted_wardrobe" ? `<button data-tog="toCeiling" data-inv="1" class="${obj.toCeiling !== false ? "on" : ""}"><ra-icon icon="mdi:arrow-expand-vertical"></ra-icon>${t("Up to the ceiling")}</button>` : ""}</div>`;
       const realKind = !!FURNITURE[obj.kind], real = realKind && obj.real !== false;
-      if (realKind) h += `<div class="field"><div class="row between"><span>${t("Real piece")}</span><button data-tog="real" data-inv="1" class="${real ? "on" : ""}"><ra-icon icon="mdi:sofa-outline"></ra-icon></button></div><p class="note">${t(real ? "A real scanned piece with its own materials. Turn this off to choose your own fabric and wood." : "Simple piece in your own fabric and wood.")}</p></div>`;
-      if (!real) h += `<div class="field"><h3>${t(structural ? "Colour" : "Fabric")}</h3><div class="sw">${(structural ? [["#ECE8E0", "#ECE8E0"], ["#F7F5F1", "#F7F5F1"], ["#9E9C98", "#9E9C98"], ["#4A4B50", "#4A4B50"]] : Object.entries(FABRICS)).map(([k, c]) => `<button data-color="${c}" title="${k}" class="${obj.color === c && !obj.mat ? "on" : ""}" style="background:${c}"></button>`).join("")}${structural ? "" : own.map(([k, n, st]) => `<button data-mat="${esc(k.slice(4))}" title="${esc(n)}" class="${obj.mat === k.slice(4) ? "on" : ""}" style="${st}"></button>`).join("")}</div></div>`;
-      if (!structural && !real) {
-        h += `<div class="field"><h3>${t("Wood")}</h3><div class="sw">${[["", "As it is", "background:linear-gradient(135deg,var(--inset) 45%,var(--muted) 50%,var(--inset) 55%)"], ...Object.entries(WOODS).map(([k, v]) => [k, v[0], `background:${v[1]}`])].map(([k, l, st]) => `<button data-wood="${k}" title="${esc(t(l))}" class="${(obj.wood || "") === k ? "on" : ""}" style="${st}"></button>`).join("")}</div></div>`;
-        h += `<div class="field"><h3>${t("Metal")}</h3><div class="sw">${[["", "As it is", "background:linear-gradient(135deg,var(--inset) 45%,var(--muted) 50%,var(--inset) 55%)"], ...Object.entries(METALS).map(([k, v]) => [k, v, `background:${k}`])].map(([k, l, st]) => `<button data-metal="${k}" title="${esc(t(l))}" class="${(obj.metal || "") === k ? "on" : ""}" style="${st}"></button>`).join("")}</div></div>`;
-      }
+      if (realKind) h += `<div class="field"><h3>${t("Look")}</h3><div class="parts"><button data-real="1" class="${real ? "on" : ""}">${t("Scanned piece")}</button><button data-real="" class="${real ? "" : "on"}">${t("My own colours")}</button></div><p class="note">${t(real ? "A real scanned piece with its own materials. Choose My own colours to change them." : "Every part can have its own colour or material.")}</p></div>`;
+      if (!real && !SKINS[obj.kind]) { for (const [k, title, list] of OPTIONS[obj.kind] || []) h += choose(`opt.${k}`, title, list, obj.opt?.[k]); h += this.finishPanel(obj, any, own); }
       h += `<div class="field"><h3>${t("Pick")}</h3><div class="row"><button data-samekind><ra-icon icon="mdi:shape-outline"></ra-icon>${t("All like this")}</button><button data-sameroom><ra-icon icon="mdi:floor-plan"></ra-icon>${t("All in this room")}</button></div></div>`;
       h += `<div class="row"><button data-pick class="${this.picking ? "on" : ""}"><ra-icon icon="mdi:selection-multiple"></ra-icon>${t("Select several")}</button>${lockBtn}<button data-dup><ra-icon icon="mdi:content-copy"></ra-icon>${t("Duplicate")}</button><button class="danger" data-del><ra-icon icon="mdi:delete-outline"></ra-icon>${t("Delete")}</button></div>`;
     } else if (s.t === "dev") {
@@ -1316,6 +1371,11 @@ export class AtelierEditor {
         + this.lampFields(obj, slider)
         + (this.floor.rooms.some((r) => inside([obj.x, obj.y], r.pts)) ? `<div class="row"><button data-linkroom><ra-icon icon="mdi:link-variant"></ra-icon>${t(obj.entity ? "Same switch for every light in this room" : "Same on and off for every light in this room")}</button></div>` : "")
         + (obj.entity ? "" : `<div class="field"><h3>${t("Not smart: when is it on?")}</h3><div class="chips">${Object.entries(RULES).filter(([k]) => k !== "demo").map(([k, v]) => `<button data-rule="${k}" class="${(obj.rule || "on") === k ? "on" : ""}">${t(v)}</button>`).join("")}</div>${obj.rule === "schedule" ? `<div class="row"><input type="text" data-k="from" value="${esc(obj.from || "18:00")}" style="width:90px"> – <input type="text" data-k="to" value="${esc(obj.to || "23:00")}" style="width:90px"></div>` : ""}</div>`);
+      if (kind === "curtain") {
+        const cs = obj.cstyle || "", v = obj.cloth || "", [pt, c1, c2] = v.includes("|") ? v.split("|") : ["", v, "#F2EDE3"], cols = cs === "venetian" ? [...Object.entries(WOODS).map(([k, w]) => [`wood:${k}`, t(w[0]), w[1]]), ["#1E1F23", t("Black"), "#1E1F23"], ["#8E9096", t("Grey"), "#8E9096"]] : [["#FBFAF6", t("White"), "#FBFAF6"], ...Object.entries(FABRICS).map(([k, c]) => [c, k, c])];
+        h += choose("cstyle", "Style", CURTAIN_STYLES, cs) + `<div class="field"><h3>${t("Colour")}</h3><div class="sw">${cols.map(([k, l, c]) => `<button data-cloth="${k}" title="${esc(l)}" class="${c1 === k ? "on" : ""}" style="background:${c}"></button>`).join("")}${any("data-anycloth", c1, c1.startsWith("#") && !cols.some(([k]) => k === c1))}</div></div>`;
+        if (!["venetian", "sheer"].includes(cs)) h += `<div class="field"><h3>${t("Cloth")}</h3><div class="parts">${[["", ["Woven"]], ...Object.entries(PATTERNS).filter(([k]) => !["leather", "boucle"].includes(k))].map(([k, x]) => `<button data-cpat="${k}" class="${pt === k ? "on" : ""}">${t(x[0])}</button>`).join("")}</div></div>` + (PATTERNS[pt]?.[2] ? `<div class="field"><h3>${t("Second colour")}</h3><div class="sw">${["#F2EDE3", ...Object.values(FABRICS)].map((c) => `<button data-c2="${c}" class="${c2 === c ? "on" : ""}" style="background:${c}"></button>`).join("")}${any("data-anyc2", c2, ![...Object.values(FABRICS), "#F2EDE3"].includes(c2))}</div></div>` : "");
+      }
       if (kind === "ac") h += `<div class="field"><h3>${t("Rotate")}</h3><div class="row"><button data-rotby="-90"><ra-icon icon="mdi:rotate-left"></ra-icon></button><b>${obj.rot || 0}°</b><button data-rotby="90"><ra-icon icon="mdi:rotate-right"></ra-icon></button></div></div>`;
       if (THINGS[kind] && THINGS[kind].mount !== "opening" && !obj.item) h += (["wall", "table"].includes(THINGS[kind].mount) ? slider("z", "Height", 0, 3, 0.05, obj.z ?? THINGS[kind].z) : "") + (kind === "garage" ? slider("len", "Width", 0.9, 6, 0.05, obj.len || 2.6) : kind === "projector" ? slider("throw", "Distance to the picture", 1, 6, 0.1, obj.throw || 2.8) : "") + `<div class="field"><h3>${t("Turn")}</h3><div class="row"><button data-rotby="-90"><ra-icon icon="mdi:rotate-left"></ra-icon></button><button data-rotby="-15">−15°</button><b>${obj.rot || 0}°</b><button data-rotby="15">+15°</button><button data-rotby="90"><ra-icon icon="mdi:rotate-right"></ra-icon></button></div></div>`;
       if (kind === "radar") h += `<div class="field"><h3>${t("Facing")}</h3><div class="row"><button data-rotby="-15">−15°</button><b>${obj.rot || 0}°</b><button data-rotby="15">+15°</button><button data-rotby="180">${t("Turn round")}</button></div><p class="note">${t("The arrow on the plan shows where the sensor looks. Walk in front of it: if the person moves the wrong way, flip left and right.")}</p><div class="row"><button data-tog="flip" class="${obj.flip ? "on" : ""}"><ra-icon icon="mdi:swap-horizontal"></ra-icon>${t("Flip left and right")}</button></div></div>`;
@@ -1392,6 +1452,19 @@ export class AtelierEditor {
       this.aside.querySelector("[data-match-out]").textContent = res.text;
     });
     a.querySelector("[data-flip]")?.addEventListener("click", () => set(() => (obj.swing = (obj.swing || 1) * -1)));
+    a.querySelector("[data-roomarea]")?.addEventListener("change", (e) => { set(() => { if (e.target.value === "-") delete obj.area; else obj.area = e.target.value; }, false); this.inspector(); });
+    // styles and colours: one handler for everything that is simply chosen
+    const put = (key, v) => { if (key.startsWith("opt.")) { const o = { ...(obj.opt || {}) }; if (v) o[key.slice(4)] = v; else delete o[key.slice(4)]; if (Object.keys(o).length) obj.opt = o; else delete obj.opt; } else if (v) obj[key] = v; else delete obj[key]; };
+    a.querySelectorAll("[data-choose]").forEach((b) => (b.onclick = () => { set(() => put(b.dataset.choose, b.dataset.v)); this.inspector(); }));
+    a.querySelectorAll("[data-anyk]").forEach((i) => (i.onchange = () => { set(() => put(i.dataset.anyk, i.value)); this.inspector(); }));
+    a.querySelectorAll("[data-real]").forEach((b) => (b.onclick = () => { set(() => { if (b.dataset.real) delete obj.real; else obj.real = false; }); this.inspector(); }));
+    { const now = () => { const v = obj.cloth || ""; return v.includes("|") ? v.split("|") : ["", v, "#F2EDE3"]; }, make = (p, c, c2) => { c ||= "#E6DCCB"; if (c.startsWith("wood:")) c = p ? "#E6DCCB" : c; obj.cloth = p ? `${p}|${c}|${c2 || "#F2EDE3"}` : c; };
+      const go = (fn) => { set(fn); this.inspector(); };
+      a.querySelectorAll("[data-cloth]").forEach((b) => (b.onclick = () => go(() => { const [p, , c2] = now(); make(b.dataset.cloth.startsWith("wood:") ? "" : p, b.dataset.cloth, c2); })));
+      a.querySelectorAll("[data-anycloth]").forEach((i) => (i.onchange = () => go(() => { const [p, , c2] = now(); make(p, i.value, c2); })));
+      a.querySelectorAll("[data-cpat]").forEach((b) => (b.onclick = () => go(() => { const [, c, c2] = now(); make(b.dataset.cpat, c, c2); })));
+      a.querySelectorAll("[data-c2],[data-anyc2]").forEach((b) => (b[b.tagName === "INPUT" ? "onchange" : "onclick"] = () => go(() => { const [p, c] = now(); make(p, c, b.dataset.c2 || b.value); }))); }
+    if (s.t === "item") this.bindFinish(a, obj, set);
     a.querySelectorAll("[data-tog]").forEach((b) => (b.onclick = () => { set(() => { const k = b.dataset.tog; if (b.dataset.inv) { if (obj[k] === false) delete obj[k]; else obj[k] = false; } else { obj[k] = !obj[k]; if (!obj[k]) delete obj[k]; } }); this.inspector(); }));
     // stairs: a new style keeps where they start and arrive; or pick again where they arrive
     a.querySelectorAll("[data-stairstyle]").forEach((b) => (b.onclick = () => {
@@ -1437,7 +1510,7 @@ export class AtelierEditor {
   // the settings each kind of lamp needs, nothing more
   lampFields(obj, slider) {
     // a row of choices for one setting (style by default); the first is what an unset value means
-    const styles = (list, dflt, key = "style") => `<div class="seg wrap">${list.map(([v, n]) => `<button data-opt="${key}" data-val="${v}" class="${(obj[key] || dflt) === v ? "on" : ""}">${t(n)}</button>`).join("")}</div>`;
+    const styles = (list, dflt, key = "style") => `<div class="seg wrap">${list.map(([v, n]) => `<button data-style="${key}" data-val="${v}" class="${(obj[key] || dflt) === v ? "on" : ""}">${t(n)}</button>`).join("")}</div>`;
     const look = obj.look || "flush", room = this.floor.rooms.find((r) => inside([obj.x, obj.y], r.pts)), b = room && bounds(room.pts);
     const rot = `<div class="field"><h3>${t("Turn")}</h3><div class="row"><button data-rotby="-90"><ra-icon icon="mdi:rotate-left"></ra-icon></button><button data-rotby="-15">−15°</button><b>${obj.rot || 0}°</b><button data-rotby="15">+15°</button><button data-rotby="90"><ra-icon icon="mdi:rotate-right"></ra-icon></button></div></div>`;
     let h = "";
@@ -1723,7 +1796,7 @@ export class AtelierEditor {
     const m = document.createElement("div"); m.className = "menu";
     const plans = this.plans || [];
     m.innerHTML = `${plans.length ? `<h3>${t("Homes")}</h3><div class="list">${plans.map((p) => `<button data-open="${esc(p.id)}" class="${p.id === this.plan?.id ? "on" : ""}"><ra-icon icon="mdi:home-outline"></ra-icon><span>${esc(p.name)}<small>${p.rooms ?? ""} ${t("Rooms").toLowerCase()}</small></span></button>`).join("")}</div>` : ""}
-      <h3>${t("New home")} · ${t("Start from")}</h3><div class="list"><button data-new="blank"><ra-icon icon="mdi:vector-square"></ra-icon><span>${t("Blank")}</span></button>${SAMPLES.map((s) => `<button data-new="${esc(s.id)}"><ra-icon icon="mdi:floor-plan"></ra-icon><span>${esc(s.name)}<small>${s.size}</small></span></button>`).join("")}<button data-new="import"><ra-icon icon="mdi:file-image-plus-outline"></ra-icon><span>${t("From CAD or PDF")}<small>DXF · PDF · JPG · PNG</small></span></button></div>
+      <h3>${t("New home")} · ${t("Start from")}</h3><div class="list"><button data-new="blank"><ra-icon icon="mdi:vector-square"></ra-icon><span>${t("Blank")}</span></button>${Object.keys(this._hass?.areas || {}).length ? `<button data-new="areas"><ra-icon icon="mdi:home-outline"></ra-icon><span>${t("My Home Assistant rooms")}<small>${Object.keys(this._hass.areas).length} ${t("Rooms").toLowerCase()}</small></span></button>` : ""}${SAMPLES.map((s) => `<button data-new="${esc(s.id)}"><ra-icon icon="mdi:floor-plan"></ra-icon><span>${esc(s.name)}<small>${s.size}</small></span></button>`).join("")}<button data-new="import"><ra-icon icon="mdi:file-image-plus-outline"></ra-icon><span>${t("From CAD or PDF")}<small>DXF · PDF · JPG · PNG</small></span></button></div>
       <h3>${t("Backups")}</h3><div class="list"><button data-x="export"><ra-icon icon="mdi:file-download-outline"></ra-icon><span>${t("Save to a file")}<small>${t("A copy of this home on this device")}</small></span></button><button data-x="import"><ra-icon icon="mdi:file-upload-outline"></ra-icon><span>${t("Load from a file")}</span></button>${this.plan?.id ? `<button data-x="versions"><ra-icon icon="mdi:history"></ra-icon><span>${t("Earlier versions")}</span></button>` : ""}<button data-x="deleted"><ra-icon icon="mdi:delete-restore"></ra-icon><span>${t("Deleted homes")}</span></button></div>
       ${this.plan?.id ? `<div class="row"><button class="danger" data-delhome><ra-icon icon="mdi:delete-outline"></ra-icon>${t("Delete")} “${esc(this.plan.name)}”</button></div>` : ""}`;
     this.root.querySelector(".ed").appendChild(m);
@@ -1734,9 +1807,9 @@ export class AtelierEditor {
     m.querySelectorAll("[data-new]").forEach((b) => (b.onclick = () => {
       m.remove(); const k = b.dataset.new;
       if (k === "import") { const p = newPlan(t("New home")); this.load(p, true); this.setTool("import"); return; }
-      const p = k === "blank" ? newPlan(t("New home")) : SAMPLES.find((s) => s.id === k).make();
+      const p = k === "blank" ? newPlan(t("New home")) : k === "areas" ? planFromAreas(this._hass, t("New home")) : SAMPLES.find((s) => s.id === k).make();
       this.load(p, true);
-      if (k === "blank") this.setTool("room");
+      if (k === "blank") this.setTool("room"); if (k === "areas") this.toast(t("One room for every area. Drag the walls to where they really are."));
     }));
     m.querySelector("[data-delhome]")?.addEventListener("click", () => this.confirm(`${t("Delete")} “${this.plan.name}”? ${t("It can be brought back from Deleted homes.")}`, async () => {
       m.remove(); await ws(this._hass, { type: "roost_atelier/delete", plan_id: this.plan.id }); this.plans = await ws(this._hass, { type: "roost_atelier/plans" });

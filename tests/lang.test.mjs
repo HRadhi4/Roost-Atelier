@@ -29,6 +29,15 @@ grab("materials.js", /: \["([^"]+)", (?:stripes|trellis|damask|grasscloth|stone|
 grab("materials.js", /"#[0-9A-F]{6}": "([^"]+)"/g);
 grab("lights.js", /\["[a-z]+", "([A-Z][^"]+)"\]/g);
 grab("editor.js", /(?:select|room|door|window|slider|arch|furniture|devices|stairs): "([A-Z][^"]+)"/g);
+// styles and parts of pieces, windows, doors and curtains
+{ const src = (f) => readFileSync(dir + f, "utf8"), O = src("openings.js"), F = src("furniture.js");
+  for (const l of O.split("\n").filter((x) => /^export const \w+_STYLES/.test(x))) for (const m of l.matchAll(/, "([^"]+)"\]/g)) extra.add(m[1]);
+  for (const m of F.slice(F.indexOf("const HEADS"), F.indexOf("export const OPTIONS")).matchAll(/"([A-Z][^"]+)"/g)) extra.add(m[1]);
+  for (const m of F.slice(F.indexOf("export const OPTIONS"), F.indexOf("const FAMILY")).matchAll(/"([A-Z][^"]+)"/g)) extra.add(m[1]);
+  for (const m of F.slice(F.indexOf("const TYPE_NAMES"), F.indexOf("export function partsOf")).matchAll(/"([A-Z][^"]+)"/g)) extra.add(m[1]);
+  const M = src("materials.js"); for (const n of ["PATTERNS", "STONES"]) { const i = M.indexOf(`export const ${n}`); for (const m of M.slice(i, M.indexOf("\n", i)).matchAll(/\["([^"]+)"/g)) extra.add(m[1]); }
+  for (const m of src("layers.js").matchAll(/name: "([^"]+)"/g)) extra.add(m[1]);
+  for (const x of ["Body", "Detail", "Woven", "Home", "Away"]) extra.add(x); }
 const cats = [...extra].filter((x) => x.includes('"')); for (const c of cats) { extra.delete(c); for (const m of c.matchAll(/"([^"]+)"/g)) extra.add(m[1]); }
 const LL = (() => { const s = readFileSync(dir + "devices.js", "utf8"); const i = s.indexOf("LIGHT_LOOKS"); const j = s.indexOf("};", i); return [...s.slice(i, j).matchAll(/: "([^"]+)"/g)].map((m) => m[1]); })();
 for (const x of LL) extra.add(x);

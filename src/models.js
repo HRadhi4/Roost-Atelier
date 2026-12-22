@@ -11,6 +11,8 @@ export const MODELS = {
   potted: "potted_plant_01", potted2: "potted_plant_02", calathea: "calathea_orbifolia_01", pachira: "pachira_aquatica_01", succulent: "potted_plant_04",
 };
 // real furniture standing in for the simple pieces: [file, turn in degrees so its front faces the piece's front]
+// plants are always the scanned ones
+export const SKINS = { plant: ["potted", "pachira", "potted2"], plant_small: ["calathea", "succulent", "potted2"], tree: ["pachira"] };
 export const FURNITURE = {
   armchair: ["modern_arm_chair_01", 0], lounge_chair: ["mid_century_lounge_chair", 0], dining_chair: ["dining_chair_02", 0],
   ottoman: ["Ottoman_01", 0], coffee_table: ["modern_coffee_table_01", 90], coffee_round: ["coffee_table_round_01", 0],

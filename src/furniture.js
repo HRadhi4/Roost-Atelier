@@ -4,8 +4,41 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { TessellateModifier } from "three/addons/modifiers/TessellateModifier.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { fabric, wood, solid, metal, brass, chrome, glass, porcelain, ownMaterial, stoneTop, tileWall, steel, pileCloth } from "./materials.js";
+import * as M from "./materials.js";
+import { glass, ownMaterial } from "./materials.js";
 import { buildStairs } from "./stairs.js";
+
+// ---------------------------------------------------------------- the parts of a piece
+// While a piece is built, every material it asks for belongs to a named part (the comforter, the sheet, the worktop…),
+// so each part can be given its own colour or material: item.parts = { sheet: "#C9D6E2", color: "stripe|#2F3E5C|#F2EDE3",
+// top: "stone:black", wood: "wood:walnut", metal: "metal:#C9A35A" }.
+let cur = null;
+const LINKED = { color: 1, color2: 1, head: 1, sheet: 1, wood: 1, metal: 1 }, FITS = { wood: ["wood"], metal: ["metal"] };
+export function finishOf(v, type = "fabric", extra = {}) {
+  v = String(v);
+  if (v.startsWith("own:")) return ownMaterial(v.slice(4));
+  if (v.startsWith("wood:")) return M.wood(v.slice(5));
+  if (v.startsWith("metal:")) return M.metal(v.slice(6), extra.rough ?? 0.3);
+  if (v.startsWith("stone:")) return M.stoneTop(v.slice(6));
+  if (v.includes("|")) { const [p, a, b] = v.split("|"); return M.fabric(a, p, b); }
+  return type === "fabric" ? M.fabric(v) : type === "pile" ? M.pileCloth(v) : type === "metal" ? M.metal(v, extra.rough ?? 0.3) : type === "stone" ? M.stoneTop(v) : M.solid(v, { rough: extra.rough ?? 0.45, clear: extra.clear ?? 0.2 });
+}
+function slot(type, arg, extra, make) {
+  if (!cur) return make();
+  const { it } = cur; let f = cur.tag; cur.tag = null;
+  if (!f && cur.flag && (FITS[cur.flag] ? FITS[cur.flag].includes(type) : type !== "wood" && type !== "metal")) f = cur.flag;
+  if (f === cur.flag) cur.flag = null;
+  const id = f || (arg && arg === it.color ? "color" : `${type}:${arg ?? ""}`), v = it.parts?.[id];
+  const m = v ? finishOf(v, type, extra) : type === "wood" && it.wood ? M.wood(it.wood) : type === "metal" && it.metal ? M.metal(it.metal, extra?.rough ?? 0.3) : it.mat && (type === "fabric" || type === "pile") ? ownMaterial(it.mat) : make();
+  if (!cur.slots.has(m)) cur.slots.set(m, { id, type, base: /^#/.test(arg || "") ? arg : undefined }); return m;
+}
+const tag = (id) => { if (cur) { cur.tag = id; cur.flag = null; } };
+const like = (o, x) => { const r = Object.create(o); for (const k in x) Object.defineProperty(r, k, { value: x[k], writable: true, enumerable: true }); return r; };
+const fabric = (c, ...a) => slot("fabric", c, {}, () => M.fabric(c, ...a)), pileCloth = (c) => slot("pile", c, {}, () => M.pileCloth(c));
+const wood = (k = "oak", c) => slot("wood", k, {}, () => M.wood(k, c)), metal = (c, r) => slot("metal", c, { rough: r }, () => M.metal(c, r));
+const solid = (c, q = {}) => (q.transmission || q.emissive || q.opacity < 1 || (q.metal === 1 && q.rough <= 0.05) ? M.solid(c, q) : slot(q.metal === 1 ? "metal" : "paint", c, q, () => M.solid(c, q)));
+const brass = () => slot("metal", "brass", { rough: 0.25 }, () => M.brass()), chrome = () => slot("metal", "chrome", { rough: 0.12 }, () => M.chrome()), steel = (c, b) => slot("metal", `steel${c}`, { rough: 0.35 }, () => M.steel(c, b));
+const porcelain = () => slot("paint", "porcelain", { rough: 0.12, clear: 0.6 }, () => M.porcelain()), stoneTop = () => slot("stone", "top", {}, () => M.stoneTop()), tileWall = () => slot("paint", "tiles", { rough: 0.2, clear: 0.6 }, () => M.tileWall());
 
 const geoCache = new Map();
 function rbox(w, h, d, r) {
@@ -84,13 +117,13 @@ function sofa(o, arms = true) {
   }
   if (arms) for (const sg of [-1, 1]) S(g, arm, 0.42, d, 0.07, 0.012, f, sg * (w / 2 - arm / 2), leg + 0.16, 0);
   // two scatter cushions in the corners
-  if (w > 1.3) { const ac = fabric(accent(o.color)); for (const sg of [-1, 1]) { const p = S(g, 0.44, 0.42, 0.1, 0.045, 0.085, ac, sg * (seatW / 2 - 0.26), leg + 0.36, -d / 2 + 0.38); p.rotation.set(-0.3, sg * -0.25, sg * 0.06); } }
+  if (w > 1.3) { const tone = accent(o.color); tag("cushions"); const ac = fabric(tone); for (const sg of [-1, 1]) { const p = S(g, 0.44, 0.42, 0.1, 0.045, 0.085, ac, sg * (seatW / 2 - 0.26), leg + 0.36, -d / 2 + 0.38); p.rotation.set(-0.3, sg * -0.25, sg * 0.06); } }
   return g;
 }
 function sofaL(o) {
   // the whole corner sofa stays inside its footprint: o.d is the chaise length, the back sofa is 0.95 deep
   const D = 0.95, ch = Math.max(D + 0.3, o.d), g = new THREE.Group(), f = fabric(o.color);
-  const back = sofa({ ...o, d: D }, true); back.position.z = -ch / 2 + D / 2; g.add(back);
+  const back = sofa(like(o, { d: D }), true); back.position.z = -ch / 2 + D / 2; g.add(back);
   // chaise on the right, running from the back to the front of the footprint
   const c = new THREE.Group();
   B(c, 0.9, 0.2, ch, 0.04, f, 0, 0.1, 0); S(c, 0.7, 0.15, ch - 0.1, 0.05, 0.04, f, -0.09, 0.29, 0.02); S(c, 0.17, 0.42, ch, 0.07, 0.012, f, 0.365, 0.26, 0);
@@ -133,10 +166,14 @@ function tv(o) {
 }
 function rug(o) {
   // a thick soft pile with rounded edges, a darker woven border, and a fringe at both ends
-  const g = new THREE.Group(), col = o.color || "#B9AE9C", f = pileCloth(col), edge = fabric(new THREE.Color(col).multiplyScalar(0.72).getStyle());
+  const g = new THREE.Group(), col = o.color || "#B9AE9C", f = pileCloth(col), edge = (tag("edge"), fabric)(new THREE.Color(col).multiplyScalar(0.72).getStyle());
+  if (o.opt?.shape === "round") {
+    const disc = (r2, h, m, y) => { const c = mesh(new THREE.CylinderGeometry(r2, r2 + 0.004, h, 72), m, 0, y + h / 2, 0); c.scale.z = o.d / o.w; c.castShadow = false; const uv = c.geometry.attributes.uv, ps = c.geometry.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, ps.getX(i), ps.getZ(i) * (o.d / o.w)); g.add(c); };
+    disc(o.w / 2, 0.01, edge, 0); disc(o.w / 2 - 0.06, 0.02, f, 0.004); return g;
+  }
   const base = B(g, o.w, 0.008, o.d, 0.003, edge, 0, 0, 0); base.castShadow = false;
   const pile = S(g, o.w - 0.12, 0.022, o.d - 0.12, 0.01, 0.006, f, 0, 0.004, 0); pile.castShadow = false;
-  const n = Math.max(6, Math.round(o.w / 0.05)), fr = fabric("#E9E2D2");
+  if (o.opt?.shape === "plain") return g; tag("fringe"); const n = Math.max(6, Math.round(o.w / 0.05)), fr = fabric("#E9E2D2");
   for (const sz of [-1, 1]) for (let i = 0; i < n; i++) { const t = mesh(new THREE.BoxGeometry(0.012, 0.004, 0.05), fr, -o.w / 2 + (i + 0.5) * (o.w / n), 0.003, sz * (o.d / 2 + 0.022)); t.castShadow = false; g.add(t); }
   return g;
 }
@@ -250,17 +287,25 @@ export function pillow(w, d, h, seed) {
 // pillows lying in front, the sheet showing at the head, and a thick comforter that covers the rest, hangs down both
 // sides and the foot past the mattress, with its top turned back in a soft roll.
 function bed(o) {
-  const g = new THREE.Group(), wd = wood(o.wood || "oak"), f = fabric(o.color || "#8C9198"), frame = fabric(o.head || "#5D5F66"), white = fabric("#F7F5F2"), sheet = fabric(o.sheet || "#ECE6D8");
-  const w = o.w, d = o.d, top = Math.max(0.95, o.h);
+  const g = new THREE.Group(), q = o.opt || {}, wd = wood(o.wood || "oak"), f = fabric(o.color || "#8C9198"), frame = q.head === "wood" || q.head === "slats" ? wd : fabric(o.head || "#5D5F66"), sheet = fabric(o.sheet || "#ECE6D8"); tag("pillows"); const white = fabric("#F7F5F2");
+  const w = o.w, d = o.d, top = Math.max(0.95, o.h), HW = w + 0.14, HH = top - 0.08, hz = -d / 2 + 0.05;
   legs(g, w, d, 0.1, 0.07, wd, 0.015);
-  // the frame, and a padded headboard
+  // the frame, and the headboard in the style that was chosen
   B(g, w + 0.08, 0.2, d, 0.025, frame, 0, 0.1, 0);
-  S(g, w + 0.14, top - 0.08, 0.1, 0.04, 0.02, frame, 0, 0.08, -d / 2 + 0.05);
+  if (q.head === "channel") { const n = Math.max(5, Math.round(HW / 0.17)); for (let i = 0; i < n; i++) S(g, HW / n - 0.004, HH, 0.12, 0.045, 0.02, frame, -HW / 2 + (i + 0.5) * (HW / n), 0.08, hz); }
+  else if (q.head === "wood") B(g, HW, HH, 0.05, 0.012, wd, 0, 0.08, hz);
+  else if (q.head === "slats") { for (const s of [-1, 1]) B(g, 0.06, HH, 0.05, 0.01, wd, s * (HW / 2 - 0.03), 0.08, hz); for (const y of [0.42, HH + 0.02]) B(g, HW - 0.12, 0.06, 0.04, 0.008, wd, 0, y, hz); const n = Math.max(5, Math.round(HW / 0.12)); for (let i = 1; i < n; i++) B(g, 0.03, HH - 0.42, 0.02, 0.005, wd, -HW / 2 + (i * HW) / n, 0.45, hz); }
+  else if (q.head !== "none") S(g, HW, HH, 0.1, 0.04, 0.02, frame, 0, 0.08, hz);
   // mattress with its sheet
   S(g, w - 0.02, 0.24, d - 0.14, 0.06, 0.015, sheet, 0, 0.3, 0.05);
   const mTop = 0.54, z0 = -d / 2 + Math.min(0.82, d * 0.38);
-  const cloth = mesh(duvet(w, d / 2 - z0, mTop + 0.05, 0.36, 0.1), f, 0, 0, z0); g.add(cloth);
-  const fold = mesh(duvet(w + 0.02, 0.3, mTop + 0.085, 0.3, 0, 7), sheet, 0, 0, z0 - 0.02); g.add(fold);
+  if (q.bedding === "tucked") { // pulled tight over the mattress and tucked in all round
+    S(g, w, 0.25, d / 2 - z0 - 0.03, 0.06, 0.018, f, 0, 0.305, (z0 + d / 2 - 0.03) / 2); B(g, w + 0.006, 0.05, 0.26, 0.022, sheet, 0, mTop - 0.02, z0 + 0.1);
+  } else {
+    g.add(mesh(duvet(w, d / 2 - z0, mTop + 0.05, 0.36, 0.1), f, 0, 0, z0));
+    g.add(mesh(duvet(w + 0.02, 0.3, mTop + 0.085, 0.3, 0, 7), sheet, 0, 0, z0 - 0.02));
+  }
+  if (q.throw) { tag("throw"); const th = fabric("#B98A6A"); g.add(mesh(duvet(w + 0.03, 0.55, mTop + (q.bedding === "tucked" ? 0.05 : 0.105), 0.34, 0, 3), th, 0, 0, d / 2 - 0.78)); }
   const n = w > 1.3 ? 2 : 1, pw = Math.min(0.74, w / n - 0.05);
   for (let i = 0; i < n; i++) {
     const x = -w / 2 + (i + 0.5) * (w / n);
@@ -342,9 +387,11 @@ function plant(o) {
 }
 function tree(o) { const g = new THREE.Group(); C(g, 0.08, 0.12, 1.4, wood("#5A4030"), 0, 0, 0, 10); const leaf = solid("#3F6E37", { rough: 0.8 }); for (let i = 0; i < 7; i++) { const a = i * 0.9, r = i ? 0.55 : 0; const m = mesh(new THREE.IcosahedronGeometry(0.7 - (i ? 0.2 : 0), 1), leaf, Math.cos(a) * r, 1.9 + (i % 3) * 0.25, Math.sin(a) * r); g.add(m); } return g; }
 // a framed cabinet front (a sunk panel in a slim frame) with a bar handle on two little posts
-function front(g, w, h, mat, x, y, z, { handle = "v", side = 1, hm = brass(), frame = 0.055 } = {}) {
+function front(g, w, h, mat, x, y, z, { handle = "v", side = 1, hm = null, frame = 0.055 } = {}) {
+  const q = cur?.it.opt || {}; if (q.grip === "none") handle = null; if (!hm) { tag("handles"); hm = brass(); }
   B(g, w, h, 0.014, 0.002, mat, x, y, z);
-  if (w > 0.2 && h > 0.2) {
+  if (q.front === "fluted" && w > 0.1) { const n = Math.max(3, Math.round(w / 0.04)); for (let i = 0; i < n; i++) B(g, w / n - 0.008, h, 0.01, 0.004, mat, x - w / 2 + (i + 0.5) * (w / n), y, z + 0.01); }
+  else if (q.front !== "flat" && w > 0.2 && h > 0.2) {
     for (const s of [-1, 1]) B(g, frame, h, 0.008, 0.002, mat, x + s * (w / 2 - frame / 2), y, z + 0.01);
     for (const yy of [y, y + h - frame]) B(g, w - frame * 2, frame, 0.008, 0.002, mat, x, yy, z + 0.01);
   }
@@ -427,6 +474,8 @@ function washer(o) {
   const at = (geo, m, z) => { const q = mesh(geo, m, 0, 0.41, z); g.add(q); return q; };
   at(new THREE.TorusGeometry(0.192, 0.026, 16, 56), ch, 0.285); at(new THREE.TorusGeometry(0.158, 0.014, 12, 48), solid("#2B2E35", { rough: 0.5 }), 0.297);
   const bowl = at(new THREE.SphereGeometry(0.152, 36, 12, 0, Math.PI * 2, 0, Math.PI / 2), dark, 0.276); bowl.rotation.x = Math.PI / 2; bowl.scale.y = 0.28;
+  // the wash behind the glass (it tumbles while the machine runs)
+  { const d = new THREE.Group(); d.name = "spin"; d.position.set(0, 0.41, 0.3); g.add(d); for (let i = 0; i < 5; i++) { const q = mesh(new THREE.SphereGeometry(0.045, 14, 10), M.solid(["#7E93B8", "#C7A2A2", "#D9D2C0", "#8FA08A", "#E9E4DA"][i], { rough: 0.9 }), Math.cos(i * 1.257) * 0.085, Math.sin(i * 1.257) * 0.085, 0.012); q.scale.set(1.1, 0.75, 0.25); q.rotation.z = i * 1.257 + 0.6; d.add(q); } }
   B(g, 0.02, 0.09, 0.016, 0.005, ch, 0.196, 0.365, 0.312); return g;
 }
 function bathtub(o) {
@@ -504,7 +553,7 @@ function mirror(o) { const g = new THREE.Group(); B(g, o.w, o.h, 0.03, 0.01, bra
 function bench(o) { const g = new THREE.Group(); B(g, o.w, 0.05, o.d, 0.01, wood(o.wood || "oak"), 0, 0.4, 0); for (const s of [-1, 1]) B(g, 0.05, 0.4, o.d - 0.04, 0.01, wood(o.wood || "oak"), s * (o.w / 2 - 0.08), 0, 0); return g; }
 function ottoman(o) { const g = new THREE.Group(); C(g, o.w / 2, o.w / 2, 0.42, fabric(o.color || "#C9A040"), 0, 0, 0, 32); return g; }
 function consoleT(o) { const g = new THREE.Group(); B(g, o.w, 0.03, o.d, 0.008, wood(o.wood || "walnut"), 0, 0.78, 0); legs(g, o.w, o.d, 0.78, 0.03, brass(), 0.01); const vase = C(g, 0.07, 0.05, 0.3, solid("#C6B79F", { rough: 0.3, clear: 0.6 }), o.w / 3, 0.81, 0, 24); vase.name = "vase"; return g; }
-function cabinet(o) { return dresser({ ...o, h: o.h || 0.8 }); }
+function cabinet(o) { return dresser(like(o, { h: o.h || 0.8 })); }
 function majlis(o) {
   const g = new THREE.Group(), f = fabric(o.color || "#8E2F2F"), back = fabric(o.color2 || "#C9A040");
   S(g, o.w, 0.18, o.d, 0.05, 0.025, f, 0, 0, 0);
@@ -596,8 +645,8 @@ function wallCabinet(o) { const g = new THREE.Group(), m = cabMat({ color: o.col
 function tallCabinet(o) { const g = new THREE.Group(), m = cabMat(o); B(g, o.w, 0.1, o.d - 0.06, 0.005, metal("#B9BCC2", 0.4), 0, 0, -0.03); B(g, o.w, o.h - 0.1, o.d - 0.018, 0.005, m, 0, 0.1, -0.009); const n = Math.max(1, Math.round(o.w / 0.6)); doors(g, o, 0.1, (o.h - 0.1) * 0.55, n, m, o.d / 2 - 0.009); doors(g, o, 0.1 + (o.h - 0.1) * 0.55, (o.h - 0.1) * 0.45, n, m, o.d / 2 - 0.009); return g; }
 function ovenFront(g, w, y, h, z) { const st = steel("#C3C6CB", false); B(g, w, h, 0.02, 0.004, st, 0, y, z); B(g, w - 0.1, h * 0.55, 0.004, 0.002, solid("#0B0B0E", { rough: 0.08, clear: 1 }), 0, y + h * 0.15, z + 0.011); B(g, w - 0.12, 0.016, 0.03, 0.006, chrome(), 0, y + h * 0.78, z + 0.025); }
 function ovenTower(o) { const g = tallCabinet(o); ovenFront(g, Math.min(0.58, o.w - 0.02), 0.82, 0.58, o.d / 2 + 0.002); ovenFront(g, Math.min(0.58, o.w - 0.02), 1.42, 0.45, o.d / 2 + 0.002); return g; }
-function cooker(o) { const g = kitchenBase({ ...o, noWall: true, noSink: true }); ovenFront(g, Math.min(0.58, o.w - 0.02), 0.16, 0.6, o.d / 2 + 0.018); hobGlass(g, 0, 0.91, 0.01, Math.min(0.72, o.w - 0.05), 0.5); return g; }
-function kitchenSink(o) { return kitchenBase({ ...o, noWall: true, noSink: false, sinkOnly: true }); }
+function cooker(o) { const g = kitchenBase(like(o, { noWall: true, noSink: true })); ovenFront(g, Math.min(0.58, o.w - 0.02), 0.16, 0.6, o.d / 2 + 0.018); hobGlass(g, 0, 0.91, 0.01, Math.min(0.72, o.w - 0.05), 0.5); return g; }
+function kitchenSink(o) { return kitchenBase(like(o, { noWall: true, noSink: false, sinkOnly: true })); }
 function hood(o) { const g = new THREE.Group(); B(g, o.w, o.h, o.d, 0.006, solid("#E9E9E6", { rough: 0.3, clear: 0.5 }), 0, 0, 0); B(g, o.w - 0.02, 0.02, 0.03, 0.004, metal("#C3C6CB", 0.25), 0, 0, o.d / 2 - 0.01); return g; }
 // a low lounge chair: a rattan or bamboo frame with a round back and a thick white cushion
 function loungeChair(o) {
@@ -750,7 +799,7 @@ function stool(o) { const g = new THREE.Group(); C(g, o.w / 2, o.w / 2, 0.03, wo
 
 // ---------------------------------------------------------------- more everyday pieces (the range of a big Bahrain furniture store)
 const black = () => metal("#1B1B1F");
-function sofaBed(o) { const g = sofa({ ...o, color: o.color || "#7E8A94" }); B(g, o.w - 0.3, 0.03, 0.02, 0.008, fabric("#5F6A73"), 0, 0.42, o.d / 2 - 0.01); return g; }
+function sofaBed(o) { const g = sofa(like(o, { color: o.color || "#7E8A94" })); B(g, o.w - 0.3, 0.03, 0.02, 0.008, fabric("#5F6A73"), 0, 0.42, o.d / 2 - 0.01); return g; }
 function recliner(o) {
   const g = new THREE.Group(), f = fabric(o.color || "#6B5A4E");
   B(g, o.w, 0.42, o.d * 0.8, 0.06, f, 0, 0.08, -o.d * 0.1);
@@ -929,7 +978,7 @@ function tvWall(o) {
 
 export const LIBRARY = {
   column: ["Column", "Building", column, 0.4, 0.4, 2.8, "floor"],
-  round_column: ["Round column", "Building", (o) => column({ ...o, round: true }), 0.4, 0.4, 2.8, "floor"],
+  round_column: ["Round column", "Building", (o) => column(like(o, { round: true })), 0.4, 0.4, 2.8, "floor"],
   beam: ["Beam", "Building", beam, 3.0, 0.25, 0.4, "ceiling"],
   fitted_wardrobe: ["Built-in wardrobe", "Bedroom", fittedWardrobe, 2.4, 0.62, 2.8, "floor"],
   tv_wall: ["TV wall", "Living", tvWall, 3.0, 0.45, 2.6, "floor"],
@@ -985,7 +1034,7 @@ export const LIBRARY = {
   sofa_l: ["Corner sofa", "Living", sofaL, 2.8, 1.6, 0.8, "floor"],
   armchair: ["Armchair", "Living", armchair, 0.8, 0.9, 0.9, "floor"],
   coffee_table: ["Coffee table", "Living", coffeeTable, 1.2, 0.65, 0.4, "floor"],
-  coffee_round: ["Round coffee table", "Living", (o) => coffeeTable({ ...o, round: true }), 0.9, 0.9, 0.4, "floor"],
+  coffee_round: ["Round coffee table", "Living", (o) => coffeeTable(like(o, { round: true })), 0.9, 0.9, 0.4, "floor"],
   side_table: ["Side table", "Living", sideTable, 0.45, 0.45, 0.55, "floor"],
   tv_unit: ["TV unit", "Living", tvUnit, 2.0, 0.42, 0.5, "floor"],
   tv: ["TV on the wall", "Living", tv, 1.45, 0.06, 0.84, "wall", 1.05],
@@ -1030,7 +1079,7 @@ export const LIBRARY = {
   mirror_round: ["Round mirror", "Decor", mirrorRound, 0.9, 0.03, 0.9, "wall", 0.9],
   floor_mirror: ["Leaning mirror", "Decor", floorMirror, 0.8, 0.3, 1.9, "floor"],
   plant: ["Plant", "Decor", plant, 0.6, 0.6, 1.3, "floor"],
-  plant_small: ["Small plant", "Decor", (o) => plant({ ...o, h: 0.6 }), 0.35, 0.35, 0.6, "floor"],
+  plant_small: ["Small plant", "Decor", (o) => plant(like(o, { h: 0.6 })), 0.35, 0.35, 0.6, "floor"],
   tree: ["Tree", "Outdoor", tree, 1.8, 1.8, 3.0, "floor"],
   floor_lamp: ["Floor lamp", "Lights", floorLamp, 0.4, 0.4, 1.6, "floor"],
   pendant_lamp: ["Pendant lamp", "Lights", pendant, 0.45, 0.45, 0.8, "ceiling"],
@@ -1072,12 +1121,13 @@ export function dims(it) {
   const L = LIBRARY[it.kind]; if (!L) return { w: 0.5, d: 0.5, h: 0.5 };
   return { w: it.w || L[3], d: it.d || L[4], h: it.h || L[5], mount: it.mount || L[6], z: it.z ?? L[7] ?? 0 };
 }
-export function build(it) {
+export function build(it, seen) {
   const L = LIBRARY[it.kind]; if (!L) return new THREE.Group();
-  const d = dims(it);
-  const g = L[2]({ ...it, ...d });
+  const d = dims(it), o = { ...it, ...d }, was = cur; cur = { it, slots: new Map(), flag: null, tag: null };
+  for (const k in LINKED) { const v = o[k]; Object.defineProperty(o, k, { get() { if (cur) cur.flag = k; return v; }, enumerable: true, configurable: true }); }
+  let g; try { g = L[2](o); if (seen) for (const [m, q] of cur.slots) seen.set(m, q); } finally { cur = was; }
   g.userData.item = it.id;
-  finish(g, it);
+  if (it.kind === "stairs") finish(g, it);
   return g;
 }
 // a piece's own finishes: its wood, its metal (legs, handles, frames) and your own material on its fabric
@@ -1095,4 +1145,30 @@ function finish(g, it) {
     };
     o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
   });
+}
+
+// shapes and styles a piece can be made in: kind -> [[key, title, [[value, name]…]]…] (kept in item.opt)
+const HEADS = ["head", "Headboard", [["", "Padded"], ["channel", "Padded channels"], ["wood", "Wood"], ["slats", "Wooden slats"], ["none", "None"]]], BEDDING = ["bedding", "Bedding", [["", "Comforter"], ["tucked", "Tucked in"]]], THROW = ["throw", "Throw at the foot", [["", "None"], ["1", "With a throw"]]];
+const FRONTS = ["front", "Cabinet doors", [["", "Framed"], ["flat", "Flat"], ["fluted", "Fluted"]]], GRIPS = ["grip", "Handles", [["", "Bar"], ["none", "None"]]];
+export const OPTIONS = {
+  bed_double: [HEADS, BEDDING, THROW], bed_single: [HEADS, BEDDING, THROW],
+  rug: [["shape", "Shape", [["", "With a fringe"], ["plain", "Straight edge"], ["round", "Round"]]]],
+  ...Object.fromEntries(["kitchen_base", "kitchen_island", "kitchen_sink", "wardrobe", "nightstand", "basin"].map((k) => [k, [FRONTS, GRIPS]])),
+};
+// the parts of a piece that can have their own colour, biggest first: [{ id, type, name }]
+const PART_NAMES = {
+  bed: { color: "Comforter", sheet: "Sheet", pillows: "Pillows", head: "Headboard and frame", wood: "Legs", throw: "Throw at the foot" },
+  bunk_bed: { "fabric:#F2EFE8": "Mattress and pillows", "fabric:#8FA08A": "Comforter", wood: "Frame" },
+  seat: { color: "Fabric", cushions: "Cushions", wood: "Legs", "wood:walnut": "Legs" },
+  kitchen: { color: "Lower cabinets", color2: "Upper cabinets", "stone:top": "Worktop", "paint:tiles": "Wall tiles", wood: "Wooden front" },
+  rug: { color: "Rug", edge: "Edge", fringe: "Fringe" }, majlis_seat: { color: "Seat", color2: "Back and arms", "fabric:#E8D9B8": "Cushions" },
+};
+const FAMILY = { bed_double: "bed", bed_single: "bed", kitchen_base: "kitchen", kitchen_island: "kitchen", cooker: "kitchen", kitchen_sink: "kitchen" };
+const TYPE_NAMES = { fabric: "Fabric", pile: "Fabric", wood: "Wood", metal: "Metal", paint: "Body", stone: "Stone" };
+export function partsOf(it) {
+  const seen = new Map(), g = build(it, seen), area = new Map(), b = new THREE.Box3(), s = new THREE.Vector3(); g.updateMatrixWorld(true);
+  g.traverse((o) => { if (!o.isMesh) return; b.setFromObject(o).getSize(s); const a = s.x * s.y + s.y * s.z + s.x * s.z; for (const m of [].concat(o.material)) { const q = seen.get(m); if (q) { const e = area.get(q.id) || { ...q, a: 0 }; e.a += a; area.set(q.id, e); } } });
+  const all = [...area.values()], sum = all.reduce((x, e) => x + e.a, 0) || 1, names = { ...(PART_NAMES[it.kind] || PART_NAMES[FAMILY[it.kind]] || PART_NAMES.seat) }, used = {};
+  const main = PART_NAMES[it.kind] || FAMILY[it.kind], keep = all.filter((e) => e.id === "handles" || names[e.id] || it.parts?.[e.id] || LINKED[e.id] || e.a / sum > 0.05).sort((x, y) => y.a - x.a).filter((e, i, l) => e.id === "handles" || names[e.id] || it.parts?.[e.id] || LINKED[e.id] || !(l.length > 1 && e.type === "paint" && /#[0-3][0-9A-F][0-3][0-9A-F][0-3]/.test(e.id))).slice(0, 6);
+  return keep.map((e) => { let name = e.id === "handles" ? "Handles" : (e.type === "fabric" || main || !LINKED[e.id] ? names[e.id] : null) || TYPE_NAMES[e.type]; if (name === "Legs" && e.a / sum > 0.35) name = "Wood"; if (name === "Body" && used.Body) name = "Detail"; const n = (used[name] = (used[name] || 0) + 1); return { id: e.id, type: e.type, name, n, base: e.base }; });
 }

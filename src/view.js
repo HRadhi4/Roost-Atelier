@@ -1,4 +1,5 @@
 // The live 3D home with tappable devices on top. Used by the dashboard card and by the Atelier itself.
+import { LAYERS, readLayer, layerHas } from "./layers.js";
 import { setTextureSource, setOwnMaterials } from "./materials.js";
 import { AtelierEngine } from "./engine.js";
 import { KINDS, THINGS, tapAction } from "./devices.js";
@@ -59,6 +60,14 @@ export const VIEW_CSS = `
 .av .secpop ra-icon{--mdc-icon-size:20px;flex:none}
 .av .secpop input{all:unset;flex:1;min-width:0;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.08);color:#fff}
 .av .secpop .row{display:flex;gap:6px;align-items:center;padding:4px 2px}
+.av .marks{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:3}
+.av .mk{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;padding:6px 12px 7px;border-radius:14px;background:rgba(14,17,36,.78);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.14);color:#fff;white-space:nowrap;opacity:1;transition:opacity .12s}
+.av .mk b{font:600 16px 'Space Grotesk',Inter,sans-serif;display:flex;align-items:center;gap:7px}.av .mk b i{width:9px;height:9px;border-radius:50%;background:var(--c)}
+.av .mk small{font:500 11px Inter,-apple-system,'Segoe UI',Roboto,sans-serif;color:#B9C0E8}
+.av .mk.dim{opacity:.72}.av .mk.hide{display:none}
+.av.map .hot{display:none}
+.av .legend{position:absolute;z-index:4;top:12px;inset-inline-start:12px;max-width:calc(100% - 24px);padding:9px 13px;border-radius:14px;background:rgba(14,17,36,.78);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.14);color:#fff;font:600 13px Inter,-apple-system,'Segoe UI',Roboto,sans-serif;display:flex;flex-direction:column;gap:7px}
+.av .legend .rp{width:min(210px,60vw);height:8px;border-radius:4px}.av .legend .nm{display:flex;justify-content:space-between;font:500 11px Inter,sans-serif;color:#B9C0E8}
 .av .cutlay{position:absolute;inset:0;z-index:5;cursor:crosshair;touch-action:none}
 .av .cutlay .hint{position:absolute;top:12px;left:50%;transform:translateX(-50%);max-width:calc(100% - 24px);box-sizing:border-box;padding:8px 14px;border-radius:14px;background:rgba(20,24,49,.85);color:#fff;font:600 12px Inter,-apple-system,'Segoe UI',Roboto,sans-serif;text-align:center;display:flex;gap:10px;align-items:center}
 .av .cutlay .hint button{all:unset;cursor:pointer;padding:4px 10px;border-radius:10px;background:rgba(255,255,255,.14)}
@@ -80,6 +89,8 @@ export class AtelierView {
     this.root.insertBefore(this.engine.renderer.domElement, this.hotEl);
     this.hsMap = new Map();
     this.engine.on("hotspots", (list) => this.drawHot(list));
+    this.engine.on("marks", (l) => this.drawMarks(l));
+    this.engine.on("built", () => { if (this.layer) this.refreshLayer(); });
     this.engine.on("sky", ({ day }) => this.root.classList.toggle("day", day > 0.3));
     this.engine.on("photo", ({ progress }) => this.drawProgress(progress));
     this.engine.on("tap", (hit) => this.tap(hit));
@@ -89,7 +100,7 @@ export class AtelierView {
     this.engine.on("built", () => { if (this.startView && !this._started) { this._started = true; const v = (this.plan?.settings?.views || []).find((x) => x.name === this.startView); if (v) this.engine.useView(v); } });
     this.engine.on("view", () => { this.drawBar(); if (this.openId) this.open(this.openId); });
     // a tap anywhere else closes the pop-up (the side panel stays until closed)
-    this.root.addEventListener("pointerdown", (e) => { const p = e.composedPath(); if (this.popEl && !p.includes(this.popEl) && !p.some((n) => n.classList?.contains?.("hs"))) this.closePanel(); if (this.secEl && !p.includes(this.secEl) && !p.some((n) => n.dataset?.s !== undefined)) this.closeSection(); });
+    this.root.addEventListener("pointerdown", (e) => { const p = e.composedPath(); if (this.popEl && !p.includes(this.popEl) && !p.some((n) => n.classList?.contains?.("hs"))) this.closePanel(); if (this.secEl && !p.includes(this.secEl) && !p.some((n) => n.dataset?.s !== undefined)) this.closeSection(); if (this.lyEl && !p.includes(this.lyEl) && !p.some((n) => n.dataset?.l !== undefined)) this.closeLayers(); });
     this.toolbar = toolbar; this.photoOn = photo;
     this.drawBar();
     this.io = new IntersectionObserver(([e]) => this.engine.setVisible(e.isIntersecting)); this.io.observe(this.root);
@@ -106,6 +117,7 @@ export class AtelierView {
     if (wx !== this._wx) { this._wx = wx; this.engine.setWeather(wx); }
     const sun = h.states["sun.sun"];
     if (sun !== this._sun) { this._sun = sun; this.engine.setSun(this.plan.settings?.sun === false ? null : sun); }
+    if (this.layer && h.states !== this._lyS) { this._lyS = h.states; const n = Date.now(); clearTimeout(this._lyT); this._lyT = setTimeout(() => this.refreshLayer(), Math.max(0, 900 - (n - (this._lyN || 0)))); }
     if (changed) { this._last = states; this.engine.setStates(states); if (this.openId) this.refreshPanel(); this.rv?.update(); }
   }
   setPlan(plan, floor = 0) {
@@ -123,10 +135,34 @@ export class AtelierView {
     const bar = this.root.querySelector(".bar"), v = this.engine.view || "3d";
     const views = [["3d", "mdi:cube-outline", "3D"], ["top", "mdi:floor-plan", "Top"], ["walk", "mdi:walk", "Walk"]];
     bar.innerHTML = `<div class="grp">${views.map(([k, i, l]) => `<button data-v="${k}" class="${v === k ? "on" : ""}" title="${t(l)}"><ra-icon icon="${i}"></ra-icon><span class="lbl">${t(l)}</span></button>`).join("")}</div>
-      <div class="grp"><button data-s class="${this.engine.section || this.engine.planStyle || this.engine.lineStyle || this.secEl ? "on" : ""}" title="${t("Section")}"><ra-icon icon="mdi:box-cut"></ra-icon><span class="lbl">${t("Section")}</span></button><button data-p class="${this.rv ? "on" : ""}" title="${t("Renders")}"><ra-icon icon="mdi:movie-open-outline"></ra-icon><span class="lbl">${t("Renders")}</span></button></div>`;
+      <div class="grp"><button data-s class="${this.engine.section || this.engine.planStyle || this.engine.lineStyle || this.secEl ? "on" : ""}" title="${t("Section")}"><ra-icon icon="mdi:box-cut"></ra-icon><span class="lbl">${t("Section")}</span></button><button data-l class="${this.layer || this.lyEl ? "on" : ""}" title="${t("Live map")}"><ra-icon icon="mdi:layers-triple-outline"></ra-icon><span class="lbl">${t("Live map")}</span></button><button data-p class="${this.rv ? "on" : ""}" title="${t("Renders")}"><ra-icon icon="mdi:movie-open-outline"></ra-icon><span class="lbl">${t("Renders")}</span></button></div>`;
     bar.querySelectorAll("[data-v]").forEach((b) => (b.onclick = () => { this.engine.userMoved = false; this.engine.frame(b.dataset.v); }));
     bar.querySelector("[data-p]").onclick = () => (this.rv ? this.rv.close() : this.openRenders());
+    bar.querySelector("[data-l]").onclick = () => (this.lyEl ? this.closeLayers() : this.openLayers());
     bar.querySelector("[data-s]").onclick = () => (this.secEl ? this.closeSection() : this.openSection());
+  }
+  // ---------------------------------------------------------------- the live map: rooms coloured by their sensors
+  closeLayers() { this.lyEl?.remove(); this.lyEl = null; this.drawBar(); }
+  openLayers() {
+    this.closePanel(); this.closeSection(); this.lyEl?.remove(); const have = new Set(layerHas(this._hass, this.engine.floor)), el = document.createElement("div"); el.className = "secpop"; this.lyEl = el;
+    el.innerHTML = `<h4>${t("Live map")}</h4>${Object.entries(LAYERS).filter(([k]) => have.has(k)).map(([k, L]) => `<button data-ly="${k}" class="${this.layer === k ? "on" : ""}"><ra-icon icon="${L.icon}"></ra-icon><span>${t(L.name)}</span></button>`).join("")}
+      ${have.size ? "" : `<button disabled><ra-icon icon="mdi:information-outline"></ra-icon><span>${t("No room sensors found yet")}<small>${t("Give your sensors an area in Home Assistant with the same name as the room, or place them on the plan.")}</small></span></button>`}
+      ${this.layer ? `<button data-ly=""><ra-icon icon="mdi:close"></ra-icon><span>${t("Turn off")}</span></button>` : ""}`;
+    el.querySelectorAll("[data-ly]").forEach((b) => (b.onclick = () => { this.setLayer(b.dataset.ly === this.layer ? "" : b.dataset.ly); this.closeLayers(); }));
+    this.root.appendChild(el); this.drawBar();
+  }
+  setLayer(key) {
+    this.layer = LAYERS[key] ? key : null; this.root.classList.toggle("map", !!this.layer); this.legEl?.remove(); this.legEl = null; clearInterval(this._lyI);
+    if (this.layer) { const L = LAYERS[key], a = L.stops[0][0], z = L.stops.at(-1)[0], F = key === "temperature" && this._hass?.config?.unit_system?.temperature === "°F", f = (v) => (key === "power" && v >= 1000 ? `${v / 1000} kW` : `${F ? Math.round(v * 1.8 + 32) : v}${L.unit || ""}`); const e = (this.legEl = document.createElement("div")); e.className = "legend";
+      e.innerHTML = `<span>${t(L.name)}</span>${L.yes ? "" : `<div class="rp" style="background:linear-gradient(90deg,${L.stops.map(([v, c]) => `${c} ${Math.round(((v - a) / (z - a)) * 100)}%`)})"></div><div class="nm" dir="ltr"><span>${f(a)}</span><span>${f(z)}</span></div>`}`; this.root.appendChild(e); this._lyI = setInterval(() => this.refreshLayer(), 30000); }
+    this.refreshLayer(); this.drawBar();
+  }
+  refreshLayer() { this._lyN = Date.now(); if (!this.engine?.floor) return; this.engine.setLayer(this.layer, this.layer ? readLayer(this._hass, this.engine.floor, this.layer, t) : []); if (!this.layer) this.drawMarks([]); }
+  drawMarks(list) {
+    if (!this.mkEl) { this.mkEl = document.createElement("div"); this.mkEl.className = "marks"; this.root.insertBefore(this.mkEl, this.hotEl.nextSibling); this.mkMap = new Map(); }
+    const seen = new Set(); for (const m of list) { seen.add(m.id); let el = this.mkMap.get(m.id); if (!el) { el = document.createElement("div"); el.className = "mk"; el.innerHTML = "<b><i></i><span></span></b><small></small>"; this.mkEl.appendChild(el); this.mkMap.set(m.id, el); }
+      const sp = el.querySelector("span"), sm = el.querySelector("small"), nm = t(m.name || ""); if (sp.textContent !== m.text) sp.textContent = m.text; if (sm.textContent !== nm) sm.textContent = nm; el.style.setProperty("--c", m.color); el.classList.toggle("dim", !!m.dim); el.classList.toggle("hide", !m.visible); el.style.left = `${m.x}px`; el.style.top = `${m.y}px`; }
+    for (const [id, el] of this.mkMap) if (!seen.has(id)) { el.remove(); this.mkMap.delete(id); }
   }
   // ---------------------------------------------------------------- renders: finished pictures and walk-throughs
   openRenders() {

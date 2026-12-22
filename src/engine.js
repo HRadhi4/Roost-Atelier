@@ -44,9 +44,12 @@ import { N8AOPass } from "n8ao";
 import { walls, openingsOn, centroid, inside, planBounds, bounds, ROOM_TYPES, nearestWall } from "./model.js";
 import { floorMaterial, wallMaterial, featureMaterial, solid, wood, glass, metal, fabric, onTextures, terraceMaterial } from "./materials.js";
 import { build as buildItem, dims, DEVICE_LOOKS } from "./furniture.js";
-import { modelCopy, fitPiece, FURNITURE } from "./models.js";
+import { SKINS, modelCopy, fitPiece, FURNITURE } from "./models.js";
 import { styleItem, STYLED } from "./styling.js";
 import { Walker, EYE } from "./walk.js";
+import { LAYERS, paintRoom } from "./layers.js";
+import { spring, near, swingStep, showFx, ghost } from "./motion.js";
+import { fillOpening, curtainCloth, blind, DROPS } from "./openings.js";
 import { wallNudge, curtainSolids, solidNudge } from "./collide.js";
 import { deviceKind, lightLook, stateOf, kelvinToHex, pretendNext, THINGS } from "./devices.js";
 import { t as tr } from "./i18n.js";
@@ -177,11 +180,7 @@ function noLamps(m) {
 
 // one step of a spring: things start gently, pass a hair beyond and settle, the way a door or a curtain does.
 // o keeps its own speed. Returns the new value; o.rest says when it has come to rest.
-function spring(o, key, cur, goal, dt, stiff = 26, damp = 8.2) {
-  const V = (o._sp ||= {}); let v = V[key] || 0;
-  for (let left = Math.min(dt, 3); left > 1e-6; left -= 1 / 90) { const h = Math.min(left, 1 / 90); v += ((goal - cur) * stiff - v * damp) * h; cur += v * h; }
-  if (Math.abs(goal - cur) < 0.0012 && Math.abs(v) < 0.006) { V[key] = 0; return goal; } V[key] = v; return cur;
-}
+const softDot = () => { const c = document.createElement("canvas"); c.width = c.height = 64; const k = c.getContext("2d"), g = k.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, "#fff"); g.addColorStop(0.35, "rgba(255,255,255,.8)"); g.addColorStop(1, "rgba(255,255,255,0)"); k.fillStyle = g; k.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); };
 const isOn = (kind, st) => (kind === "curtain" ? st.open > 0.05 : kind === "door" ? !!st.open : kind === "lock" ? !st.locked : !!st.on);
 const CUT = 1.15;
 const DOLL_BASE = 0.3; // how thick the base under a two-wall room is
@@ -196,7 +195,6 @@ function softDisc() {
 // how the stored light is turned into a picture (exposure key, night level, lamp pool cap, night fill, tone curve)
 const LOOK = { key: 0.34, nightKey: 2.0, night: 45, cap: 170, fill: 3.6, tone: THREE.NeutralToneMapping };
 // which real plants stand in for the simple ones (picked by the piece, so it never changes)
-const SKINS = { plant: ["potted", "pachira", "potted2"], plant_small: ["calathea", "succulent", "potted2"], tree: ["pachira"] };
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
 export function pickQuality(renderer) {
@@ -233,6 +231,8 @@ function joinEnds(ws) {
 // the colour a linked piece of furniture glows in while its device is on
 const DEVICE_GLOW = { fan: "#7FD6FF", ac: "#7FD6FF", speaker: "#B79BFF", media: "#B79BFF", vacuum: "#7CE0B5", switch: "#FFC46B", plug: "#FFC46B", heater: "#FF8A5B" };
 
+// everything about a piece (besides its size and colour) that changes how it is built
+const lookOf = (it) => [it.wood, it.metal, it.mat, it.toCeiling, it.real, JSON.stringify(it.parts || 0), JSON.stringify(it.opt || 0)].join("|");
 export class AtelierEngine {
   constructor(host, opts = {}) {
     this.host = host; this.look = { ...LOOK };
@@ -290,7 +290,7 @@ export class AtelierEngine {
     this.resize();
     this.renderer.domElement.addEventListener("pointerdown", (e) => this.pointerDown(e));
     this.renderer.domElement.addEventListener("pointerup", (e) => this.pointerUp(e));
-    this.renderer.domElement.addEventListener("pointermove", (e) => this.walkLook(e));
+    this.renderer.domElement.addEventListener("pointermove", (e) => { this.walkLook(e); this.hover(e); });
     // arrow keys (or W A S D) walk through the home; only after the 3D view was used, so they don't steal keys elsewhere
     this.keys = new Set(); this._fc = 0; this.walker = new Walker(this);
     // the wheel takes a step forward or back
@@ -648,7 +648,7 @@ export class AtelierEngine {
       const top = op.full && op.type === "arch" ? H : op.sill + op.height;
       if (op.sill > 0) this.wallBox(w, t0, t1, 0, op.sill, matL, matR, ang, t);
       if (top < H) this.wallBox(w, t0, t1, top, H, matL, matR, ang, t);
-      this.addOpening(op, w, t0, t1, ang, t, floor);
+      this.addOpening(op, w, t0, t1, ang, t, floor, matL, matR);
       pos = t1;
     }
     if (pos < len) this.wallBox(w, pos, len, 0, H, matL, matR, ang, t);
@@ -745,52 +745,13 @@ export class AtelierEngine {
     this.wallsG.add(m);
     return m;
   }
-  addOpening(op, w, t0, t1, ang, t, floor) {
+  addOpening(op, w, t0, t1, ang, t, floor, matL, matR) {
     const ux = Math.cos(ang), uy = Math.sin(ang), mid = (t0 + t1) / 2, cx = w.a[0] + ux * mid, cz = w.a[1] + uy * mid, width = t1 - t0;
-    const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = -ang; g.userData.opening = op.id; g.userData.exterior = !!w.exterior; g.userData.width = width; g.userData.thick = t;
-    const tint = (c, glassy) => (String(c).startsWith("wood:") ? wood(c.slice(5)) : glassy ? metal(c, 0.4) : solid(c, { rough: 0.6 }));
-    const frameM = op.frame ? tint(op.frame, op.type === "window" || op.type === "slider") : op.type === "window" || op.type === "slider" ? metal("#2B2D33", 0.4) : solid("#F3F1EC", { rough: 0.6 });
-    const fw = 0.05;
-    const top = op.sill + op.height;
-    if (op.type !== "arch") {
-      for (const s of [-1, 1]) { const f = new THREE.Mesh(new THREE.BoxGeometry(fw, op.height, t + 0.02), frameM); f.position.set(s * (width / 2 - fw / 2), op.sill + op.height / 2, 0); f.castShadow = true; g.add(f); }
-      const head = new THREE.Mesh(new THREE.BoxGeometry(width, fw, t + 0.02), frameM); head.position.set(0, top - fw / 2, 0); g.add(head);
-    }
-    if (op.type === "window") {
-      // the sill sits just above the wall under the window (never at exactly the same height, which flickers) and is
-      // split into small pieces so its stored light is smooth instead of dark blotches from its hidden ends
-      const sill = new THREE.Mesh(new THREE.BoxGeometry(width, 0.03, t + 0.08, seg(width) * 2, 1, 2), solid("#EDEAE4", { rough: 0.3 })); sill.position.set(0, op.sill + 0.005, 0); g.add(sill);
-      // the glass in one or two sashes, hinged at the frame, that swing open when tapped in Walk
-      const two = width > 1.2, inner = width - fw * 2, sw = two ? inner / 2 : inner, ph = op.height - fw * 2;
-      for (const side of two ? [-1, 1] : [op.swing >= 0 ? -1 : 1]) {
-        const hinge = new THREE.Group(); hinge.position.set(side * (inner / 2), op.sill + op.height / 2, 0); hinge.name = "sash"; hinge.userData.side = side; hinge.userData.swing = op.swing >= 0 ? 1 : -1;
-        const pane = new THREE.Mesh(new THREE.PlaneGeometry(sw - 0.02, ph - 0.02), glass()); pane.position.set(-side * (sw / 2), 0, 0); pane.userData.glass = true; pane.material = pane.material.clone(); pane.material.side = THREE.DoubleSide; hinge.add(pane);
-        // a thin frame round the sash
-        for (const [w2, h2, x2, y2] of [[sw, 0.03, -side * sw / 2, ph / 2 - 0.015], [sw, 0.03, -side * sw / 2, -ph / 2 + 0.015], [0.03, ph, -side * 0.015, 0], [0.03, ph, -side * (sw - 0.015), 0]]) { const b = new THREE.Mesh(new THREE.BoxGeometry(w2, h2, 0.035), frameM); b.position.set(x2, y2, 0); hinge.add(b); }
-        g.add(hinge);
-      }
-    } else if (op.type === "slider") {
-      for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(width / 2 - fw, op.height - fw * 2, 0.02), glass()); p.position.set(s * width / 4, op.sill + op.height / 2, s * 0.02); p.name = s < 0 ? "slideL" : "slideR"; p.userData.glass = true; g.add(p); const fr = new THREE.Mesh(new THREE.BoxGeometry(width / 2 - fw, op.height - fw * 2, 0.025), frameM); fr.scale.set(1, 1, 1); }
-    } else if (op.type === "door") {
-      const leaves = op.double ? [[-1, width / 2], [1, width / 2]] : [[op.swing >= 0 ? -1 : 1, width]];
-      const mat = op.leaf ? tint(op.leaf, false) : op.main ? wood("walnut") : solid("#F7F5F1", { rough: 0.5 });
-      for (const [side, lw] of leaves) {
-        const hinge = new THREE.Group(); hinge.position.set(side * (width / 2 - fw), 0, 0); hinge.name = "leaf"; hinge.userData.side = side; hinge.userData.swing = op.swing >= 0 ? 1 : -1;
-        const leaf = new THREE.Mesh(new THREE.BoxGeometry(lw - fw * (op.double ? 1 : 2), op.height - fw, 0.04), mat); leaf.position.set(-side * (lw - fw * (op.double ? 1 : 2)) / 2, (op.height - fw) / 2, 0); leaf.castShadow = true; leaf.receiveShadow = true;
-        hinge.add(leaf);
-        // raised panels on both faces (two tall above, two short below), like a real panelled door
-        { const pw = lw - fw * (op.double ? 1 : 2), ph = op.height - fw, cx = -side * pw / 2, cols = pw > 0.6 ? 2 : 1, cw = (pw - 0.1 * (cols + 1)) / cols;
-          for (const [y0, hh] of [[0.14, ph * 0.3], [0.14 + ph * 0.3 + 0.1, ph - ph * 0.3 - 0.36]]) for (let c = 0; c < cols; c++) for (const fz of [-1, 1]) {
-            const pm = new THREE.Mesh(new THREE.BoxGeometry(cw, hh, 0.012), mat); pm.position.set(cx - pw / 2 + 0.1 + cw / 2 + c * (cw + 0.1), y0 + hh / 2, fz * 0.024); pm.castShadow = false; pm.receiveShadow = true; hinge.add(pm);
-          } }
-        // a lever on a round rose, on both sides, and the lock under it
-        { const hm = metal("#C9A35A", 0.28), hx = -side * (lw - 0.15); for (const fz of [-1, 1]) { const rose = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.008, 28), hm); rose.rotation.x = Math.PI / 2; rose.position.set(hx, 1.0, fz * 0.034); hinge.add(rose); const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.045, 14), hm); stem.rotation.x = Math.PI / 2; stem.position.set(hx, 1.0, fz * 0.055); hinge.add(stem); const lever = new THREE.Mesh(new THREE.CapsuleGeometry(0.0085, 0.105, 6, 14), hm); lever.rotation.z = Math.PI / 2; lever.position.set(hx + side * 0.05, 1.0, fz * 0.076); hinge.add(lever); const lock = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.007, 24), hm); lock.rotation.x = Math.PI / 2; lock.position.set(hx, 0.9, fz * 0.033); hinge.add(lock); } }
-        g.add(hinge);
-      }
-    }
+    const g = new THREE.Group(); g.position.set(cx, 0, cz); g.rotation.y = -ang; g.userData.opening = op.id; g.userData.exterior = !!w.exterior; g.userData.width = width; g.userData.thick = t; g.userData.type = op.type;
+    fillOpening(g, op, width, t, { matL, matR, seg });
     // each opening gets its own materials so it can be cut at waist height with the walls
     const own = new Map(); g.traverse((o) => { if (o.isMesh) { if (!own.has(o.material)) own.set(o.material, o.material.clone()); o.material = own.get(o.material); } });
-    for (const h of g.children) if (h.name === "leaf" || h.name === "sash") mergeParts(h); mergeParts(g);
+    for (const h of g.children) if (["leaf", "sash", "slideL", "slideR"].includes(h.name)) mergeParts(h); mergeParts(g);
     g.traverse((o) => { if (o.isMesh) o.userData.cuttable = true; });
     this.wallsG.add(g);
   }
@@ -809,9 +770,9 @@ export class AtelierEngine {
     if (FULL_HEIGHT.has(it.kind)) g.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.userData.cuttable = true; } });
     if (it.kind === "beam") g.userData.overhead = true;
     mergeParts(g);
-    Object.assign(g.userData, { item: it.id, w: d.w, d: d.d, h: d.h, color: it.color, look: [it.wood, it.metal, it.mat, it.toCeiling, it.real].join("|"), H });
+    Object.assign(g.userData, { item: it.id, w: d.w, d: d.d, h: d.h, color: it.color, look: lookOf(it), H });
     this.items.add(g);
-    if ((SKINS[it.kind] || (FURNITURE[it.kind] && it.real !== false && !(it.kind === "vase" && it.color))) && this.quality !== "low") this.skinItem(g, it, d);
+    if ((SKINS[it.kind] || (FURNITURE[it.kind] && it.real !== false && !(it.kind === "vase" && (it.color || it.parts)))) && this.quality !== "low") this.skinItem(g, it, d);
     // the small things that stand on it
     if (STYLED.has(it.kind) && this.quality !== "low" && this.plan?.settings?.styled !== false) styleItem(it, this.floor).then((q) => { if (!q || !g.parent || g.children.some((c) => c.name === "styling")) return; g.add(q); this.shadowsDirty = true; this.reflectSoon(1200); this.request(true); }).catch(() => {});
   }
@@ -849,7 +810,7 @@ export class AtelierEngine {
   // move one piece without rebuilding the whole home (smooth dragging)
   moveItem(it) {
     const g = this.items?.children.find((c) => c.userData.item === it.id); if (!g) return false;
-    const d = dims(it); if (d.w !== g.userData.w || d.d !== g.userData.d || d.h !== g.userData.h || it.color !== g.userData.color || [it.wood, it.metal, it.mat, it.toCeiling, it.real].join("|") !== g.userData.look) return false;
+    const d = dims(it); if (d.w !== g.userData.w || d.d !== g.userData.d || d.h !== g.userData.h || it.color !== g.userData.color || lookOf(it) !== g.userData.look) return false;
     const H = this.hAt(it.x, it.y); if (H !== g.userData.H && (d.mount === "ceiling" || FULL_HEIGHT.has(it.kind) || it.kind === "fitted_wardrobe")) return false;
     const y = d.mount === "ceiling" ? H : d.mount === "wall" ? d.z : 0;
     g.position.set(it.x, y, it.y); g.rotation.y = ((it.rot || 0) * Math.PI) / 180;
@@ -1138,15 +1099,7 @@ export class AtelierEngine {
   // drifting dots, beams and rings keep their own colour too
   airy(root) { root.traverse((o) => { const m = o.material; if (m && (o.isPoints || m.isMeshBasicMaterial) && !(this._airy ||= new Map()).has(m)) { this._airy.set(m, m.color.clone()); m.color.multiplyScalar(0.92 / this.shineEx()); } }); }
   // a window, a sliding door or a door that follows its sensor
-  swingTo(g, open) {
-    const slide = g.getObjectByName("slideL"), base = slide && (slide.userData.x0 ??= slide.position.x);
-    return (dt) => {
-      let done = true;
-      g.traverse((o) => { if (o.name !== "leaf" && o.name !== "sash") return; const tgt = (open ? (o.name === "leaf" ? 1.4 : 0.9) : 0) * o.userData.side * o.userData.swing, cur = o.rotation.y; o.rotation.y = spring(o.userData, "r", cur, tgt, dt, 13, 5.6); if (Math.abs(tgt - o.rotation.y) > 0.001) done = false; });
-      if (slide) { const tgt = base + (open ? (g.userData.width || 1.6) * 0.45 : 0), cur = slide.position.x; slide.position.x = spring(slide.userData, "x", cur, tgt, dt, 7, 5); if (Math.abs(tgt - slide.position.x) > 0.001) done = false; }
-      this.shadowsDirty = true; return !done;
-    };
-  }
+  swingTo(g, open) { return (dt) => { const done = swingStep(g, open, dt); this.shadowsDirty = true; return !done; }; }
   // a robot that drives itself round: straight on until something is in the way, then a turn. Off: back to its place.
   roam(rec, on, speed = 0.3, outside = false) {
     const g = rec.obj, dv = rec.dv, room = this.floor.rooms.find((r) => inside([dv.x, dv.y], r.pts)), b = this.bounds, solids = (this._solidsR ||= new Map());
@@ -1214,10 +1167,10 @@ export class AtelierEngine {
     const fx = Math.sin(a), fz = Math.cos(a), rx = Math.cos(a) * flip, rz = -Math.sin(a) * flip;
     rec.people.forEach((p, i) => {
       const t = people[i];
-      if (!t) { p.visible = false; p.userData.goal = null; return; }
+      if (!t) { p.userData.goal = null; if (p.visible) this.animate(`y${dv.id}${i}`, (dt) => ghost(p)(false, dt)); return; }
       const gx = dv.x + fx * t[1] - rx * t[0], gz = dv.y + fz * t[1] - rz * t[0];
       if (!p.visible) p.position.set(gx, 0, gz);
-      p.visible = true; p.userData.goal = [gx, gz];
+      if (!p.userData.goal) { const g = ghost(p); this.animate(`y${dv.id}${i}`, (dt) => g(true, dt)); p.visible = true; } p.userData.goal = [gx, gz];
     });
     this.animate(`r${dv.id}`, (dt) => {
       let moving = false;
@@ -1261,12 +1214,17 @@ export class AtelierEngine {
     const op = this.floor.openings.find((p) => p.id === win.userData.opening);
     const width = op.width + 0.4, drop = Math.min(H - 0.08, op.sill + op.height + 0.25);
     const panels = [];
-    const mat = fabric(dv.color || "#E6DCCB").clone(); mat.side = THREE.DoubleSide; mat.userData.shared = false;
+    const style = dv.cstyle || "", mat = curtainCloth(style, dv.cloth || dv.color);
+    if (DROPS.has(style)) {
+      const W = op.width + 0.12, L = op.height + 0.16 + (op.sill < 0.3 ? 0 : 0.06), B = blind(style, W, Math.min(L, op.sill + op.height + 0.1), mat); B.g.position.set(0, op.sill + op.height + 0.1, 0.13); B.g.name = "blind"; B.set(1);
+      B.g.add(new THREE.Mesh(new THREE.BoxGeometry(W + 0.02, 0.045, 0.06), metal("#E9E7E2", 0.5))); B.g.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.userData.cuttable = true; o.userData.noBake = true; } }); win.add(B.g);
+      return { panels: [B.g], width: W, set: B.set, open: 1, target: 1, opening: win.userData.opening };
+    }
     // the cloth hangs from its rail and moves a little lower down; more when its window is open or the AC blows
     const air = { cA: { value: 0.35 }, cH: { value: drop } }; mat.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, air); inBreeze(sh, "float dn = clamp( 1.0 - transformed.y / cH, 0.0, 1.0 ); float s = sin( bT * 0.85 + position.x * 2.2 ) + 0.5 * sin( bT * 1.7 + position.x * 5.1 + dn * 2.0 ); transformed.z += s * bK * cA * dn * dn * 0.085; transformed.x += s * bK * cA * dn * dn * 0.02;"); sh.vertexShader = sh.vertexShader.replace("uniform float bT;", "uniform float cA; uniform float cH; uniform float bT;"); }; mat.customProgramCacheKey = () => "roost-curtain";
     const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, width + 0.1, 8), metal("#2B2D33")); rail.rotation.z = Math.PI / 2; rail.position.set(0, drop + 0.04, 0.16); rail.material = rail.material.clone(); rail.userData.cuttable = true; rail.userData.noBake = true; win.add(rail);
     for (const s of [-1, 1]) { const f = new THREE.Mesh(new THREE.SphereGeometry(0.022, 20, 14), rail.material); f.position.set((s * (width + 0.12)) / 2, drop + 0.04, 0.16); f.userData.cuttable = true; f.userData.noBake = true; win.add(f); const k = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.014, 0.13), rail.material); k.position.set((s * width) / 2.15, drop + 0.04, 0.09); k.userData.cuttable = true; k.userData.noBake = true; win.add(k); }
-    for (const s of [-1, 1]) {
+    const hang = (mat, z, grow) => { for (const s of [-1, 1]) {
       const P = Math.max(4, Math.round(width * 2.2)), geo = new THREE.PlaneGeometry(width / 2, drop, P * 12, 10), pos = geo.attributes.position, uv = geo.attributes.uv;
       for (let i = 0; i < pos.count; i++) {
         // pleats pinched together at the top, opening into soft uneven folds toward the floor
@@ -1274,9 +1232,10 @@ export class AtelierEngine {
         pos.setZ(i, (Math.sin(a + drift) * 0.042 + Math.sin(a * 0.5 + 1.7 + v) * 0.01 * v) * open); pos.setX(i, pos.getX(i) + Math.cos(a + drift) * 0.006 * open); uv.setXY(i, u * width * 0.9, v * drop);
       }
       geo.computeVertexNormals(); geo.translate(s * width / 4, drop / 2, 0);
-      const m = new THREE.Mesh(geo, mat); m.position.set(0, 0, 0.16); m.castShadow = true; m.userData.side = s; m.userData.cuttable = true; m.userData.noBake = true;
-      win.add(m); panels.push(m);
-    }
+      const m = new THREE.Mesh(geo, mat); m.position.set(0, 0, z); m.castShadow = !mat.transparent; m.userData.side = s; m.userData.cuttable = true; m.userData.noBake = true;
+      win.add(m); if (grow) panels.push(m);
+    } };
+    hang(mat, 0.16, true); if (style === "double") hang(curtainCloth("sheer"), 0.09, false);
     return { panels, width, air, open: 1, target: 1, opening: win.userData.opening };
   }
   airStream(g) {
@@ -1314,20 +1273,22 @@ export class AtelierEngine {
       rec.key = key;
       if (THINGS[rec.kind] && rec.shine) {
         rec.s = s; const step = THINGS[rec.kind].run(rec, s, this); if (rec.fx) this.airy(rec.fx); this.shadowsDirty = true;
+        if (rec.fx && !this._instant) { const on = rec.fx.visible; if (on || (rec.fx.userData.a ?? 0) > 0) { rec.fx.visible = true; this.animate(`x${rec.dv.id}`, (dt) => (on && !rec.fx.visible ? false : showFx(rec.fx, on, dt))); } }
         if (step) { if (this._instant) { for (let k = 0; k < 40 && step(0.2) !== false; k++); } else this.animate(`v${rec.dv.id}`, step); } else if (this._anim?.[`v${rec.dv.id}`]) { this.anims.delete(this._anim[`v${rec.dv.id}`]); delete this._anim[`v${rec.dv.id}`]; }
       } else if (rec.kind === "light") {
         lightsChanged = true;
         if (s.on) lightsOn.push([rec, s]);
         this.fadeLight(rec, s);
       } else if (rec.kind === "curtain" && rec.window) {
-        rec.window.target = s.open; this.animate(`c${rec.dv.id}`, (dt) => { const w = rec.window; w.open = spring(w, "o", w.open, w.target, dt, 5, 4.2); for (const p of w.panels) { const sc = 0.24 + 0.76 * (1 - w.open); p.scale.x = sc; p.position.x = p.userData.side * (w.width / 4) * (1 - sc) * 1.05; } this.shadowsDirty = true; return w.open !== w.target; });
+        rec.window.target = s.open; this.animate(`c${rec.dv.id}`, (dt) => { const w = rec.window; w.open = spring(w, "o", w.open, w.target, dt, 5, 4.2); if (w.set) w.set(Math.max(0, Math.min(1, w.open))); else for (const p of w.panels) { const sc = 0.24 + 0.76 * (1 - w.open); p.scale.x = sc; p.position.x = p.userData.side * (w.width / 4) * (1 - sc) * 1.05; } this.shadowsDirty = true; return w.open !== w.target; });
       } else if ((rec.kind === "door" || rec.kind === "lock") && rec.door) {
-        rec.sOpen = !!s.open; const target = s.open ? 1.4 : 0;
-        this.animate(`d${rec.dv.id}`, (dt) => { let done = true; rec.door.traverse((o) => { if (o.name !== "leaf") return; const tgt = target * o.userData.side * o.userData.swing; const nx = spring(o.userData, "r", o.rotation.y, tgt, dt, 13, 5.6); o.rotation.y = nx; if (Math.abs(tgt - nx) > 0.001) done = false; }); this.shadowsDirty = true; return !done; });
+        rec.sOpen = !!s.open; this.animate(`o${rec.door.userData.opening}`, this.swingTo(rec.door, rec.sOpen));
+        // the bolt turns when it locks
+        const turns = []; rec.door.traverse((o) => { if (o.name === "turn") turns.push(o); }); if (rec.kind === "lock" && turns.length) this.animate(`k${rec.dv.id}`, (dt) => { let on = false; for (const o of turns) { const g = s.locked ? Math.PI / 2 : 0; o.rotation.z = spring(o.userData, "z", o.rotation.z, g, dt, 90, 13); if (o.rotation.z !== g) on = true; } return on; });
       } else if (rec.kind === "ac") {
-        rec.air.pts.visible = s.on;
+        const blow = (rec.air.pts.visible = this._instant ? s.on : s.on || (rec.airA || 0) > 0);
         const led = rec.obj.getObjectByName("glow"); if (led) this.shine(led.material, s.on ? 2 : 0); this.airy(rec.obj);
-        if (s.on) this.animate(`a${rec.dv.id}`, (dt) => this.stepAir(rec, dt)); else this.anims.delete(this._anim?.[`a${rec.dv.id}`]);
+        if (blow) this.animate(`a${rec.dv.id}`, (dt) => { rec.airA = near(rec.airA || 0, s.on ? 1 : 0, dt, s.on ? 1.6 : 2.4); return this.stepAir(rec, dt * (0.35 + 0.65 * rec.airA)); });
         const louver = rec.obj.getObjectByName("louver"); if (louver) this.animate(`u${rec.dv.id}`, (dt) => { louver.rotation.x = spring(louver.userData, "x", louver.rotation.x, s.on ? 0.7 : 0, dt, 9, 5.6); return louver.rotation.x !== (s.on ? 0.7 : 0); });
       } else if (rec.kind === "tv" && rec.screen) {
         { const sm = rec.screen.material, a0 = this._shining?.get(sm) || 0, a1 = s.on ? 0.85 : 0; if (this._instant || a0 === a1) this.shine(sm, a1); else { let q = 0; this.animate(`q${rec.dv.id}`, (dt) => { q = Math.min(1, q + dt / (s.on ? 0.7 : 0.25)); this.shine(sm, a0 + (a1 - a0) * (s.on ? q * q * (3 - 2 * q) : 1 - (1 - q) ** 2)); return q < 1; }); this.shine(sm, a0 + 0.001); } }
@@ -1336,10 +1297,10 @@ export class AtelierEngine {
         const spin = rec.obj.getObjectByName("spin");
         if (spin) this.animate(`f${rec.dv.id}`, (dt) => { const want = s.on ? 11 * (0.25 + (s.speed || 0.7)) : 0; rec.w = (rec.w || 0) + (want - (rec.w || 0)) * (1 - Math.exp(-dt * (s.on ? 1.1 : 0.55))); spin.rotation.y += dt * rec.w; return s.on ? rec.key === key : rec.w > 0.03; });
       } else if (rec.kind === "vacuum") { this.animate(`v${rec.dv.id}`, this.roam(rec, s.on, 0.28));
-      } else if (rec.kind === "person") { rec.obj.visible = s.on; this.shadowsDirty = true; }
+      } else if (rec.kind === "person") { if (first || this._instant) rec.obj.visible = s.on; else { const g = ghost(rec.obj); this.animate(`p${rec.dv.id}`, (dt) => { this.shadowsDirty = true; return g(s.on, dt); }); } this.shadowsDirty = true; }
       else if (rec.kind === "radar") this.placePeople(rec, s.people || []);
       // a linked piece of furniture glows softly in the device's colour while it is on
-      if (rec.linkMats?.length) { const on = !!(s.on || s.open === true || s.open > 0.05), col = new THREE.Color(DEVICE_GLOW[rec.kind] || "#8B6CFF"); for (const m of rec.linkMats) { m.emissive.copy(col); m.emissiveIntensity = on ? 0.22 : 0; } }
+      if (rec.linkMats?.length) { const on = !!(s.on || s.open === true || s.open > 0.05), col = new THREE.Color(DEVICE_GLOW[rec.kind] || "#8B6CFF"); for (const m of rec.linkMats) m.emissive.copy(col); const to = on ? 0.22 : 0; if (first || this._instant) for (const m of rec.linkMats) m.emissiveIntensity = to; else this.animate(`g${rec.dv.id}`, (dt) => { let v; for (const m of rec.linkMats) v = m.emissiveIntensity = near(m.emissiveIntensity, to, dt, 7); return v !== to; }); }
     }
     if (lightsChanged || first) this.assignShadows(lightsOn);
     if (lightsChanged && !first) this.reflectSoon(2000);
@@ -1414,7 +1375,7 @@ export class AtelierEngine {
         g.traverse((o) => { if (!o.isMesh || !o.userData.glass) return; const gm = o.material, had = !!gm.envMap; if (!gm.userData.room) { const RF = (gm.userData.room = { rfMin: { value: new THREE.Vector3() }, rfMax: { value: new THREE.Vector3() }, rfPos: { value: new THREE.Vector3() } }); gm.onBeforeCompile = (sh) => roomReflection(sh, RF); gm.customProgramCacheKey = () => "roost-glass-room"; } gm.envMap = rec.env.texture; gm.envMapIntensity = 1; (this._roomLit ||= new Set()).add(gm); place(gm); if (!had) gm.needsUpdate = true; });
       }
       // curtains hang in the light of their room too
-      for (const r2 of this.devices.values()) if (r2.window?.panels) { const w0 = r2.window.panels[0], p = w0.getWorldPosition(new THREE.Vector3()), q = w0.parent.quaternion, n = new THREE.Vector3(0, 0, 0.35).applyQuaternion(q); if (!inside([p.x + n.x, p.z + n.z], room.pts) && !inside([p.x - n.x, p.z - n.z], room.pts)) continue; const mm = w0.material, had = !!mm.envMap; mm.envMap = rec.env.texture; mm.envMapIntensity = 1; (this._roomLit ||= new Set()).add(mm); if (!had) mm.needsUpdate = true; }
+      for (const r2 of this.devices.values()) if (r2.window?.panels) { const w0 = r2.window.panels[0], p = w0.getWorldPosition(new THREE.Vector3()), q = w0.parent.quaternion, n = new THREE.Vector3(0, 0, 0.35).applyQuaternion(q); if (!inside([p.x + n.x, p.z + n.z], room.pts) && !inside([p.x - n.x, p.z - n.z], room.pts)) continue; for (const w1 of r2.window.panels) w1.traverse((o) => { const mm = o.material; if (!mm) return; const had = !!mm.envMap; mm.envMap = rec.env.texture; mm.envMapIntensity = 1; (this._roomLit ||= new Set()).add(mm); if (!had) mm.needsUpdate = true; }); }
       // the small things on the furniture
       for (const g of this.items.children) {
         const st = g.children.find((c) => c.name === "styling"); if (!st || !inside([g.position.x, g.position.z], room.pts)) continue;
@@ -1559,8 +1520,8 @@ export class AtelierEngine {
       const k = (a.seeds[i] + a.t * 0.35) % 1;
       p.setXYZ(i, (a.seeds[i] - 0.5) * 0.85, -0.05 - k * 1.1 - Math.sin(k * 3 + i) * 0.04, 0.1 + k * 1.5);
     }
-    p.needsUpdate = true; a.pts.material.opacity = 0.5;
-    return rec.air.pts.visible;
+    p.needsUpdate = true; a.pts.material.opacity = 0.5 * (rec.airA ?? 1); if (rec.airA === 0) a.pts.visible = false;
+    return a.pts.visible;
   }
   // every lamp fade finished at once (for pictures that are taken right after a switch)
   settleLights() { for (const [id, fn] of Object.entries(this._anim || {})) if (id[0] === "l" && this.anims.has(fn)) { for (let k = 0; k < 6 && fn(1); k++); this.anims.delete(fn); } }
@@ -1713,6 +1674,54 @@ export class AtelierEngine {
     const dx = e.clientX - this._drag.x, dy = e.clientY - this._drag.y; this._drag.x = e.clientX; this._drag.y = e.clientY; this._drag.moved += Math.abs(dx) + Math.abs(dy);
     if (this._drag.moved < 5) return; this.tween = null; this.walker.turn(dx, dy);
   }
+  // ---- the live map: a sheet of colour on each room's floor, a value over it, and the energy on its way
+  setLayer(key, list = []) {
+    const L = LAYERS[key]; this.layer = L ? key : null; const g = (this.layerG ||= new THREE.Group()); if (!g.parent) this.scene.add(g); g.name = "layer";
+    const want = new Map(L ? list.map((q) => [q.room.id, q]) : []); this.marks = L ? list.map((q) => { const [x, z] = centroid(q.room.pts); return { id: q.room.id, name: q.room.name, text: q.text, dim: q.dim, color: `rgb(${L.color(q.value).map(Math.round)})`, pos: new THREE.Vector3(x, 1.25, z) }; }) : [];
+    for (const [id, q] of want) {
+      let m = g.children.find((c) => c.userData.room === id && !c.userData.gone);
+      const sig = `${key}|${q.value.toFixed(2)}|${q.points.map((p) => p.map((v) => v.toFixed(1)))}|${q.room.pts}`;
+      if (m && m.userData.sig !== sig && (m.userData.key !== key || m.userData.pts !== String(q.room.pts))) { m.userData.gone = true; m.userData.to = 0; m = null; }
+      if (!m) {
+        const sh = new THREE.Shape(q.room.pts.map(([x, y]) => new THREE.Vector2(x, -y))), geo = new THREE.ShapeGeometry(sh); geo.rotateX(-Math.PI / 2); const cv = document.createElement("canvas"), tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+        m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.position.y = 0.035; m.raycast = () => {}; m.renderOrder = 3; m.frustumCulled = false; m.userData = { room: id, key, pts: String(q.room.pts), cv }; g.add(m);
+      }
+      if (m.userData.sig !== sig) { m.userData.sig = sig; const b = paintRoom(m.userData.cv, q, L.color), uv = m.geometry.attributes.uv, ps = m.geometry.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, (ps.getX(i) - b[0]) / (b[2] - b[0]), 1 - (ps.getZ(i) - b[1]) / (b[3] - b[1])); uv.needsUpdate = true; m.material.map.needsUpdate = true; }
+      m.userData.to = 0.72 * q.a;
+    }
+    for (const m of g.children) if (m.isMesh && !want.has(m.userData.room)) { m.userData.gone = true; m.userData.to = 0; }
+    this.airy(g);
+    if (this._instant) { for (const m of g.children) if (m.isMesh) m.material.opacity = m.userData.to; }
+    else this.animate("layer", (dt) => { let on = false; for (const m of [...g.children]) { if (!m.isMesh) continue; m.material.opacity = near(m.material.opacity, m.userData.to, dt, 5); if (m.material.opacity !== m.userData.to) on = true; else if (m.userData.gone) { g.remove(m); this._airy?.delete(m.material); m.material.map.dispose(); m.material.dispose(); m.geometry.dispose(); } } return on; });
+    this.energyFlow(key === "power" ? list : null); this.updateHot(); this.request(true);
+  }
+  // where the power goes: from the sun and the meter to the car and the rooms that use it, faster when it is more
+  energyFlow(list) {
+    if (this._flow) { this.layerG.remove(this._flow.g); this._flow.g.traverse((o) => { o.geometry?.dispose(); if (o.material) { this._airy?.delete(o.material); o.material.dispose(); } }); this._flow = null; } if (!list) { this.animate("flow", () => false); return; }
+    const by = (k) => [...this.devices.values()].filter((d) => d.kind === k), W = (d) => { const s = this.states[d.dv.entity], v = parseFloat(s?.state); return Number.isFinite(v) ? v * (s.attributes?.unit_of_measurement === "kW" ? 1000 : 1) : d.s?.on ? 1500 : 0; }, at = (d, y = 0.12) => new THREE.Vector3(d.dv.x, y, d.dv.y);
+    const meter = by("power")[0] || by("battery")[0], hub = meter ? at(meter) : null, runs = []; if (!hub) return;
+    for (const d of by("solar")) if (W(d) > 5) runs.push([at(d, 0.5), hub, W(d), "#FFD25E"]);
+    for (const d of by("charger")) if (W(d) > 5) runs.push([hub, at(d), W(d), "#4FD1A5"]);
+    for (const q of list) if (q.value > 5) { const [x, z] = centroid(q.room.pts); runs.push([hub, new THREE.Vector3(x, 0.12, z), q.value, "#7FD6FF"]); }
+    const g = new THREE.Group(); g.name = "flow"; this.layerG.add(g); const lines = runs.map(([a, b, w, c]) => {
+      const mid = a.clone().add(b).multiplyScalar(0.5); mid.y = 0.35 + a.distanceTo(b) * 0.14; const cv = new THREE.QuadraticBezierCurve3(a, mid, b), n = Math.max(4, Math.round(cv.getLength() * 1.1));
+      const line = new THREE.Mesh(new THREE.TubeGeometry(cv, 40, 0.022, 8), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.32, depthWrite: false, depthTest: false })), dots = new THREE.Points(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(n * 3), 3)), new THREE.PointsMaterial({ color: c, size: 0.62, map: this._dotTex ||= softDot(), transparent: true, depthWrite: false, depthTest: false })); for (const o of [line, dots]) { o.renderOrder = 8; o.raycast = () => {}; o.frustumCulled = false; g.add(o); }
+      return { cv, dots, n, v: (0.35 + Math.min(1.8, Math.sqrt(w) / 32)) / cv.getLength(), t: 0 };
+    });
+    this.airy(g); this._flow = { g }; const p = new THREE.Vector3(), step = (dt) => { for (const l of lines) { l.t += dt * l.v; const a = l.dots.geometry.attributes.position; for (let i = 0; i < l.n; i++) { l.cv.getPointAt((i / l.n + l.t) % 1, p); a.setXYZ(i, p.x, p.y, p.z); } a.needsUpdate = true; } return this._flow?.g === g; };
+    step(0); if (lines.length) this.animate("flow", step);
+  }
+  // what you press gives a little and comes back
+  pressed(id) {
+    const o = this.devices.get(id)?.obj; if (!o || !o.children.length || globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
+    const U = o.userData; U.k0 ??= o.scale.x || 1; U.press = 0.93; (U._sp ||= {}).press = 0;
+    this.animate(`e${id}`, (dt) => { U.press = spring(U, "press", U.press, 1, dt, 340, 17); o.scale.setScalar(U.k0 * U.press); return U.press !== 1; });
+  }
+  // the pointer shows what can be pressed
+  hover(e) {
+    if (e.pointerType === "touch" || e.buttons || this.opts.editing && !this.testing) return; const n = performance.now(); if (n - (this._hvT || 0) < 90 || this._anyMove) return; this._hvT = n;
+    const h = this.pick(e), el = this.renderer.domElement; el.style.cursor = h?.device || h?.opening ? "pointer" : "";
+  }
   // a soft ring where you touched: on the floor, or flat on whatever you pressed
   touchMark(p, n, color = "#ffffff") {
     const m = new THREE.Mesh(this._ringGeo ||= new THREE.RingGeometry(0.82, 1, 56), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide })); m.raycast = () => {};
@@ -1731,27 +1740,14 @@ export class AtelierEngine {
     if (!d || d.moved > 8 || performance.now() - d.t > 500) return;
     const hit = this.pick(e);
     if (hit?.opening) { this.touchMark(hit.point, hit.normal); this.swingOpening(hit.group); return; }
-    if (hit?.device) this.touchMark(hit.point || this.devices.get(hit.device)?.obj?.position, hit.normal);
+    if (hit?.device) { this.pressed(hit.device); this.touchMark(hit.point || this.devices.get(hit.device)?.obj?.position, hit.normal); }
     if (hit) this.emit("tap", hit);
     if (this.view === "walk" && hit?.room && !hit.device) {
       this.walkToPoint(hit.point.x, hit.point.z);
     }
   }
   // a door or window opened or closed by hand (only on this screen, nothing is saved)
-  swingOpening(g) {
-    const open = (g.userData.handOpen = !g.userData.handOpen);
-    const slide = g.getObjectByName("slideL"), base = slide && (slide.userData.x0 ??= slide.position.x);
-    this.animate(`o${g.userData.opening}`, (dt) => {
-      let done = true;
-      g.traverse((o) => {
-        if (o.name !== "leaf" && o.name !== "sash") return;
-        const tgt = (open ? (o.name === "leaf" ? 1.4 : 1.1) : 0) * o.userData.side * o.userData.swing, nx = spring(o.userData, "r", o.rotation.y, tgt, dt, 13, 5.6);
-        o.rotation.y = nx; if (Math.abs(tgt - nx) > 0.001) done = false;
-      });
-      if (slide) { const w = g.userData.width || 1.6, tgt = base + (open ? w * 0.45 : 0), nx = spring(slide.userData, "x", slide.position.x, tgt, dt, 7, 5); slide.position.x = nx; if (tgt !== nx) done = false; }
-      this.shadowsDirty = true; return !done;
-    });
-  }
+  swingOpening(g) { g.userData.handOpen = !g.userData.handOpen; this.animate(`o${g.userData.opening}`, this.swingTo(g, g.userData.handOpen)); }
   pick(e) {
     const r = this.renderer.domElement.getBoundingClientRect();
     const v = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
@@ -1766,7 +1762,7 @@ export class AtelierEngine {
         // walking round the home, a door or window opens and closes by hand: the glass and frame of a window (its
         // curtain still switches the curtain), or a door with no device behind it
         const byHand = this.view === "walk" && (!this.opts.editing || this.testing);
-        const curtain = [...this.devices.values()].find((x) => x.window?.panels?.includes(h.object));
+        const curtain = [...this.devices.values()].find((x) => x.window?.panels?.some((p) => p === h.object || p === h.object.parent));
         if (curtain) return { device: curtain.dv.id, point: h.point, normal: nn };
         if (byHand && (o.getObjectByName("sash") || o.getObjectByName("slideL"))) return { opening: o.userData.opening, group: o, point: h.point, normal: nn };
         const rec = [...this.devices.values()].find((x) => x.door === o || x.window?.panels?.[0]?.parent === o); if (rec) return { device: rec.dv.id, point: h.point, normal: nn };
@@ -1795,6 +1791,7 @@ export class AtelierEngine {
     this.projectHotspots();
   }
   projectHotspots() {
+    if (this.marks) { const [w, h] = this.size, v = new THREE.Vector3(), d = new THREE.Vector3(); this.camera.getWorldDirection(d); const sb = this.section; this.emit("marks", this.marks.map((m) => { v.copy(m.pos).project(this.camera); const to = m.pos.clone().sub(this.camera.position); return { ...m, x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h, visible: !this.lineStyle && v.z < 1 && to.dot(d) > 0 && Math.abs(v.x) < 1.02 && Math.abs(v.y) < 1.02 && (this.view !== "walk" || m.id === this.walkRoomId) && (!sb || (m.pos.x >= sb.x0 && m.pos.x <= sb.x1 && m.pos.z >= sb.y0 && m.pos.z <= sb.y1)) }; })); }
     if (!this.opts.hotspots) return;
     const [w, h] = this.size, out = [], v = new THREE.Vector3(), camDir = new THREE.Vector3(); this.camera.getWorldDirection(camDir);
     for (const hs of this.hot) {

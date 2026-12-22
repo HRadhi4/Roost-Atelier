@@ -153,6 +153,42 @@ with sync_playwright() as p:
     check("levels below are shown under the upper level", lv > 5, f"{lv} pieces")
 
     # the plan's own buttons work when tapped on a phone in split view
+    # ---- the live map: rooms coloured by their sensors, a home made from areas, a car that comes home
+    live = page.evaluate("""async () => { const ed = document.getElementById('panel').editor, V = ed.view, e = V.engine, w = (ms) => new Promise((r) => setTimeout(r, ms)), H = { ...ed._hass }, out = {};
+      const f = ed.floor, inn = f.rooms.slice(0, 4), now = Date.now(), iso = (m) => new Date(now - m * 60e3).toISOString(), keep = ed._hass;
+      H.areas = {}; H.entities = {}; H.states = { ...keep.states };
+      inn.forEach((r, i) => { const a = 'a' + i; H.areas[a] = { name: r.name || r.type }; r.area = a; const add = (id, state, at, m = 0) => { H.entities[id] = { area_id: a }; H.states[id] = { entity_id: id, state, attributes: at, last_changed: iso(m) }; };
+        add('sensor.t' + i, String(19 + i * 3), { device_class: 'temperature', unit_of_measurement: '°C' }); add('binary_sensor.m' + i, i ? 'off' : 'on', { device_class: 'motion' }, i * 12); add('sensor.w' + i, String(i * 700), { device_class: 'power', unit_of_measurement: 'W' }); });
+      V._hass = H; V.setLayer('temperature'); await w(500); out.temp = [...V.mkEl.querySelectorAll('.mk span')].map((x) => x.textContent); out.sheets = e.layerG.children.filter((c) => c.isMesh).length; out.legend = V.legEl.textContent;
+      V.setLayer('motion'); await w(300); out.motion = [...V.mkEl.querySelectorAll('.mk span')].map((x) => x.textContent); V.setLayer('power'); await w(300); out.power = [...V.mkEl.querySelectorAll('.mk span')].map((x) => x.textContent);
+      V.openLayers(); out.menu = [...V.lyEl.querySelectorAll('[data-ly]')].map((b) => b.textContent.trim()); V.closeLayers(); V.setLayer(''); for (let k = 0; k < 60 && e.layerG.children.some((c) => c.isMesh); k++) await w(200); out.off = e.layerG.children.filter((c) => c.isMesh).length; out.hidden = V.root.classList.contains('map');
+      inn.forEach((r) => delete r.area); V._hass = keep; return out; }""")
+    check("the live map shows each room's temperature", live["temp"] == ["19.0°", "22.0°", "25.0°", "28.0°"] and live["sheets"] == 4 and "14°" in live["legend"], str(live))
+    check("movement fades with time and power adds up", live["motion"][0] == "now" and "12 min" in live["motion"] and "2.1 kW" in live["power"], str(live["motion"]) + str(live["power"]))
+    check("the live map goes away again", live["off"] == 0 and not live["hidden"] and len(live["menu"]) == 4, str(live["menu"]))
+
+    # ---- colours, materials and styles: every button is really pressed, and the home changes with it
+    made = page.evaluate("""async () => { const ed = document.getElementById('panel').editor, w = (ms) => new Promise((r) => setTimeout(r, ms)), out = { dead: [], wide: [] };
+      ed.useFloor(0); const f = ed.floor, before = JSON.stringify(f), room = f.rooms.find((r) => r.pts.length === 4 && r.type !== 'balcony') || f.rooms[0], cx = room.pts.reduce((a, p) => a + p[0], 0) / room.pts.length, cy = room.pts.reduce((a, p) => a + p[1], 0) / room.pts.length;
+      const bed = { id: 'tbed', kind: 'bed_double', x: cx, y: cy, rot: 0 }, kit = { id: 'tkit', kind: 'kitchen_base', x: cx, y: cy, rot: 0 }; f.items.push(bed, kit); ed.changed(true);
+      const press = async (sel, id, t, q) => { const get = () => (t === 'item' ? f.items : t === 'op' ? f.openings : f.devices).find((x) => x.id === id);
+        ed.select({ t, id }); const n = ed.aside.querySelectorAll(q).length;
+        for (let i = 0; i < n; i++) { const b = ed.aside.querySelectorAll(q)[i]; if (!b || b.classList.contains('on')) continue; const was = JSON.stringify(get()); b.click(); if (JSON.stringify(get()) === was) out.dead.push(sel + ' ' + i); }
+        for (const b of ed.aside.querySelectorAll('.parts button')) if (b.scrollWidth > b.clientWidth + 1) out.wide.push(b.textContent); };
+      ed.select({ t: 'item', id: 'tbed' }); out.parts = [...ed.aside.querySelectorAll('[data-part]')].map((b) => b.textContent.trim());
+      ed.aside.querySelector('[data-part=sheet]').click(); [...ed.aside.querySelectorAll('[data-fin]')].find((b) => b.dataset.fin === '#2F3E5C').click(); out.sheet = bed.parts?.sheet;
+      const any = ed.aside.querySelector('[data-anyfin]'); any.value = '#12ab34'; any.dispatchEvent(new Event('change')); out.any = bed.parts?.sheet;
+      [...ed.aside.querySelectorAll('[data-pat]')].find((b) => b.dataset.pat === 'stripe').click(); out.stripe = bed.parts?.sheet; ed.aside.querySelector('[data-fin2="#C9A040"]').click(); out.two = bed.parts?.sheet;
+      await w(400); const g = ed.view.engine.items.children.find((c) => c.userData.item === 'tbed'); let seen = false; g.traverse((o) => { if (o.isMesh && o.material.map && o.material.userData.cloth) seen = true; }); out.seen = seen;
+      await press('bed style', 'tbed', 'item', '[data-choose]'); for (const p of ['color', 'head', 'pillows', 'wood']) { ed.partPick = p; await press('bed ' + p, 'tbed', 'item', '[data-fin]'); }
+      ed.select({ t: 'item', id: 'tbed' }); ed.aside.querySelector('[data-finreset]').click(); out.reset = !bed.parts && !bed.color;
+      await press('kitchen style', 'tkit', 'item', '[data-choose]'); for (const p of ['color', 'color2', 'stone:top', 'handles']) { ed.partPick = p; await press('kitchen ' + p, 'tkit', 'item', '[data-fin]'); }
+      for (const ty of ['window', 'door', 'slider']) { const o = f.openings.find((x) => x.type === ty); if (o) { await press(ty, o.id, 'op', '[data-choose]'); if (ty === 'door') { o.style = 'glass'; await press('glass door', o.id, 'op', '[data-choose]'); } } }
+      const cu = f.devices.find((d) => d.kind === 'curtain'); if (cu) { await press('curtain', cu.id, 'dev', '[data-choose]'); cu.cstyle = 'double'; await press('curtain colour', cu.id, 'dev', '[data-cloth]'); await press('curtain cloth', cu.id, 'dev', '[data-cpat]'); out.curtain = cu.cloth; }
+      await w(600); out.window.id; return out; }""".replace("out.window.id; ", "Object.assign(f, JSON.parse(before)); ed.select(null); ed.changed(true); "))
+    check("a bed's sheet takes any colour, stripes and a second colour", made["sheet"] == "#2F3E5C" and made["any"] == "#12ab34" and made["stripe"].startswith("stripe|#12ab34") and made["two"].endswith("#C9A040") and made["seen"] and made["reset"], str(made)[:400])
+    check("every colour and style button does something", not made["dead"], str(made["dead"][:8]))
+    check("the names of parts and styles fit their buttons", not made["wide"], str(made["wide"][:8]))
     page.evaluate("() => { const ed = document.getElementById('panel').editor; ed.useFloor(0); ed.root.querySelector('[data-l=split]').click(); }")
     page.set_viewport_size({"width": 400, "height": 820})
     page.wait_for_timeout(600)

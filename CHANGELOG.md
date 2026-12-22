@@ -4,6 +4,28 @@ Every version of Roost Atelier, newest first. Update from HACS, then restart Hom
 
 ## Not released yet
 
+**Live map**
+- A new **Live map** button colours every room by its sensors: temperature, humidity, CO₂, movement (it fades over half an hour), power use, and open doors and windows. Sensors are found by themselves through your Home Assistant areas; each room can also be given its area by hand.
+- With an energy meter on the plan, **Power use** also shows the energy on its way: from the solar panels, to the car charger and to every room, faster when it is more.
+- **My Home Assistant rooms**: start a new home from your areas and floors, one room for each, and drag the walls to where they are.
+- A **car** that stands in the drive while it is home, drives off when it leaves, and shows its battery.
+
+**Colours, materials and styles**
+- Every piece of furniture has its parts: the comforter, sheet, pillows, headboard and legs of a bed, the cabinets, worktop, tiles and handles of a kitchen, and so on. Each takes any colour, wood, metal or marble.
+- Cloths: velvet, leather, bouclé, quilted, stripes, checks, herringbone and dots, with a second colour.
+- Beds: five headboards, tucked in or with a comforter, and a throw. Kitchens, wardrobes and bedside tables: framed, flat or fluted doors, with or without handles. Rugs: fringed, straight or round.
+- Windows: side-hung, sliding or fixed, up to six panes, glazing bars, clear, tinted or frosted glass, and an arched top. Doors: panelled, flat, glass, half glass or louvred, with a choice of handle.
+- Curtains in any colour and cloth, sheers, both together, and roller, roman and slatted blinds.
+- Any colour for walls, frames and doors.
+
+**Moving about**
+- Walking feels like walking: you gather speed, slow down, slide along walls and round furniture. Tap a spot and you walk there, through the doors.
+- Doors open for you with their handle pressed first, and click shut behind you.
+- Everything that works moves with weight: the garage door, blinds, fans, the AC flap, the washing machine's drum. Mist, smoke and air come and go softly, and what you press gives a little.
+
+**Closer to a photo**
+- Small lived-in things on tables and shelves (can be switched off), real stone, tile and rug surfaces, more scanned furniture, and finer light round the furniture.
+
 - **Light and colour**: daylight now looks like daylight (colours were converted twice, which made day rooms nearly black and night rooms pale). No more light leaking along ceilings, windows show the sky and garden, and very bright places keep their detail
 - **Reflections** that line up with the room: windows in the floor, the room in mirrors, the TV and steel
 - **Hidden light**: a cove all round the room, under cabinets and kitchen units, behind the TV or a mirror, under the bed or a shelf, above curtains, along the skirting, in a handrail

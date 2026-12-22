@@ -9,7 +9,8 @@
 - **Feature walls:** give one wall of a room its own paint, wallpaper (stripes, trellis, classic, grasscloth), stone, marble slabs, wood slats or classic moulded panels.
 - **Ceilings:** set a lower ceiling height for any room, add a gypsum border (with or without a hidden light) and a cornice. Add **skirting** in white, black, wood or the floor's own finish, and pick the colour of door and window **frames** and of each door.
 - **Your own materials:** add a photo of a tile, wood, stone or fabric from your supplier (Settings → *Your materials*), say how many metres one photo covers, and use it on floors, feature walls and furniture.
-- **Each piece its own finish:** fabric, wood (light oak, ash, walnut, dark wood, white) and metal (black, brass, chrome, bronze).
+- **Each part its own finish:** pick a part of a piece (a bed's comforter, sheet, pillows or headboard; a kitchen's cabinets, worktop, tiles or handles) and give it any colour, cloth, wood, metal or marble. Cloths can be velvet, leather, bouclé, quilted, striped, checked, herringbone or dotted.
+- **Styles:** headboards and bedding, cabinet doors and handles, rug shapes; window types with panes, glazing bars, tinted or frosted glass and arched tops; panelled, flat, glass, half glass and louvred doors; curtains, sheers and roller, roman or slatted blinds.
 - **Structure and joinery:** columns, round columns and beams; a built-in wardrobe and a TV wall. **Fit to the wall** makes a wardrobe, kitchen run, TV wall or shelf exactly as wide as the wall it stands against.
 - **Measure and annotate:** the tape measure gives the distance between any two points (it snaps to walls and corners) and can keep it on the plan as a dimension line; **notes** can be written anywhere. Both print with the plan.
 - **Lock in place** anything you don't want to move by accident.
@@ -27,7 +28,7 @@
 - **Real light:** the live sun comes in through the windows with sharp patches and shadows, and on a strong computer the view turns into a real traced render whenever it is still.
 - **Real trees and plants:** scanned olive trees, a broadleaf tree and pot plants with real leaves, lit by the same stored light as the rest of the home.
 - **Renders:** realistic pictures and walk-throughs traced on a computer once, then shown on any screen by day, at sunset or at night, with the lamps as they really are in Home Assistant. See [Renders](tutorials/06-renders.md).
-- **Real furniture:** chairs, armchairs, poufs, tables, sideboards and shelves are real scanned pieces made to the size you set (legs and frames keep their real thickness). Sofas and beds have soft, filled cushions. Turn *Real piece* off in a piece's settings to use your own fabric and wood.
+- **Real furniture:** chairs, armchairs, poufs, tables, sideboards and shelves are real scanned pieces made to the size you set (legs and frames keep their real thickness). Sofas and beds have soft, filled cushions. Choose *My own colours* in a piece's settings to use your own fabric and wood.
 
 ### Your work is safe
 - **Saves never get lost:** if Home Assistant restarts or the Wi-Fi drops, the Atelier keeps trying and keeps your changes on the device meanwhile. Closing the page with unsaved changes asks first.
@@ -36,6 +37,7 @@
 - **Two screens:** if the same home is changed on another screen, you choose which version to keep. Nothing is overwritten silently.
 
 ### Import
+- **From your Home Assistant rooms:** Homes menu → *My Home Assistant rooms* makes one room for every area, on the right floor, with doors and windows. Drag the walls to where they really are.
 - **From CAD, PDF or a picture of a plan** (DXF, PDF, JPG, PNG): walls become rooms, and gaps in the walls become doors and windows. Named furniture blocks in a DXF become furniture.
 - **From a photo of a room**: a small AI running on your own device (free and private; it downloads its model once, about 150 MB), or Home Assistant's own AI (any AI Task, such as Google Gemini or OpenAI) for finer detail, finds the furniture, ceiling lights (spots, twin spots, LED panels, slot lights, pendants, chandeliers), curtains, windows, the air conditioner and the TV, with their colours, sizes and counts. Say which wall you were facing, check the list, and everything is placed in the room, with lights, curtains, the AC and the TV linked to the devices in the matching Home Assistant area.
 
@@ -70,6 +72,12 @@ Roost Atelier lights your home **once**, then never has to render it again.
 - **Walk with the keys:** in Walk, W and S (or the up and down arrows) walk, A and D step sideways, the left and right arrows turn, Shift walks faster and the mouse wheel takes a step. You slide along walls and furniture, and doors open for you and close behind you. Tap a spot on the floor or on the plan and you walk there, round the furniture and through the doors.
 - **Type any size:** every slider also takes a typed number.
 - **See the piece you pick:** a small 3D model of the chosen furniture turns in the side panel and follows every change.
+
+### Live map
+- **Rooms coloured by their sensors:** temperature, humidity, CO₂, movement (fading over half an hour), power use, and open doors and windows. Press **Live map** under the 3D view.
+- **No setup:** sensors are found through your Home Assistant areas. In a room's settings you can choose its area yourself.
+- **Energy on its way:** with an energy meter on the plan, *Power use* shows it flowing from the solar panels and to the charger and rooms.
+- **Your car** stands in the drive while it is home and shows its battery.
 
 ### Live on your dashboards
 - **Lights** glow in their real colour and brightness.

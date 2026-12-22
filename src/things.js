@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { solid, metal, chrome, glass, wood } from "./materials.js";
+import { spring, motor, near } from "./motion.js";
 
 const mk = (geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; return m; };
 const box = (g, w, h, d, r, mat, x = 0, y = 0, z = 0) => { const m = mk(new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2.01, h / 2.01, d / 2.01)), mat, x, y, z); g.add(m); return m; };
@@ -34,15 +35,37 @@ function puffs(f, n, { color = "#ffffff", size = 0.2, opacity = 0.3, path, speed
   const geo = new THREE.BufferGeometry(), pos = new Float32Array(n * 3); geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   const p = noTouch(new THREE.Points(geo, new THREE.PointsMaterial({ color, map: dot(), size, transparent: true, opacity, depthWrite: false }))); f.add(p);
   const seeds = Array.from({ length: n }, (_, i) => [i / n, Math.random(), Math.random()]); let t = 0;
-  const step = (dt) => { t += dt * speed; seeds.forEach((s, i) => { const q = path((s[0] + t) % 1, s[1], s[2], i); pos[i * 3] = q[0]; pos[i * 3 + 1] = q[1]; pos[i * 3 + 2] = q[2]; }); geo.attributes.position.needsUpdate = true; };
-  step(0); return { p, step };
+  const step = (dt) => { t += dt * speed; seeds.forEach((s, i) => { const q = path((s[0] + t) % 1, s[1], s[2], i); pos[i * 3] = q[0]; pos[i * 3 + 1] = q[1]; pos[i * 3 + 2] = q[2]; }); geo.attributes.position.needsUpdate = true; p.material.opacity = opacity * (f.userData.a ?? 1); };
+  p.material.userData.stepped = true; (f.userData.steps ||= []).push(step); step(0); return { p, step };
 }
 // rings that spread on a surface: somebody moved, a button was pressed
 function ripple(f, color, r, y = 0.012, flat = true, n = 3) {
   const list = Array.from({ length: n }, () => { const m = noTouch(new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 64), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }))); if (flat) m.rotation.x = -Math.PI / 2; m.position.y = y; f.add(m); return m; });
-  let t = 0; return { list, step: (dt) => { t += dt * 0.45; list.forEach((m, i) => { const k = (t + i / n) % 1; m.scale.setScalar(0.05 + k * r); m.material.opacity = 0.75 * (1 - k) ** 1.5; }); } };
+  let t = 0; const step = (dt) => { t += dt * 0.45; list.forEach((m, i) => { const k = (t + i / n) % 1; m.scale.setScalar(0.05 + k * r); m.material.opacity = 0.75 * (1 - k) ** 1.5 * (f.userData.a ?? 1); }); };
+  for (const m of list) m.material.userData.stepped = true; (f.userData.steps ||= []).push(step); return { list, step };
 }
 
+// a family car: one smooth body over a glass cabin, four wheels that turn, lamps front and back
+function car(color) {
+  const root = new THREE.Group(), g = new THREE.Group(); g.name = "body"; root.add(g);
+  const paint = solid(color, { rough: 0.28, metal: 0.35, clear: 1 }), gl = solid("#12161D", { rough: 0.05, clear: 1 }), blk = solid("#17181C", { rough: 0.7 }), al = metal("#C9CCD1", 0.25), W = 0.9;
+  // side outline, nose at -z; rounded across by narrowing it towards the edges
+  const hull = (pts, w, mat, inset = 0.07, curve = 0.055) => { const sh = new THREE.Shape(new THREE.SplineCurve(pts.map(([z, y]) => new THREE.Vector2(z, y))).getPoints(90)); const geo = new THREE.ExtrudeGeometry(sh, { depth: w * 2 - inset * 2, bevelEnabled: true, bevelThickness: inset, bevelSize: curve, bevelOffset: -curve, bevelSegments: 6, curveSegments: 12 }); geo.translate(0, 0, -w + inset); geo.rotateY(-Math.PI / 2); const m = mk(geo, mat); g.add(m); return m; };
+  hull([[-2.2, 0.32], [-2.24, 0.55], [-2.12, 0.74], [-1.6, 0.86], [-0.95, 0.95], [0.2, 0.99], [1.5, 1.0], [2.05, 0.96], [2.2, 0.8], [2.22, 0.5], [2.12, 0.3], [1.2, 0.24], [-1.2, 0.24], [-2.05, 0.26], [-2.2, 0.32]], W, paint);
+  hull([[-1.05, 0.92], [-0.55, 1.22], [-0.1, 1.42], [0.5, 1.49], [1.2, 1.43], [1.75, 1.18], [2.02, 0.94], [1, 0.9], [-0.4, 0.9], [-1.05, 0.92]], 0.76, gl, 0.13, 0.1);
+  hull([[-0.12, 1.425], [0.5, 1.497], [1.2, 1.437], [1.5, 1.31], [1.2, 1.4], [0.5, 1.455], [-0.12, 1.4]], 0.7, paint, 0.1, 0.012);
+  for (const sx of [-1, 1]) {
+    for (const z of [-1.36, 1.36]) {
+      const arch = mk(new THREE.CylinderGeometry(0.385, 0.385, 0.06, 40), blk, sx * (W - 0.018), 0.36, z); arch.rotation.z = Math.PI / 2; g.add(arch);
+      const w = new THREE.Group(); w.name = "wheel"; w.position.set(sx * (W - 0.08), 0.335, z); g.add(w); const ty = mk(new THREE.TorusGeometry(0.262, 0.075, 18, 48), blk); ty.rotation.y = Math.PI / 2; ty.scale.z = 1.35; w.add(ty); const rim = mk(new THREE.CylinderGeometry(0.21, 0.21, 0.1, 40), metal("#4A4D54", 0.4)); rim.rotation.z = Math.PI / 2; w.add(rim); for (let i = 0; i < 10; i++) { const sp = box(w, 0.02, 0.19, 0.03, 0.006, al, sx * 0.055, 0, 0); sp.geometry = sp.geometry.clone().translate(0, 0.1, 0); sp.rotation.x = (i * Math.PI) / 5; }
+    }
+    box(g, 0.05, 0.1, 0.17, 0.04, paint, sx * (W + 0.02), 1.0, -0.55); box(g, 0.012, 0.03, 0.2, 0.006, al, sx * (W + 0.004), 0.86, 0.1); box(g, 0.012, 0.03, 0.2, 0.006, al, sx * (W + 0.004), 0.87, 1.0);
+    for (const z of [-0.42, 0.55]) box(g, 0.006, 0.52, 0.006, 0.002, blk, sx * (W + 0.0005), 0.66, z);
+    const hl = mk(new RoundedBoxGeometry(0.4, 0.055, 0.09, 3, 0.02), lamp("#F4F8FF"), sx * 0.58, 0.7, -2.13); hl.name = "lights"; hl.rotation.y = sx * -0.16; g.add(hl);
+    const tl = mk(new RoundedBoxGeometry(0.5, 0.045, 0.06, 3, 0.015), lamp("#FF3B3B"), sx * 0.5, 0.83, 2.17); tl.name = "led"; g.add(tl);
+  }
+  box(g, 1.15, 0.13, 0.04, 0.03, blk, 0, 0.42, -2.21); box(g, 0.46, 0.1, 0.012, 0.004, solid("#F2F2F0", { rough: 0.5 }), 0, 0.55, 2.225); g.position.set(0, 0, 0); return root;
+}
 // ---------------------------------------------------------------- what a state means
 const DEAD = ["unavailable", "unknown", "", null, undefined], isDead = (st) => !st || DEAD.includes(st.state);
 const num = (st) => { const v = parseFloat(st?.state); return Number.isFinite(v) ? v : null; };
@@ -158,7 +181,7 @@ export const THINGS = {
     name: "Smart socket", icon: "dev:socket", domains: ["switch", "input_boolean", "light"], mount: "wall", z: 0.35, group: "power", col: "#FFC46B",
     make() { const g = new THREE.Group(), w = white(), d = dark(); box(g, 0.086, 0.086, 0.01, 0.006, w, 0, 0, 0.005); box(g, 0.0065, 0.012, 0.003, 0.001, d, 0, 0.012, 0.0095); for (const x of [-0.011, 0.011]) box(g, 0.0085, 0.006, 0.003, 0.001, d, x, -0.01, 0.0095); const sw = box(g, 0.012, 0.022, 0.006, 0.002, w, 0.028, 0.022, 0.0115); sw.name = "rock"; const l = mk(new THREE.CircleGeometry(0.0024, 12), lamp("#FF8A3D"), 0.028, 0.036, 0.0106); l.name = "led"; g.add(l); return g; },
     state(st) { if (isDead(st)) return { on: false, label: "" }; const on = st.state === "on", p = st.attributes?.current_power_w ?? st.attributes?.power; return { on, label: on ? (p != null ? `${short(+p)} W` : "On") : "Off" }; },
-    run(rec, s) { rec.shine("led", s.on ? 2.4 : 0); const r = rec.obj.getObjectByName("rock"); if (r) r.rotation.x = s.on ? 0.18 : -0.18; },
+    run(rec, s) { rec.shine("led", s.on ? 2.4 : 0); const r = rec.obj.getObjectByName("rock"), g = s.on ? 0.18 : -0.18; return r && ((dt) => { r.rotation.x = spring(r.userData, "x", r.rotation.x, g, dt, 620, 26); return r.rotation.x !== g; }); },
     pretend: [{ state: "on", attributes: {} }, { state: "off", attributes: {} }],
   },
   button: {
@@ -182,11 +205,19 @@ export const THINGS = {
     run(rec, s) { if (!rec.fx) { rec.fx = fx(rec.obj); rec.flow = puffs(rec.fx, 26, { color: "#FFD777", size: 0.07, opacity: 0.85, speed: 0.35, path: (t, a) => { const x = -1.5 + a * 3; return [x * (1 - t), 0.72 + (1 - t) * 0.35 * Math.sin(a * 9) - t * 0.65, -0.55 + t * 1.5]; } }); } rec.fx.visible = s.on; return s.on && ((dt) => { rec.flow.step(dt * (0.5 + Math.min(2, (s.value || 800) / 1500))); return rec.fx.visible; }); },
     pretend: [{ state: "3200", attributes: { unit_of_measurement: "W" } }, { state: "0", attributes: { unit_of_measurement: "W" } }],
   },
+  car: {
+    name: "Car", icon: "dev:car", domains: ["device_tracker", "binary_sensor", "sensor", "person", "input_boolean"], dc: ["battery", "presence", "occupancy", "plug", "battery_charging"], mount: "floor", s: [1.85, 4.5], group: "power", col: "#8B6CFF",
+    make(dv) { return car(dv.color || "#3A4256"); },
+    state(st) { if (!st) return { on: true, label: "" }; if (isDead(st)) return { on: false, label: "" }; const v = num(st), a = st.attributes || {}, bat = v != null && a.unit_of_measurement === "%" ? v : a.battery_level; const on = v != null ? true : ["home", "on", "charging"].includes(st.state); return { on, level: bat ?? null, label: bat != null ? `${Math.round(bat)}%` : on ? "Home" : "Away" }; },
+    // it drives in when it comes home and drives off when it leaves
+    run(rec, s, e) { const b = rec.obj.getObjectByName("body"), far = 7; if (rec.k == null || e._instant) { rec.k = s.on ? 0 : 1; b.position.z = rec.k * far; b.visible = s.on; } b.visible = true; const wheels = []; b.traverse((o) => { if (o.name === "wheel") wheels.push(o); }); rec.shine("led", s.on ? 0.5 : 0); const put = () => { b.position.z = rec.k * far; b.visible = rec.k < 0.995; for (const w of wheels) w.rotation.x = (rec.k * far) / 0.34; rec.shine("lights", rec.k > 0.01 && rec.k < 0.99 ? 2.4 : 0); }; put(); return (dt) => { rec.k = motor(rec, "k", rec.k, s.on ? 0 : 1, dt, 0.34, 0.16); put(); e.shadowsDirty = true; return rec.k !== (s.on ? 0 : 1); }; },
+    pretend: [{ state: "not_home", attributes: {} }, { state: "home", attributes: { battery_level: 76 } }],
+  },
   battery: {
     name: "Home battery", icon: "dev:battery", domains: ["sensor"], dc: ["battery", "energy", "energy_storage", "power"], mount: "wall", z: 0.95, group: "power", col: "#4FD1A5",
     make() { const g = new THREE.Group(); box(g, 0.75, 1.1, 0.16, 0.03, white(), 0, 0, 0.08); box(g, 0.7, 1.05, 0.004, 0.001, solid("#EDEEF0", { rough: 0.25, clear: 0.6 }), 0, 0, 0.161); const bar = box(g, 0.012, 0.8, 0.004, 0.002, dark(), 0.3, 0, 0.1635); bar.name = "slot"; const l = mk(new THREE.BoxGeometry(0.0105, 1, 0.004), lamp("#4FD1A5"), 0.3, 0, 0.1655); l.name = "led"; g.add(l); return g; },
     state(st) { const r = reading(st); return { ...r, level: r.unit === "%" && r.value != null ? Math.max(0, Math.min(100, r.value)) : r.on ? 70 : 0 }; },
-    run(rec, s) { const l = rec.obj.getObjectByName("led"), h = Math.max(0.01, (s.level / 100) * 0.79); l.scale.y = h; l.position.y = -0.395 + h / 2; rec.tint("led", health("battery", s.level)); rec.shine("led", s.on ? 1.8 : 0); },
+    run(rec, s) { const l = rec.obj.getObjectByName("led"); rec.k ??= 0; const put = () => { const h = Math.max(0.01, (rec.k / 100) * 0.79); l.scale.y = h; l.position.y = -0.395 + h / 2; }; put(); rec.tint("led", health("battery", s.level)); rec.shine("led", s.on ? 1.8 : 0); return (dt) => { rec.k = near(rec.k, s.level, dt, 2.2); put(); return rec.k !== s.level; }; },
     pretend: [{ state: "82", attributes: { unit_of_measurement: "%", device_class: "battery" } }, { state: "18", attributes: { unit_of_measurement: "%", device_class: "battery" } }],
   },
   charger: {
@@ -200,21 +231,21 @@ export const THINGS = {
     name: "Garage door or gate", icon: "dev:garage", domains: ["cover", "binary_sensor", "switch", "lock"], dc: ["garage", "gate", "garage_door", "shutter", "door", "opening"], mount: "floor", s: [2.6, 0.2], group: "power", col: "#4E8CFF",
     make(dv) { const g = new THREE.Group(), W = dv.len || 2.6, H = 2.15, fr = solid("#D9DBDF", { rough: 0.5, metal: 0.3 }), pn = solid(dv.color || "#8B9099", { rough: 0.45, metal: 0.35 }); for (const s of [-1, 1]) box(g, 0.09, H + 0.1, 0.12, 0.006, fr, s * (W / 2 + 0.03), H / 2 + 0.05, 0); box(g, W + 0.15, 0.16, 0.14, 0.006, fr, 0, H + 0.12, 0); const d = new THREE.Group(); d.name = "panels"; g.add(d); const n = 5, h = H / n; for (let i = 0; i < n; i++) { const q = new THREE.Group(); q.userData.i = i; q.userData.h = h; d.add(q); box(q, W, h - 0.006, 0.04, 0.006, pn, 0, h / 2, 0); for (let k = 0; k < Math.round(W / 0.62); k++) { const m = Math.round(W / 0.62), pw = W / m; box(q, pw - 0.1, h - 0.13, 0.012, 0.004, pn, -W / 2 + (k + 0.5) * pw, h / 2, 0.02); if (i === n - 1) box(q, pw - 0.16, h - 0.2, 0.004, 0.002, black(), -W / 2 + (k + 0.5) * pw, h / 2, 0.027); } } return g; },
     state(st) { if (!st) return { open: 0, on: false, label: "" }; const p = st.attributes?.current_position, open = p != null ? p / 100 : ["open", "opening", "on", "unlocked"].includes(st.state) ? 1 : 0; return { open, on: open > 0.02, label: { opening: "Opening", closing: "Closing" }[st.state] || (open > 0.98 ? "Open" : open < 0.02 ? "Closed" : `${Math.round(open * 100)}%`) }; },
-    run(rec, s, e) { rec.k ??= s.open; const ps = rec.obj.getObjectByName("panels").children, H = 2.15, put = () => { for (const q of ps) { const y = q.userData.i * q.userData.h + rec.k * H; if (y >= H - 0.001) { q.position.set(0, H + 0.02, -0.06 - (y - H) - q.userData.h); q.rotation.x = Math.PI / 2; } else { q.position.set(0, y, 0); q.rotation.x = 0; if (y + q.userData.h > H) { const o = (y + q.userData.h - H) / q.userData.h; q.rotation.x = -o * Math.PI * 0.45; } } } }; put(); return (dt) => { const d = s.open - rec.k; rec.k += Math.sign(d) * Math.min(Math.abs(d), dt * 0.35); put(); e.shadowsDirty = true; return Math.abs(s.open - rec.k) > 0.001; }; },
+    run(rec, s, e) { rec.k ??= s.open; const ps = rec.obj.getObjectByName("panels").children, H = 2.15, put = () => { for (const q of ps) { const y = q.userData.i * q.userData.h + rec.k * H; if (y >= H - 0.001) { q.position.set(0, H + 0.02, -0.06 - (y - H) - q.userData.h); q.rotation.x = Math.PI / 2; } else { q.position.set(0, y, 0); q.rotation.x = 0; if (y + q.userData.h > H) { const o = (y + q.userData.h - H) / q.userData.h; q.rotation.x = -o * Math.PI * 0.45; } } } }; put(); return (dt) => { rec.k = motor(rec, "k", rec.k, s.open, dt, 0.32, 0.3); put(); e.shadowsDirty = true; return rec.k !== s.open; }; },
     pretend: [{ state: "open", attributes: {} }, { state: "closed", attributes: {} }],
   },
   valve: {
     name: "Water valve", icon: "dev:valve", domains: ["valve", "switch"], mount: "wall", z: 0.6, group: "water", col: "#4EA8FF",
     make() { const g = new THREE.Group(), cu = metal("#B8794A", 0.3), br = metal("#C9A35A", 0.3); const p = cyl(g, 0.012, 0.012, 0.6, cu, 0, 0, 0.06, 18); p.rotation.z = Math.PI / 2; const b = cyl(g, 0.022, 0.022, 0.07, br, 0, 0, 0.06, 8); b.rotation.z = Math.PI / 2; cyl(g, 0.008, 0.008, 0.04, br, 0, 0.03, 0.06, 14); box(g, 0.07, 0.05, 0.06, 0.01, white(), 0, 0.075, 0.06); const h = new THREE.Group(); h.name = "handle"; h.position.set(0, 0.103, 0.06); box(h, 0.085, 0.008, 0.014, 0.003, solid("#D84B3B", { rough: 0.4 }), 0, 0, 0); g.add(h); const l = mk(new THREE.CircleGeometry(0.004, 14), lamp("#4EA8FF"), 0.02, 0.085, 0.0905); l.name = "led"; g.add(l); return g; },
     state(st) { if (isDead(st)) return { on: false, label: "" }; const on = ["open", "opening", "on"].includes(st.state); return { on, label: on ? "Open" : "Closed" }; },
-    run(rec, s) { const h = rec.obj.getObjectByName("handle"), goal = s.on ? 0 : Math.PI / 2; rec.shine("led", s.on ? 2 : 0); if (!rec.fx) { rec.fx = fx(rec.obj); rec.flow = puffs(rec.fx, 16, { color: "#8CCBFF", size: 0.03, opacity: 0.9, speed: 0.7, path: (t) => [-0.3 + t * 0.6, 0, 0.076] }); } rec.fx.visible = s.on; return (dt) => { h.rotation.y += (goal - h.rotation.y) * Math.min(1, dt * 5); if (s.on) rec.flow.step(dt); return s.on ? rec.fx.visible : Math.abs(goal - h.rotation.y) > 0.01; }; },
+    run(rec, s) { const h = rec.obj.getObjectByName("handle"), goal = s.on ? 0 : Math.PI / 2; rec.shine("led", s.on ? 2 : 0); if (!rec.fx) { rec.fx = fx(rec.obj); rec.flow = puffs(rec.fx, 16, { color: "#8CCBFF", size: 0.03, opacity: 0.9, speed: 0.7, path: (t) => [-0.3 + t * 0.6, 0, 0.076] }); } rec.fx.visible = s.on; return (dt) => { h.rotation.y = spring(h.userData, "y", h.rotation.y, goal, dt, 60, 11); if (s.on) rec.flow.step(dt); return s.on ? rec.fx.visible : Math.abs(goal - h.rotation.y) > 0.01; }; },
     pretend: [{ state: "open", attributes: {} }, { state: "closed", attributes: {} }],
   },
   sprinkler: {
     name: "Garden sprinkler", icon: "dev:sprinkler", domains: ["switch", "valve", "binary_sensor"], mount: "floor", s: [0.12, 0.12], group: "water", col: "#4EA8FF",
     make() { const g = new THREE.Group(); cyl(g, 0.03, 0.034, 0.08, dark(), 0, 0.04, 0, 24); const h = new THREE.Group(); h.name = "spin"; h.position.y = 0.1; g.add(h); cyl(h, 0.018, 0.022, 0.05, solid("#2F6FB5", { rough: 0.4 }), 0, 0, 0, 20); for (const s of [-1, 1]) { const n = cyl(h, 0.005, 0.007, 0.05, grey(), s * 0.025, 0.01, 0, 12); n.rotation.z = -s * 1.0; } return g; },
     state: onOff("Watering", "Off"),
-    run(rec, s) { if (!rec.fx) { rec.fx = fx(rec.obj); rec.spr = puffs(rec.fx, 420, { color: "#EAF6FF", size: 0.075, opacity: 0.8, speed: 0.75, path: (t, a, b, i) => { const an = (i % 2 ? Math.PI : 0) + (a - 0.5) * 0.35 - t * 0.9, r = t * (1.6 + b * 1.1); return [Math.cos(an) * r, 0.13 + t * 2.3 - t * t * 2.42, Math.sin(an) * r]; } }); } rec.fx.visible = s.on; const h = rec.obj.getObjectByName("spin"); return s.on && ((dt) => { h.rotation.y += dt * 2.2; rec.fx.rotation.y = h.rotation.y; rec.spr.step(dt); return rec.fx.visible; }); },
+    run(rec, s) { if (!rec.fx) { rec.fx = fx(rec.obj); rec.spr = puffs(rec.fx, 420, { color: "#EAF6FF", size: 0.075, opacity: 0.8, speed: 0.75, path: (t, a, b, i) => { const an = (i % 2 ? Math.PI : 0) + (a - 0.5) * 0.35 - t * 0.9, r = t * (1.6 + b * 1.1); return [Math.cos(an) * r, 0.13 + t * 2.3 - t * t * 2.42, Math.sin(an) * r]; } }); } rec.fx.visible = s.on; const h = rec.obj.getObjectByName("spin"); return (dt) => { rec.w = near(rec.w || 0, s.on ? 2.2 : 0, dt, 1.6); h.rotation.y += dt * rec.w; rec.fx.rotation.y = h.rotation.y; if (s.on) rec.spr.step(dt); return s.on ? rec.fx.visible : rec.w > 0; }; },
     pretend: [{ state: "on", attributes: {} }, { state: "off", attributes: {} }],
   },
   tank: {
@@ -244,7 +275,7 @@ export const THINGS = {
     state(st) { if (isDead(st)) return { on: false, label: "" }; const on = !["off", "standby", "idle"].includes(st.state); return { on, label: on ? "On" : "Off" }; },
     run(rec, s, e) {
       if (!rec.fx) { rec.fx = fx(rec.obj); const D = rec.dv.throw || 2.8, W = Math.min(2.4, D * 0.78), H = (W * 9) / 16, y = -0.95; const scr = mk(new THREE.PlaneGeometry(W, H), new THREE.MeshStandardMaterial({ color: "#111", emissive: "#fff", emissiveMap: e.tvTexture(), roughness: 0.9 }), 0, y, D); scr.rotation.y = Math.PI; scr.name = "picture"; rec.fx.add(noTouch(scr)); const p = [[-W / 2, y - H / 2], [W / 2, y - H / 2], [W / 2, y + H / 2], [-W / 2, y + H / 2]], v = []; for (let i = 0; i < 4; i++) { const a = p[i], b = p[(i + 1) % 4]; v.push(0.08, -0.275, 0.16, a[0], a[1], D, b[0], b[1], D); } const bg = new THREE.BufferGeometry(); bg.setAttribute("position", new THREE.Float32BufferAttribute(v, 3)); rec.fx.add(noTouch(new THREE.Mesh(bg, new THREE.MeshBasicMaterial({ color: "#C9DAFF", transparent: true, opacity: 0.035, side: THREE.DoubleSide, depthWrite: false })))); }
-      rec.fx.visible = s.on; rec.shine("led", s.on ? 3 : 0); rec.shine("picture", s.on ? 0.85 : 0); return s.on && ((dt) => { e._tvT = (e._tvT || 0) + dt * 0.3; e.paintTv(e._tvT); return rec.fx.visible; });
+      rec.fx.visible = s.on; rec.shine("led", s.on ? 3 : 0); rec.lamp ??= 0; rec.shine("picture", s.on ? rec.lamp : 0); if (!s.on) rec.lamp = 0; return s.on && ((dt) => { if (rec.lamp < 0.85) { rec.lamp = Math.min(0.85, rec.lamp + dt * 0.6); rec.shine("picture", rec.lamp); } e._tvT = (e._tvT || 0) + dt * 0.3; e.paintTv(e._tvT); return rec.fx.visible; });
     },
     pretend: [{ state: "playing", attributes: {} }, { state: "off", attributes: {} }],
   },
@@ -252,7 +283,7 @@ export const THINGS = {
     name: "Washer or other appliance", icon: "dev:appliance", domains: ["sensor", "binary_sensor", "switch", "select", "event", "media_player"], mount: "floor", s: [0.6, 0.6], join: ["washing_machine", "tumble_dryer", "dishwasher", "oven_tower", "microwave", "fridge", "coffee_machine", "cooker", "kitchen_cooker", "dryer"], group: "power", col: "#7FD6FF",
     make(dv) { const g = new THREE.Group(); if (dv.item) return g; const b = white(); box(g, 0.6, 0.85, 0.6, 0.02, b, 0, 0.425, 0); box(g, 0.17, 0.05, 0.006, 0.003, black(), 0.17, 0.77, 0.301); const r = mk(new THREE.TorusGeometry(0.18, 0.024, 16, 56), chrome(), 0, 0.4, 0.302); g.add(r); const d = new THREE.Group(); d.name = "spin"; d.position.set(0, 0.4, 0.3); g.add(d); const c = mk(new THREE.CircleGeometry(0.16, 48), solid("#2B3445", { rough: 0.3, metal: 0.5 })); d.add(c); for (let i = 0; i < 3; i++) { const q = box(d, 0.03, 0.12, 0.012, 0.005, solid(["#7E93B8", "#C7A2A2", "#D9D2C0"][i], { rough: 0.9 }), Math.cos(i * 2.094) * 0.08, Math.sin(i * 2.094) * 0.08, 0.004); q.rotation.z = i * 2.094; } const gl = mk(new THREE.SphereGeometry(0.16, 40, 12, 0, Math.PI * 2, 0, Math.PI / 2), glass(), 0, 0.4, 0.3); gl.rotation.x = Math.PI / 2; gl.scale.y = 0.28; g.add(gl); const l = mk(new THREE.BoxGeometry(0.05, 0.012, 0.002), lamp("#7FD4FF"), 0.17, 0.77, 0.3055); l.name = "led"; g.add(l); return g; },
     state(st) { if (isDead(st)) return { on: false, label: "" }; const v = num(st), w = String(st.state).toLowerCase(), on = v != null ? v > 5 : /^(on|run|running|wash|rinse|spin|dry|cooling|heating|active|brewing|cooking|in_use|inuse|playing|main)/.test(w); return { on, label: v != null ? reading(st).label : on ? "Running" : /finish|end|done|complete/.test(w) ? "Finished" : "Off" }; },
-    run(rec, s) { rec.shine("led", s.on ? 2 : 0.15); const sp = rec.obj.getObjectByName("spin"), key = rec.key; let t = 0; return s.on && sp && ((dt) => { t += dt; sp.rotation.z -= dt * (4 + 3 * Math.sin(t * 0.5)); rec.obj.children.forEach((c) => (c.position.x = c.position.x)); return rec.key === key; }); },
+    run(rec, s) { rec.shine("led", s.on ? 2 : 0.15); const sp = rec.obj.getObjectByName("spin") || rec.link?.getObjectByName("spin"); let t = 0; return sp && ((dt) => { t += dt; /* the drum tumbles one way, rests, then the other way */ const go = s.on ? 6 * Math.max(-1, Math.min(1, 2.2 * Math.sin(t * 0.7 + 0.6))) : 0; rec.w = near(rec.w || 0, go, dt, 1.8); sp.rotation.z -= dt * rec.w; return s.on ? rec.s === s : Math.abs(rec.w) > 0.01; }); },
     pretend: [{ state: "running", attributes: {} }, { state: "off", attributes: {} }],
   },
   display: {

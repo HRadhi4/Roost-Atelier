@@ -129,7 +129,7 @@ export class Walker {
   doors() {
     const e = this.e, c = this.pos(), going = this.v.lengthSq() > 0.02;
     for (const g of e.wallsG.children) {
-      const id = g.userData.opening, leaf = id && g.children.some((o) => o.name === "leaf"); if (!leaf) { if (!id || !g.children.some((o) => o.name === "slideL")) continue; }
+      if (g.userData.type === "window") continue; const id = g.userData.opening, leaf = id && g.children.some((o) => o.name === "leaf"); if (!leaf) { if (!id || !g.children.some((o) => o.name === "slideL")) continue; }
       const dx = g.position.x - c.x, dz = g.position.z - c.z, d = Math.hypot(dx, dz), to = d < 0.5 || (dx * this.v.x + dz * this.v.y) / (d * (this.v.length() || 1)) > 0.55;
       const through = this.path ? this.path.pts.some((p, i) => { const a = i ? this.path.pts[i - 1] : [c.x, c.z]; const L = (p[0] - a[0]) ** 2 + (p[1] - a[1]) ** 2 || 1, k = Math.max(0, Math.min(1, ((g.position.x - a[0]) * (p[0] - a[0]) + (g.position.z - a[1]) * (p[1] - a[1])) / L)); return Math.hypot(g.position.x - a[0] - k * (p[0] - a[0]), g.position.z - a[1] - k * (p[1] - a[1])) < 0.45; }) : to;
       if (!g.userData.passing && going && d < 1.45 && to && through) { g.userData.passing = true; if (!g.userData.handOpen) e.animate(`o${id}`, e.swingTo(g, true)); }
