@@ -35,6 +35,8 @@ grab("editor.js", /(?:select|room|door|window|slider|arch|furniture|devices|stai
   for (const m of F.slice(F.indexOf("const HEADS"), F.indexOf("export const OPTIONS")).matchAll(/"([A-Z][^"]+)"/g)) extra.add(m[1]);
   for (const m of F.slice(F.indexOf("export const OPTIONS"), F.indexOf("const FAMILY")).matchAll(/"([A-Z][^"]+)"/g)) extra.add(m[1]);
   for (const m of F.slice(F.indexOf("const TYPE_NAMES"), F.indexOf("export function partsOf")).matchAll(/"([A-Z][^"]+)"/g)) extra.add(m[1]);
+  for (const l of src("curtains.js").split("\n").filter((x) => /^export const CURTAIN_/.test(x))) for (const m of l.matchAll(/, "([^"]+)"\]/g)) extra.add(m[1]);
+  for (const m of src("editor.js").matchAll(/(?:choose|slider|tint)\("[^"]+", "([^"]+)"/g)) extra.add(m[1]);
   const M = src("materials.js"); for (const n of ["PATTERNS", "STONES"]) { const i = M.indexOf(`export const ${n}`); for (const m of M.slice(i, M.indexOf("\n", i)).matchAll(/\["([^"]+)"/g)) extra.add(m[1]); }
   for (const m of src("layers.js").matchAll(/name: "([^"]+)"/g)) extra.add(m[1]);
   for (const x of ["Body", "Detail", "Woven", "Home", "Away"]) extra.add(x); }

@@ -93,7 +93,7 @@ export class AtelierView {
     this.engine.on("marks", (l) => this.drawMarks(l));
     this.engine.on("built", () => { if (this.layer) this.refreshLayer(); });
     this.engine.on("sky", ({ day }) => this.root.classList.toggle("day", day > 0.3));
-    this.engine.on("photo", ({ progress }) => this.drawProgress(progress));
+    this.engine.on("photo", ({ progress, wait }) => this.drawProgress(progress, wait));
     this.engine.on("tap", (hit) => this.tap(hit));
     this.engine.on("hold", (hit) => hit.device && this.more(hit.device));
     this.engine.on("section", () => this.drawBar());
@@ -266,10 +266,10 @@ export class AtelierView {
     if (state === "baking") { el.classList.remove("hide"); el.querySelector("span").textContent = `${t("Lighting")} ${Math.round(p * 100)}%`; el.querySelector("b").style.width = `${p * 100}%`; this._baking = true; }
     else if (this._baking) { this._baking = false; el.classList.add("hide"); el.querySelector("span").textContent = t("Making photo"); }
   }
-  drawProgress(p) {
+  drawProgress(p, wait) {
     const el = this.root.querySelector(".prog");
     if (p === -2) { this.photoOn = false; this.drawBar(); el.classList.remove("hide"); el.querySelector("span").textContent = t("Photo mode isn't available on this device"); el.querySelector("i").style.display = "none"; clearTimeout(this._pe); this._pe = setTimeout(() => { el.classList.add("hide"); el.querySelector("span").textContent = t("Making photo"); el.querySelector("i").style.display = ""; }, 5000); return; }
-    el.querySelector("span").textContent = t(p >= 1 ? "Photo ready" : "Making photo");
+    el.querySelector("span").textContent = t(p >= 1 ? "Photo ready" : wait ? "Getting the photo ready. The first one can take a few minutes." : "Making photo");
     el.classList.toggle("hide", p < 0 || (p >= 1 && !this._showReady));
     el.querySelector("b").style.width = `${Math.max(0, p) * 100}%`;
   }

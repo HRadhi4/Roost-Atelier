@@ -2,6 +2,27 @@
 
 Every version of Roost Atelier, newest first. Update from HACS, then restart Home Assistant.
 
+## Not released yet
+
+**Furniture**
+- **No more plain shapes.** Over 75 pieces are built again the way the real ones are: turned and tapered legs, woven baskets, clothes that hang in folds, towels over their rail, real controls on the machines, office chairs on wheels, shelves with books and plants. They keep their sizes, colours and places in your plan.
+- **Nothing cuts through anything else.** The throw and the turned-back sheet follow the comforter under them, and the comforter turns the corner of the bed in one piece. Drawer handles no longer stick through an oven, the bunk bed's ladder stands outside its frame, and every piece is now checked for surfaces that share the same place (they flickered).
+
+**Curtains**
+- **Real cloth.** Curtains hang in soft folds that gather and deepen as they are drawn, from rings, eyelets, gliders or a motorised track. They always hang inside the room (some hung outside the window).
+- **Every choice the Roost curtain card has**: two curtains or one to either side, pinch pleats, soft waves or ripple folds with a band (its colour, height and wavy edge), how many folds, six rod finishes, and a gypsum box, cornice, hidden light, fabric or wooden pelmet above. Also: to the floor, resting on it, or just below the window.
+- Roller blinds roll up on their tube, roman blinds fold, and slatted blinds stack and follow the tilt from Home Assistant.
+
+**Walls and windows**
+- Rooms have a moulded skirting board (the floor's own tile in kitchens and bathrooms); choose None to leave it out.
+- Window frames are slim and sit inside the wall, so the plastered sides of the opening show.
+
+**Photo mode and Renders**
+- **Photos no longer come out black on built-in graphics.** The pictures of all the materials together needed more memory than such a chip has; they are now sized to fit.
+- **Much less grain:** strips of small lights are joined into soft ones and the sun gets its share of the light samples. In Renders, each lamp's own picture only looks at that lamp.
+- The live view stays on screen until the photo is ready, and it says so when the first one needs a few minutes to prepare.
+- The buttons down the side of the editor no longer get scroll bars on Windows.
+
 ## 0.27.0
 
 **Languages**

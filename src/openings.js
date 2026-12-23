@@ -39,13 +39,16 @@ export function fillOpening(g, op, width, t, { matL, matR, seg = () => 4 } = {})
   const fw = 0.05, top = op.sill + op.height, glassy = op.type === "window" || op.type === "slider", H = op.height, cy = op.sill + H / 2;
   const fr = op.frame ? frameMat(op.frame, glassy) : glassy ? metal("#2B2D33", 0.4) : solid("#F3F1EC", { rough: 0.6 });
   if (op.type !== "arch") {
-    for (const s of [-1, 1]) { const f = box(fw, H, t + 0.02, fr, s * (width / 2 - fw / 2), cy, 0); f.castShadow = true; g.add(f); }
-    g.add(box(width, fw, t + 0.02, fr, 0, top - fw / 2, 0));
+    // a window's frame is a slim profile set into the wall, so the plastered sides of the opening show round it; a
+    // door's lining is as deep as its wall
+    const fd = glassy ? Math.min(t + 0.02, op.type === "slider" ? 0.12 : 0.078) : t + 0.02;
+    for (const s of [-1, 1]) { const f = box(fw, H, fd, fr, s * (width / 2 - fw / 2), cy, 0); f.castShadow = true; g.add(f); }
+    g.add(box(width - fw * 2, fw, fd, fr, 0, top - fw / 2, 0));
   }
   if (op.type === "window") {
     // the sill sits just above the wall under the window (never at exactly the same height, which flickers) and is
     // split into small pieces so its stored light is smooth instead of dark blotches from its hidden ends
-    const sill = new THREE.Mesh(new THREE.BoxGeometry(width, 0.03, t + 0.08, seg(width) * 2, 1, 2), solid("#EDEAE4", { rough: 0.3 })); sill.position.set(0, op.sill + 0.005, 0); g.add(sill);
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(width - 0.004, 0.03, t + 0.08, seg(width) * 2, 1, 2), solid("#EDEAE4", { rough: 0.3 })); sill.position.set(0, op.sill + 0.005, 0); g.add(sill);
   }
   if (glassy) {
     const inner = width - fw * 2, ph = H - fw * 2, slide = op.type === "slider" || op.style === "slide", n = Math.max(slide ? 2 : 1, Math.min(6, op.panes || (op.type === "slider" ? 2 : width > 1.2 ? 2 : 1))), pw = inner / n, gl = paneMaterial(op.glass);
@@ -89,17 +92,4 @@ const cloth = (v, def) => { v = v || def; if (v.includes("|")) { const [p, a, b]
 export function curtainCloth(style, v) {
   const m = (style === "venetian" ? (String(v || "").startsWith("wood:") ? wood(v.slice(5)) : solid(String(v || "#F2EFE8").split("|")[1] || v || "#F2EFE8", { rough: 0.5 })) : cloth(String(v || "").startsWith("wood:") ? "" : v, style === "sheer" ? "#FBFAF6" : style === "roller" || style === "roman" ? "#D9D0C0" : "#E6DCCB")).clone();
   m.side = THREE.DoubleSide; m.userData = { ...m.userData, shared: false }; if (style === "sheer") { m.transparent = true; m.opacity = 0.5; m.depthWrite = false; } return m;
-}
-// a blind that is drawn up: one group hanging from its rail, with everything that must move in it
-export function blind(style, width, drop, mat) {
-  const g = new THREE.Group(), slats = []; let hem = null, sheet = null;
-  if (style === "roller") { sheet = new THREE.Mesh(new THREE.PlaneGeometry(width, 1), mat); sheet.geometry.translate(0, -0.5, 0); const uv = sheet.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * width, uv.getY(i) * drop); g.add(sheet); const roll = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, width + 0.02, 24), mat); roll.rotation.z = Math.PI / 2; g.add(roll); hem = new THREE.Mesh(new THREE.BoxGeometry(width, 0.03, 0.014), mat); g.add(hem); }
-  else { const n = style === "roman" ? Math.max(3, Math.round(drop / 0.3)) : Math.max(8, Math.round(drop / 0.045)); for (let i = 0; i < n; i++) { const m = new THREE.Mesh(style === "roman" ? new THREE.BoxGeometry(width, drop / n, 0.012) : new THREE.BoxGeometry(width, 0.003, 0.048), mat); slats.push(m); g.add(m); } }
-  // o: 0 down, 1 up
-  const set = (o) => {
-    if (sheet) { const L = Math.max(0.05, drop * (1 - o * 0.95)); sheet.scale.y = L; hem.position.y = -L; }
-    else if (style === "roman") { const n = slats.length, h = drop / n, k = 1 - o * 0.84; slats.forEach((m, i) => { m.position.set(0, -(i + 0.5) * h * k - 0.02, 0.012 + 0.05 * o * (i % 2 ? 1 : 0.6)); m.rotation.x = 0.0 + 1.1 * Math.min(1, o * 1.6) * (i % 2 ? 1 : -1); }); }
-    else { const n = slats.length; slats.forEach((m, i) => { m.position.y = -((i + 1) * drop * (1 - o * 0.86)) / n; m.rotation.x = 1.05 * (1 - Math.min(1, o * 2.2)); }); }
-  };
-  g.traverse((o) => { if (o.isMesh) o.castShadow = true; }); set(0); return { g, set };
 }

@@ -85,7 +85,8 @@ export function stateOf(rec, states, editing, pretend) {
     if (!st) return { open: 1, label: "" };
     const open = a.current_position != null ? a.current_position / 100 : st.state === "open" || st.state === "opening" ? 1 : 0;
     const label = open <= 0.01 ? "Closed" : open >= 0.99 ? "Open" : `${Math.round(open * 100)}%`;
-    return { open, label };
+    // slats that turn: how far they are tilted open (0 shut, 1 fully)
+    return { open, label, ...(a.current_tilt_position != null ? { tilt: Number(a.current_tilt_position) / 100 } : {}) };
   }
   if (kind === "door" || kind === "lock") {
     if (!st) return { open: false, label: "" };

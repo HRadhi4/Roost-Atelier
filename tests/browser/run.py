@@ -47,6 +47,11 @@ with sync_playwright() as p:
     check("an old picture card points to Roost Home Tour, and the Atelier adds no card to the picker", "Roost Home Tour" in moved["msg"] and not moved["picker"], str(moved))
     page.evaluate("() => document.getElementById('pic').remove()")
 
+    # ---- no piece of furniture, in any of its shapes, has two finishes in the same place (they flicker)
+    page.set_default_timeout(120000)
+    clash = page.evaluate("() => window.T.scanLibrary()")
+    check("no furniture surfaces share the same place", not clash, "; ".join(clash[:3]))
+
     # ---- the dashboard card
     page.evaluate("""() => { const c = document.createElement('roost-atelier-card'); c.id = 'card'; c.setConfig({ plan: 'home1', height: 420, view: '3d' });
       document.getElementById('slot').appendChild(c); c.hass = window.hass; }""")

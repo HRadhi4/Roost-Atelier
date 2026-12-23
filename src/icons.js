@@ -324,6 +324,7 @@ const UI = {
   "content-copy": R(8, 8, 12, 13, 2) + P("M16 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2"),
   "cube-outline": P("M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"),
   "cursor-default-outline": P("M6 3l13 12h-6l-3.5 6.5L6 20z"),
+  "sine-wave": P("M2 12c2.2-7 5.2-7 7.5 0s5.300 7 7.500 0c1.200-3.600 2.900-5.300 5-5M2 20h20"),
   curtains: DEVS.curtain,
   "curtains-closed": P("M2 3h20M4 3v18h7V3M13 3v18h7V3M7 6v12M16.5 6v12"),
   cylinder: E(12, 5, 7, 2.5) + P("M5 5v14c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V5"),

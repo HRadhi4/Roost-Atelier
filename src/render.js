@@ -8,7 +8,7 @@
 import * as THREE from "three";
 import { WebGLPathTracer, GradientEquirectTexture, DenoiseMaterial } from "three-gpu-pathtracer";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
-import { photoScene } from "./photo.js";
+import { photoScene, fitPictures } from "./photo.js";
 import { ROOM_TYPES, panoSpot, inside } from "./model.js";
 import { doorsFrom } from "./still.js";
 import { stateOf } from "./devices.js";
@@ -290,7 +290,7 @@ export class RenderJob {
           await wait(60);
           scene = photoScene(e.scene, { sun: false, sceneLights: false, lamps });
           sun = new THREE.DirectionalLight(0xffffff, 0); scene.add(sun, sun.target);
-          unclipped(() => pt.setScene(scene, cam)); builtView = shot.view; glowKey = null;
+          fitPictures(pt, scene, weak); unclipped(() => pt.setScene(scene, cam)); builtView = shot.view; glowKey = null;
           await wait(30);
         } else pt.setCamera(cam);
         for (let li = 0; li < layers.length; li++) {
@@ -314,6 +314,8 @@ export class RenderJob {
             sun.color.fromArray(d.sunColor); sun.intensity = d.E * 0.5;
             sun.position.fromArray(d.sunPos); sun.target.position.fromArray(d.sunTarget); sun.target.updateMatrixWorld(); sun.updateMatrixWorld();
           }
+          // only this layer's own lights are looked at: the others would waste nearly every light sample
+          scene.traverse((o) => { if (o.isSpotLight || o.isDirectionalLight) o.visible = o.intensity > 0; });
           pt.updateLights(); if (gk !== glowKey) { pt.updateMaterials(); glowKey = gk; } pt.updateEnvironment(); pt.reset();
           let lastT = performance.now();
           while (pt.samples < Q.spp) {

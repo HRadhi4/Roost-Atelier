@@ -9,13 +9,14 @@ import { PATTERNS, STONES } from "./materials.js";
 import { partsOf, OPTIONS } from "./furniture.js";
 import { roomAreas } from "./layers.js";
 import { planFromAreas } from "./fromareas.js";
-import { WINDOW_STYLES, DOOR_STYLES, BAR_STYLES, GLASS_STYLES, CURTAIN_STYLES } from "./openings.js";
+import { WINDOW_STYLES, DOOR_STYLES, BAR_STYLES, GLASS_STYLES, CURTAIN_STYLES, DROPS } from "./openings.js";
 import { FLOORS, WALLS, FABRICS, FEATURES, WOODS, METALS, swatchColor, swatchCanvas, featureSwatch, setOwnMaterials } from "./materials.js";
 import { THINGS, THING_GROUPS, KINDS, LIGHT_LOOKS, LIGHT_SUBS, LIGHT_GROUPS, deviceKind, LUMENS, KELVIN, RULES, kelvinToHex, radarTargets } from "./devices.js";
 import { WALL_LOOKS, HIDDEN } from "./lights.js";
 import { autoPlace } from "./autoplace.js";
 import { matchPhoto } from "./calibrate.js";
 import { RoomPhotographer } from "./photos.js";
+import { CURTAIN_KINDS, CURTAIN_LOOKS, CURTAIN_HANGS, CURTAIN_RODS, CURTAIN_TOPS, CURTAIN_LENGTHS } from "./curtains.js";
 import { settle, curtainSolids } from "./collide.js";
 import { AtelierView, VIEW_CSS } from "./view.js";
 import { check } from "./check.js";
@@ -77,7 +78,7 @@ ra-icon{--mdc-icon-size:20px;display:inline-flex}
 aside button:not(.on):not(.primary):not(.danger):not(.x):not([data-close]):not(.tile){background:var(--inset)}
 aside button.danger{background:color-mix(in srgb,#FF7A7A 14%,var(--inset))}
 .status{color:var(--muted);font-size:12px;min-width:64px;text-align:center}
-nav{grid-row:2;display:flex;flex-direction:column;gap:6px;padding:10px 8px;border-inline-end:1px solid var(--border);background:var(--panel);overflow:auto;z-index:2}
+nav{grid-row:2;display:flex;flex-direction:column;gap:6px;padding:10px 8px;border-inline-end:1px solid var(--border);background:var(--panel);overflow:hidden auto;scrollbar-width:none;z-index:2}
 nav button{width:auto;min-width:60px;max-width:74px;min-height:52px;height:auto;padding:6px 2px 5px;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;flex:none}
 nav button span{font-size:10px;line-height:1.1;font-weight:600;text-align:center;overflow-wrap:break-word;max-width:100%;color:var(--muted)}
 nav button.on span{color:inherit}
@@ -1298,7 +1299,7 @@ export class AtelierEditor {
         h += slider("height", "Ceiling height", 2, fh, 0.05, Math.min(fh, obj.height || fh));
         h += `<div class="field"><h3>${t("Ceiling")}</h3><div class="chips">${[["flat", "Flat"], ["border", "Gypsum border"], ["tray", "Border with hidden light"]].map(([k, l]) => `<button data-ceil="${k}" class="${cs === k ? "on" : ""}">${t(l)}</button>`).join("")}<button data-tog="cornice" class="${obj.cornice ? "on" : ""}">${t("Cornice")}</button></div></div>`;
         if (cs !== "flat") h += slider("cw", "Border width", 0.2, 1.5, 0.05, obj.ceil?.w ?? 0.6) + slider("cd", "Drop", 0.1, 0.6, 0.01, obj.ceil?.drop ?? 0.25);
-        h += `<div class="field"><h3>${t("Skirting")}</h3><div class="chips">${[["", "None"], ["#F7F5F1", "White"], ["#2A2A2E", "Black"], ["wood:oak", "Light oak"], ["wood:walnut", "Walnut"], ["floor", "Match the floor"]].map(([k, l]) => `<button data-skirt="${k}" class="${(obj.skirt || "") === k ? "on" : ""}">${t(l)}</button>`).join("")}</div></div>`;
+        h += `<div class="field"><h3>${t("Skirting")}</h3><div class="chips">${[["", "Automatic"], ["none", "None"], ["#F7F5F1", "White"], ["#2A2A2E", "Black"], ["wood:oak", "Light oak"], ["wood:walnut", "Walnut"], ["floor", "Match the floor"]].map(([k, l]) => `<button data-skirt="${k}" class="${(obj.skirt || "") === k ? "on" : ""}">${t(l)}</button>`).join("")}</div></div>`;
         // a feature wall: pick one of the room's walls, then its finish
         h += `<div class="field"><h3>${t("Feature wall")}</h3><div class="chips">${obj.pts.map((p, i) => { const q = obj.pts[(i + 1) % obj.pts.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); return L < 0.3 ? "" : `<button data-edge="${i}" class="${this.edgePick === i ? "on" : ""}">${obj.walls?.[i] ? "● " : ""}${t("Wall")} ${i + 1} · ${L.toFixed(2)} m</button>`; }).join("")}</div>`;
         if (this.edgePick != null && obj.pts[this.edgePick]) {
@@ -1375,6 +1376,15 @@ export class AtelierEditor {
         const cs = obj.cstyle || "", v = obj.cloth || "", [pt, c1, c2] = v.includes("|") ? v.split("|") : ["", v, "#F2EDE3"], cols = cs === "venetian" ? [...Object.entries(WOODS).map(([k, w]) => [`wood:${k}`, t(w[0]), w[1]]), ["#1E1F23", t("Black"), "#1E1F23"], ["#8E9096", t("Grey"), "#8E9096"]] : [["#FBFAF6", t("White"), "#FBFAF6"], ...Object.entries(FABRICS).map(([k, c]) => [c, k, c])];
         h += choose("cstyle", "Style", CURTAIN_STYLES, cs) + `<div class="field"><h3>${t("Colour")}</h3><div class="sw">${cols.map(([k, l, c]) => `<button data-cloth="${k}" title="${esc(l)}" class="${c1 === k ? "on" : ""}" style="background:${c}"></button>`).join("")}${any("data-anycloth", c1, c1.startsWith("#") && !cols.some(([k]) => k === c1))}</div></div>`;
         if (!["venetian", "sheer"].includes(cs)) h += `<div class="field"><h3>${t("Cloth")}</h3><div class="parts">${[["", ["Woven"]], ...Object.entries(PATTERNS).filter(([k]) => !["leather", "boucle"].includes(k))].map(([k, x]) => `<button data-cpat="${k}" class="${pt === k ? "on" : ""}">${t(x[0])}</button>`).join("")}</div></div>` + (PATTERNS[pt]?.[2] ? `<div class="field"><h3>${t("Second colour")}</h3><div class="sw">${["#F2EDE3", ...Object.values(FABRICS)].map((c) => `<button data-c2="${c}" class="${c2 === c ? "on" : ""}" style="background:${c}"></button>`).join("")}${any("data-anyc2", c2, ![...Object.values(FABRICS), "#F2EDE3"].includes(c2))}</div></div>` : "");
+        const drops = DROPS.has(cs), tint = (key, title, list, cur) => `<div class="field"><h3>${t(title)}</h3><div class="sw">${list.map(([k, l, c]) => `<button data-choose="${key}" data-v="${k}" title="${esc(l)}" class="${(cur || "") === k ? "on" : ""}" style="background:${c}"></button>`).join("")}${any(`data-anyk="${key}"`, cur || "", (cur || "").startsWith("#") && !list.some(([k]) => k === cur))}</div></div>`, dyes = Object.entries(FABRICS).map(([k, c]) => [c, k, c]);
+        if (!drops) {
+          h += choose("ckind", "Kind", CURTAIN_KINDS, obj.ckind) + choose("clook", "Folds", CURTAIN_LOOKS, obj.clook) + slider("cfolds", "How many folds", 1, 6, 1, obj.cfolds || 3, "") + choose("clen", "Length", CURTAIN_LENGTHS, obj.clen);
+          if (obj.clook === "banded") h += tint("cband", "Band at the bottom", [["", t("Stone grey"), "#9A958C"], ...dyes], obj.cband) + slider("cbandH", "Band height", 10, 40, 1, obj.cbandH || 22, "%") + `<div class="row"><button data-tog="cwavy" class="${obj.cwavy ? "on" : ""}"><ra-icon icon="mdi:sine-wave"></ra-icon>${t("Wavy band edge")}</button></div>`;
+          h += choose("chang", "Hangs from", CURTAIN_HANGS, obj.chang) + (obj.chang === "motor" ? choose("cmotor", "Motor on the", [["", "Right"], ["left", "Left"]], obj.cmotor) : "");
+        }
+        h += choose("crod", drops ? "Rail finish" : "Rod or track finish", CURTAIN_RODS.map(([k, l]) => (drops && !k ? ["", "Automatic"] : [k, l])), obj.crod) + choose("ctop", "Above the curtain", CURTAIN_TOPS, obj.ctop);
+        if (["gypsum", "cornice", "light"].includes(obj.ctop)) h += tint("ctopCol", "Box colour", [["", t("Ceiling white"), "#F7F5F1"], ...["#EDE3D1", "#DCCDB6", "#C9B79C", "#CFCBC4", "#9C978F", "#4A4744", "#232323", "#B7C4B0", "#A9BCCB"].map((c) => [c, c, c])], obj.ctopCol);
+        if (["fabric", "wood"].includes(obj.ctop)) h += tint("ctopFab", obj.ctop === "wood" ? "Wood" : "Pelmet cloth", obj.ctop === "wood" ? Object.entries(WOODS).map(([k, w]) => [`wood:${k}`, t(w[0]), w[1]]) : [["", t("Same as the curtain"), c1 && c1.startsWith("#") ? c1 : "#E6DCCB"], ...dyes], obj.ctopFab) + choose("ctopShape", "Lower edge", [["", "Straight"], ["scallop", "Scalloped"]], obj.ctopShape);
       }
       if (kind === "ac") h += `<div class="field"><h3>${t("Rotate")}</h3><div class="row"><button data-rotby="-90"><ra-icon icon="mdi:rotate-left"></ra-icon></button><b>${obj.rot || 0}°</b><button data-rotby="90"><ra-icon icon="mdi:rotate-right"></ra-icon></button></div></div>`;
       if (THINGS[kind] && THINGS[kind].mount !== "opening" && !obj.item) h += (["wall", "table"].includes(THINGS[kind].mount) ? slider("z", "Height", 0, 3, 0.05, obj.z ?? THINGS[kind].z) : "") + (kind === "garage" ? slider("len", "Width", 0.9, 6, 0.05, obj.len || 2.6) : kind === "projector" ? slider("throw", "Distance to the picture", 1, 6, 0.1, obj.throw || 2.8) : "") + `<div class="field"><h3>${t("Turn")}</h3><div class="row"><button data-rotby="-90"><ra-icon icon="mdi:rotate-left"></ra-icon></button><button data-rotby="-15">−15°</button><b>${obj.rot || 0}°</b><button data-rotby="15">+15°</button><button data-rotby="90"><ra-icon icon="mdi:rotate-right"></ra-icon></button></div></div>`;

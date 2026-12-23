@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { WebGLPathTracer, GradientEquirectTexture, EquirectCamera, DenoiseMaterial } from "three-gpu-pathtracer";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
-import { photoScene } from "./photo.js";
+import { photoScene, fitPictures } from "./photo.js";
 import { denoise, aiAvailable, aiFailed } from "./ai/denoise.js";
 import { smoothPhoto } from "./ai/atrous.js";
 import { ROOM_TYPES, panoSpot } from "./model.js";
@@ -158,7 +158,7 @@ export class Studio {
         // seen from above at an angle, the walls are cut low so every room can be seen into (like the Atelier's own 3D)
         e.view = shot.view === "pano" ? "walk" : shot.view; e._wallsOverride = shot.view === "3d" ? "cut" : "full"; e.applyWalls(); e.fitSun();
         e.scene.userData.baked = !!e.baked;
-        const scene = photoScene(e.scene, { sun: shot.view !== "3d", lampCap: e.baked ? e.bakeMgr.U.bakeLampCap.value : 0, lamps: e.photoLamps() });
+        const scene = photoScene(e.scene, { sun: shot.view !== "3d", lampCap: e.baked ? e.bakeMgr.U.bakeLampCap.value : 0, lamps: e.photoLamps(), balance: { outside: shot.view === "3d", cap: weak ? 16 : 24 } });
         const exposure = e.renderer.toneMappingExposure, toneMapping = e.renderer.toneMapping;
         const mid = e.baked ? Math.min(0.35, exposure * (0.45 * (e.bakeMgr.Eavg || 0)) / Math.PI) * 0.75 : 0;
         e.view = prevView; e._wallsOverride = null; e.applyWalls(); e.fitSun();
@@ -180,7 +180,7 @@ export class Studio {
         else scene.background = shot.view !== "3d" ? null : new THREE.Color("#0B0D17");
         let gaveUp = this.traceBroken || lost || !pt;
         e.tuneOutside(exposure);
-        if (!gaveUp) { const cp = renderer.clippingPlanes; renderer.clippingPlanes = []; try { pt.setScene(scene, cam); pt.reset(); } finally { renderer.clippingPlanes = cp; } }
+        if (!gaveUp) { const cp = renderer.clippingPlanes; renderer.clippingPlanes = []; try { fitPictures(pt, scene, weak); pt.setScene(scene, cam); pt.reset(); } finally { renderer.clippingPlanes = cp; } }
         if (lost) gaveUp = true;
         // trace, a little at a time so the page stays smooth; pause while you move the view
         let lastS = -1, lastT = performance.now(), first = true;

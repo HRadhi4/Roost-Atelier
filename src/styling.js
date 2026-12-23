@@ -46,7 +46,7 @@ export async function styleItem(it, floor) {
   else if (k === "nightstand" || k === "classic_nightstand") { if (k === "nightstand") add(books(2, s), -W * 0.16, h, D * 0.14, 0.3); }
   else if (k === "desk" || k === "corner_desk") { if (k === "desk") add(laptop(), 0, h, 0.02); }
   else if (k === "basin") { add(soap(), W * 0.36, 0.81, -D * 0.14); if (W > 0.95) add(towels(), -W * 0.36, 0.81, 0.02, 0); }
-  else if (k === "sofa" || k === "sofa_l") { const y = 0.42 + 0.22, z = -D / 2 + 0.36; if (k === "sofa") { g.add(cushion(pal[0], 0.46, -W / 2 + 0.42, y, z, 1.22, 0.32, s)); g.add(cushion(pal[1], 0.42, -W / 2 + 0.72, y - 0.02, z + 0.07, 1.16, 0.12, s + 1)); g.add(cushion(pal[0], 0.44, W / 2 - 0.44, y, z, 1.22, -0.34, s + 2)); } else { g.add(cushion(pal[0], 0.46, -W / 2 + 0.4, y, z, 1.22, 0.42, s)); g.add(cushion(pal[1], 0.42, -W / 2 + 0.72, y - 0.02, z + 0.07, 1.16, 0.16, s + 1)); } }
+  else if (k === "sofa" || k === "sofa_l") { const y = 0.42 + 0.22, z = -D / 2 + 0.36; if (k === "sofa") { g.add(cushion(pal[0], 0.46, -W / 2 + 0.42, y, z, 1.22, 0.32, s)); g.add(cushion(pal[1], 0.42, -W / 2 + 0.8, y - 0.03, z + 0.12, 1.12, 0.16, s + 1)); g.add(cushion(pal[0], 0.44, W / 2 - 0.44, y, z, 1.22, -0.34, s + 2)); } else { g.add(cushion(pal[0], 0.46, -W / 2 + 0.4, y, z, 1.22, 0.42, s)); g.add(cushion(pal[1], 0.42, -W / 2 + 0.79, y - 0.03, z + 0.12, 1.12, 0.2, s + 1)); } }
   else if (k === "bed_double") { const z = -D / 2 + 0.72; g.add(cushion(pal[0], 0.44, -0.24, 0.75, z, 1.02, 0.08, s)); g.add(cushion(pal[1], 0.4, 0.2, 0.74, z + 0.04, 0.98, -0.12, s + 1)); }
   else if (k === "bench" || k === "storage_bench") { if (W > 1.05) add(await get("wicker_basket_01", 0.13), W * 0.26, h, 0, 0.1); }
   if (!g.children.length) return null;

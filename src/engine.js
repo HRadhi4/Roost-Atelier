@@ -49,7 +49,10 @@ import { styleItem, STYLED } from "./styling.js";
 import { Walker, EYE } from "./walk.js";
 import { LAYERS, paintRoom } from "./layers.js";
 import { spring, near, swingStep, showFx, ghost } from "./motion.js";
-import { fillOpening, curtainCloth, blind, DROPS } from "./openings.js";
+import { fillOpening } from "./openings.js";
+import { makeCurtain } from "./curtains.js";
+// a moulded top edge: the front of a board slopes back a little at its very top, which catches the light like a real one
+function bevelTop(g, h, k) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) > h / 2 - 1e-4) p.setZ(i, p.getZ(i) * (1 - (2 * k) / 0.014 * 0.8)); g.computeVertexNormals(); }
 import { wallNudge, curtainSolids, solidNudge } from "./collide.js";
 import { deviceKind, lightLook, stateOf, kelvinToHex, pretendNext, THINGS } from "./devices.js";
 import { t as tr } from "./i18n.js";
@@ -700,9 +703,11 @@ export class AtelierEngine {
     }
     if (r.cornice) { const cm = solid("#F7F5F1", { rough: 0.9 }); for (const [p, q] of edges) { const L = Math.hypot(q[0] - p[0], q[1] - p[1]); strip(p, q, 0, L, rh - 0.06, rh, 0.04, cm, this.ceilings); strip(p, q, 0, L, rh - 0.1, rh - 0.06, 0.015, cm, this.ceilings); } }
     // skirting along the walls, broken by doors
-    if (r.skirt) {
-      const sm = r.skirt === "floor" ? floorMaterial(r.floor || ROOM_TYPES[r.type]?.floor || "oak") : String(r.skirt).startsWith("wood:") ? wood(r.skirt.slice(5)) : solid(r.skirt, { rough: 0.45, clear: 0.2 }), sh = r.skirtH || 0.1;
-      for (const [p, q] of edges) for (const [a, b, o] of free(p, q, false)) if (!o) strip(p, q, a, b, 0, sh, 0.012, sm, this.rooms);
+    // (every finished room has one: white where nothing was chosen, the floor's own tile in a bathroom or kitchen)
+    const skirt = r.skirt || (/bath|toilet|wc|kitchen|laundry/i.test(r.type || "") ? "floor" : "#FCFBF8");
+    if (skirt !== "none") {
+      const sm = skirt === "floor" ? floorMaterial(r.floor || ROOM_TYPES[r.type]?.floor || "oak") : skirt.startsWith("wood:") ? wood(skirt.slice(5)) : solid(skirt, { rough: 0.45, clear: 0.2 }), sh = r.skirtH || (r.skirt ? 0.1 : 0.08);
+      for (const [p, q] of edges) for (const [a, b, o] of free(p, q, false)) if (!o) { const m = strip(p, q, a, b, 0, sh, 0.014, sm, this.rooms); if (m) bevelTop(m.geometry, sh, 0.007); }
     }
     // a feature wall built in front of the wall: wood slats or classic moulded panels, round windows and doors
     const wallG = new THREE.Group(); let mats = null;
@@ -995,7 +1000,7 @@ export class AtelierEngine {
       // walls are cut at waist height so you can see into every room; the cut shows as a dark top
       if (o.userData.wall && mode === "cut" && o.userData.cutGeo) { o.geometry = o.userData.cutGeo; o.position.y = o.userData.cutY; }
       else if (o.userData.fullGeo) { o.geometry = o.userData.fullGeo; o.position.y = o.userData.fullY; }
-      if (o.userData.cuttable) o.material.clippingPlanes = mode === "cut" ? [this.cutPlane] : null;
+      if (o.userData.cuttable) for (const m of [].concat(o.material)) m.clippingPlanes = mode === "cut" ? [this.cutPlane] : null;
     });
     this.ceilings.visible = this.view === "walk";
     // the ceiling is the roof here: low evening sun must not slip in over the tops of the walls
@@ -1150,7 +1155,7 @@ export class AtelierEngine {
       box.makeEmpty();
       const add = (o) => { if (o) { part.setFromObject(o); if (!part.isEmpty()) box.union(part); } };
       if (rec.link && rec.dv.outline !== "device") add(rec.link);
-      else if (rec.window) { add(rec.window.panels?.[0]?.parent?.children.find((c) => c.geometry?.type === "CylinderGeometry")); for (const pnl of rec.window.panels || []) add(pnl); }
+      else if (rec.window) { add(rec.window.g); }
       else if (rec.door) add(rec.door);
       else if (rec.screen) add(rec.screen);
       else if (rec.fx) { for (const c of rec.obj.children) for (const o of c.children.length ? c.children : [c]) if (o !== rec.fx) add(o); }
@@ -1212,31 +1217,13 @@ export class AtelierEngine {
   attachCurtain(dv, H) {
     const win = this.findOpening(dv, ["window", "slider"]); if (!win) return null;
     const op = this.floor.openings.find((p) => p.id === win.userData.opening);
-    const width = op.width + 0.4, drop = Math.min(H - 0.08, op.sill + op.height + 0.25);
-    const panels = [];
-    const style = dv.cstyle || "", mat = curtainCloth(style, dv.cloth || dv.color);
-    if (DROPS.has(style)) {
-      const W = op.width + 0.12, L = op.height + 0.16 + (op.sill < 0.3 ? 0 : 0.06), B = blind(style, W, Math.min(L, op.sill + op.height + 0.1), mat); B.g.position.set(0, op.sill + op.height + 0.1, 0.13); B.g.name = "blind"; B.set(1);
-      B.g.add(new THREE.Mesh(new THREE.BoxGeometry(W + 0.02, 0.045, 0.06), metal("#E9E7E2", 0.5))); B.g.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.userData.cuttable = true; o.userData.noBake = true; } }); win.add(B.g);
-      return { panels: [B.g], width: W, set: B.set, open: 1, target: 1, opening: win.userData.opening };
-    }
+    // it hangs inside: on the side of the wall that has a room (or, between two rooms, on the side it was put)
+    const n = new THREE.Vector3(0, 0, 1).applyQuaternion(win.quaternion), indoor = (k) => { const r = this.floor.rooms.find((q) => inside([op.x + n.x * 0.4 * k, op.y + n.z * 0.4 * k], q.pts)); return !!r && !ROOM_TYPES[r.type]?.outdoor; };
+    const a = indoor(1), b = indoor(-1), side = a !== b ? (a ? 1 : -1) : (dv.x - op.x) * n.x + (dv.y - op.y) * n.z < -0.01 ? -1 : 1;
     // the cloth hangs from its rail and moves a little lower down; more when its window is open or the AC blows
-    const air = { cA: { value: 0.35 }, cH: { value: drop } }; mat.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, air); inBreeze(sh, "float dn = clamp( 1.0 - transformed.y / cH, 0.0, 1.0 ); float s = sin( bT * 0.85 + position.x * 2.2 ) + 0.5 * sin( bT * 1.7 + position.x * 5.1 + dn * 2.0 ); transformed.z += s * bK * cA * dn * dn * 0.085; transformed.x += s * bK * cA * dn * dn * 0.02;"); sh.vertexShader = sh.vertexShader.replace("uniform float bT;", "uniform float cA; uniform float cH; uniform float bT;"); }; mat.customProgramCacheKey = () => "roost-curtain";
-    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, width + 0.1, 8), metal("#2B2D33")); rail.rotation.z = Math.PI / 2; rail.position.set(0, drop + 0.04, 0.16); rail.material = rail.material.clone(); rail.userData.cuttable = true; rail.userData.noBake = true; win.add(rail);
-    for (const s of [-1, 1]) { const f = new THREE.Mesh(new THREE.SphereGeometry(0.022, 20, 14), rail.material); f.position.set((s * (width + 0.12)) / 2, drop + 0.04, 0.16); f.userData.cuttable = true; f.userData.noBake = true; win.add(f); const k = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.014, 0.13), rail.material); k.position.set((s * width) / 2.15, drop + 0.04, 0.09); k.userData.cuttable = true; k.userData.noBake = true; win.add(k); }
-    const hang = (mat, z, grow) => { for (const s of [-1, 1]) {
-      const P = Math.max(4, Math.round(width * 2.2)), geo = new THREE.PlaneGeometry(width / 2, drop, P * 12, 10), pos = geo.attributes.position, uv = geo.attributes.uv;
-      for (let i = 0; i < pos.count; i++) {
-        // pleats pinched together at the top, opening into soft uneven folds toward the floor
-        const u = pos.getX(i) / (width / 2) + 0.5, v = 0.5 - pos.getY(i) / drop, a = u * Math.PI * 2 * P, open = 0.35 + 0.65 * Math.min(1, v * 3), drift = Math.sin(u * 23 + v * 2.4) * 0.35 * v;
-        pos.setZ(i, (Math.sin(a + drift) * 0.042 + Math.sin(a * 0.5 + 1.7 + v) * 0.01 * v) * open); pos.setX(i, pos.getX(i) + Math.cos(a + drift) * 0.006 * open); uv.setXY(i, u * width * 0.9, v * drop);
-      }
-      geo.computeVertexNormals(); geo.translate(s * width / 4, drop / 2, 0);
-      const m = new THREE.Mesh(geo, mat); m.position.set(0, 0, z); m.castShadow = !mat.transparent; m.userData.side = s; m.userData.cuttable = true; m.userData.noBake = true;
-      win.add(m); if (grow) panels.push(m);
-    } };
-    hang(mat, 0.16, true); if (style === "double") hang(curtainCloth("sheer"), 0.09, false);
-    return { panels, width, air, open: 1, target: 1, opening: win.userData.opening };
+    const sway = (mat, air) => { mat.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, air); inBreeze(sh, "float dn = clamp( 1.0 - transformed.y / cH, 0.0, 1.0 ); float s = sin( bT * 0.85 + position.x * 2.2 ) + 0.5 * sin( bT * 1.7 + position.x * 5.1 + dn * 2.0 ); transformed.z += s * bK * cA * dn * dn * 0.085; transformed.x += s * bK * cA * dn * dn * 0.02;"); sh.vertexShader = sh.vertexShader.replace("uniform float bT;", "uniform float cA; uniform float cH; uniform float bT;"); }; mat.customProgramCacheKey = () => "roost-curtain"; };
+    const C = makeCurtain(dv, op, win.userData.thick || 0.15, this.hAt(op.x + n.x * 0.4 * side, op.y + n.z * 0.4 * side), sway); if (side < 0) C.g.rotation.y = Math.PI; win.add(C.g);
+    return { panels: C.panels, width: C.width, set: C.set, air: C.air, open: 1, target: 1, opening: win.userData.opening, win, g: C.g };
   }
   airStream(g) {
     const n = 60, geo = new THREE.BufferGeometry(), pos = new Float32Array(n * 3), seeds = new Float32Array(n);
@@ -1280,7 +1267,7 @@ export class AtelierEngine {
         if (s.on) lightsOn.push([rec, s]);
         this.fadeLight(rec, s);
       } else if (rec.kind === "curtain" && rec.window) {
-        rec.window.target = s.open; this.animate(`c${rec.dv.id}`, (dt) => { const w = rec.window; w.open = spring(w, "o", w.open, w.target, dt, 5, 4.2); if (w.set) w.set(Math.max(0, Math.min(1, w.open))); else for (const p of w.panels) { const sc = 0.24 + 0.76 * (1 - w.open); p.scale.x = sc; p.position.x = p.userData.side * (w.width / 4) * (1 - sc) * 1.05; } this.shadowsDirty = true; return w.open !== w.target; });
+        rec.window.target = s.open; this.animate(`c${rec.dv.id}`, (dt) => { const w = rec.window; w.open = spring(w, "o", w.open, w.target, dt, 5, 4.2); w.set(w.open, s.tilt); this.shadowsDirty = true; return w.open !== w.target; });
       } else if ((rec.kind === "door" || rec.kind === "lock") && rec.door) {
         rec.sOpen = !!s.open; this.animate(`o${rec.door.userData.opening}`, this.swingTo(rec.door, rec.sOpen));
         // the bolt turns when it locks
@@ -1375,7 +1362,7 @@ export class AtelierEngine {
         g.traverse((o) => { if (!o.isMesh || !o.userData.glass) return; const gm = o.material, had = !!gm.envMap; if (!gm.userData.room) { const RF = (gm.userData.room = { rfMin: { value: new THREE.Vector3() }, rfMax: { value: new THREE.Vector3() }, rfPos: { value: new THREE.Vector3() } }); gm.onBeforeCompile = (sh) => roomReflection(sh, RF); gm.customProgramCacheKey = () => "roost-glass-room"; } gm.envMap = rec.env.texture; gm.envMapIntensity = 1; (this._roomLit ||= new Set()).add(gm); place(gm); if (!had) gm.needsUpdate = true; });
       }
       // curtains hang in the light of their room too
-      for (const r2 of this.devices.values()) if (r2.window?.panels) { const w0 = r2.window.panels[0], p = w0.getWorldPosition(new THREE.Vector3()), q = w0.parent.quaternion, n = new THREE.Vector3(0, 0, 0.35).applyQuaternion(q); if (!inside([p.x + n.x, p.z + n.z], room.pts) && !inside([p.x - n.x, p.z - n.z], room.pts)) continue; for (const w1 of r2.window.panels) w1.traverse((o) => { const mm = o.material; if (!mm) return; const had = !!mm.envMap; mm.envMap = rec.env.texture; mm.envMapIntensity = 1; (this._roomLit ||= new Set()).add(mm); if (!had) mm.needsUpdate = true; }); }
+      for (const r2 of this.devices.values()) if (r2.window?.panels) { const w0 = r2.window.panels[0], p = w0.getWorldPosition(new THREE.Vector3()), q = r2.window.win.quaternion, n = new THREE.Vector3(0, 0, 0.35).applyQuaternion(q); if (!inside([p.x + n.x, p.z + n.z], room.pts) && !inside([p.x - n.x, p.z - n.z], room.pts)) continue; r2.window.g.traverse((o) => { for (const mm of [].concat(o.material || [])) { const had = !!mm.envMap; mm.envMap = rec.env.texture; mm.envMapIntensity = 1; (this._roomLit ||= new Set()).add(mm); if (!had) mm.needsUpdate = true; } }); }
       // the small things on the furniture
       for (const g of this.items.children) {
         const st = g.children.find((c) => c.name === "styling"); if (!st || !inside([g.position.x, g.position.z], room.pts)) continue;
@@ -1765,7 +1752,7 @@ export class AtelierEngine {
         const curtain = [...this.devices.values()].find((x) => x.window?.panels?.some((p) => p === h.object || p === h.object.parent));
         if (curtain) return { device: curtain.dv.id, point: h.point, normal: nn };
         if (byHand && (o.getObjectByName("sash") || o.getObjectByName("slideL"))) return { opening: o.userData.opening, group: o, point: h.point, normal: nn };
-        const rec = [...this.devices.values()].find((x) => x.door === o || x.window?.panels?.[0]?.parent === o); if (rec) return { device: rec.dv.id, point: h.point, normal: nn };
+        const rec = [...this.devices.values()].find((x) => x.door === o || x.window?.win === o); if (rec) return { device: rec.dv.id, point: h.point, normal: nn };
         if (byHand && (o.getObjectByName("leaf") || o.getObjectByName("sash") || o.getObjectByName("slideL"))) return { opening: o.userData.opening, group: o, point: h.point, normal: nn };
         continue;
       }
@@ -1937,7 +1924,7 @@ export class AtelierEngine {
       if (low) { o.geometry = o.userData.cutGeo; o.position.y = o.userData.cutY; }
       // "Two walls only": the walls towards you are taken away whole, so only the two behind the room stand
       o.visible = !(low && (two || o.userData.y0 >= CUT)); o.userData.lineLow = low;
-      if (o.userData.cuttable) o.material.clippingPlanes = low ? [this.cutPlane] : null;
+      if (o.userData.cuttable) for (const m of [].concat(o.material)) m.clippingPlanes = low ? [this.cutPlane] : null;
     });
     // a room on its own shows only what is in it: the neighbours' furniture and devices that reach into the cut are left out
     const room = this.boxRoom ? this.floor.rooms.find((r) => r.id === this.boxRoom) : null;
@@ -1965,7 +1952,7 @@ export class AtelierEngine {
     const front = (obj) => { box.setFromObject(obj); if (box.isEmpty()) return false; box.getCenter(c); const ox = (c.x - cx) / hx, oz = (c.z - cz) / hz; return Math.abs(ox) > Math.abs(oz) ? Math.abs(ox) > 0.6 && ox * dx > 0 : Math.abs(oz) > 0.6 && oz * dz > 0; };
     // on a wall that stands whole they are whole too; only those in a low wall are cut at its height
     const back = (obj) => { box.setFromObject(obj); if (box.isEmpty()) return false; box.getCenter(c); const ox = (c.x - cx) / hx, oz = (c.z - cz) / hz; return Math.abs(ox) > Math.abs(oz) ? Math.abs(ox) > 0.6 && ox * dx < 0 : Math.abs(oz) > 0.6 && oz * dz < 0; };
-    const whole = (obj, yes) => obj.traverse((o) => { if (o.isMesh && o.userData.cuttable && o.material) o.material.clippingPlanes = yes ? null : [this.cutPlane]; });
+    const whole = (obj, yes) => obj.traverse((o) => { if (o.isMesh && o.userData.cuttable && o.material) for (const m of [].concat(o.material)) m.clippingPlanes = yes ? null : [this.cutPlane]; });
     for (const g of this.wallsG.children) {
       let wall = false; g.traverse((o) => { if (o.userData.wall) wall = true; }); if (wall) continue;
       if (g.userData.dollHid) { g.visible = true; g.userData.dollHid = false; }
@@ -2076,7 +2063,7 @@ export class AtelierEngine {
       if (rec.kind !== "light" || !rec.s || !(rec.f > 0.01) || !rec.light) continue;
       const pr = { pendant: { down: 0.75 }, chandelier: { down: 0.35 }, spots: { cone: 0.55 }, flush: { down: 1 }, floor: { down: 0.45 } }[rec.look] || { down: 1 };
       const em = rec.emitters || [{ p: rec.lightPos.toArray(), dir: [0, -1, 0], w: 1, ...pr }];
-      for (const e of em) out.push({ p: e.p, dir: e.dir || [0, -1, 0], cone: e.cone, down: e.down ?? 1, lm: (rec.s.lm || 0) * rec.f * (e.w ?? 1), color: rec.light.color.clone() });
+      for (const e of em) out.push({ id: rec.dv?.id, p: e.p, dir: e.dir || [0, -1, 0], cone: e.cone, down: e.down ?? 1, lm: (rec.s.lm || 0) * rec.f * (e.w ?? 1), color: rec.light.color.clone() });
     }
     return out;
   }

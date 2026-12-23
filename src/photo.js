@@ -16,6 +16,37 @@ function softPoint(out, color, I, p, radius, id) {
     out.add(l.target); l.target.updateMatrixWorld(); out.add(l); l.updateMatrixWorld();
   }
 }
+// a chip built into the processor (or a phone's): it shares the computer's memory and has far less of it to give
+export const weakChip = (gl) => { try { const d = gl.getExtension("WEBGL_debug_renderer_info"); return /Intel|Iris|UHD|HD Graphics|Mali|Adreno|PowerVR|Apple GPU|SwiftShader|llvmpipe|Radeon\(TM\) Graphics|Vega \d+ Graphics/i.test(String(gl.getParameter(d ? d.UNMASKED_RENDERER_WEBGL : gl.RENDERER))); } catch { return true; } };
+// The tracer keeps every material picture (wood, fabric, plaster) at one size, all at once. A furnished home has well
+// over a hundred, and at full size a small chip has no room for them: every surface then turns black, or the chip gives
+// up. So the size follows how many there are and how much room the chip has.
+export function pictureSize(count, weak) { const room = (weak ? 180 : 700) * 1048576; let z = 1024; while (z > 128 && count * z * z * 4 > room) z /= 2; return z; }
+export function fitPictures(pt, scene, weak) {
+  const set = new Set(); scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) for (const k in m) if (m[k]?.isTexture && k !== "envMap" && k !== "lightMap" && k !== "aoMap") set.add(m[k].source?.uuid || m[k].uuid); });
+  const z = pictureSize(set.size, weak); pt.textureSize.set(z, z); return z;
+}
+// The tracer looks at one light at a time, picked blindly. With a hundred small lights (an LED strip is dozens) and one
+// sun it hardly ever looks at the sun, and the photo stays full of specks. So neighbouring lights of the same lamp are
+// joined into one softer light, and the sun takes as many places as it deserves.
+export function balanceLights(out, { cap = 24, outside = false } = {}) {
+  let L = []; out.traverse((o) => { if (o.isSpotLight && o.intensity > 0) L.push(o); });
+  const near = (a, b, d) => a.userData.lampId === b.userData.lampId && a.userData.lampId != null && Math.abs(a.angle - b.angle) < 0.01 && a.position.distanceTo(b.position) < d && a.target.position.clone().sub(a.position).normalize().dot(b.target.position.clone().sub(b.position).normalize()) > 0.95;
+  for (let d = 0.6; L.length > cap && d < 2.6; d *= 1.35) {
+    const keep = [];
+    for (const l of L) {
+      const m = keep.find((k) => near(k, l, d)); if (!m) { keep.push(l); continue; }
+      const sum = m.intensity + l.intensity, w = l.intensity / sum, dir = m.target.position.clone().sub(m.position), gap = m.position.distanceTo(l.position);
+      m.position.lerp(l.position, w); m.color.lerp(l.color, w); m.intensity = sum; m.radius = Math.min(0.3, Math.max(m.radius || 0, l.radius || 0, gap * 0.45));
+      m.target.position.copy(m.position).add(dir); m.target.updateMatrixWorld(); m.updateMatrixWorld(); out.remove(l.target); out.remove(l);
+    }
+    L = keep;
+  }
+  const sun = []; out.traverse((o) => { if (o.isDirectionalLight && o.intensity > 0) sun.push(o); });
+  const n = Math.max(1, Math.min(24, Math.ceil(outside ? L.length : L.length / 3)));
+  for (const s of sun) { s.intensity /= n; for (let i = 1; i < n; i++) { const c = s.clone(false); c.matrixAutoUpdate = false; c.matrix.copy(s.matrix); c.matrixWorld.copy(s.matrixWorld); c.position.copy(s.position); c.target = s.target; out.add(c); } }
+  return { lamps: L.length, sun: n };
+}
 const expanded = new WeakMap();
 function expand(o) {
   if (expanded.has(o)) return expanded.get(o);
@@ -24,7 +55,7 @@ function expand(o) {
   const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("normal", new THREE.BufferAttribute(nor, 3)); geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(n * P.count * 2), 2));
   const r = { geo, mat: new THREE.MeshStandardMaterial({ color: o.instanceColor ? sum : o.material.color, roughness: 0.85, side: THREE.DoubleSide }) }; expanded.set(o, r); return r;
 }
-export function photoScene(src, { sun = true, lampCap = 0, lamps = null, sceneLights = true } = {}) {
+export function photoScene(src, { sun = true, lampCap = 0, lamps = null, sceneLights = true, balance = null } = {}) {
   const out = new THREE.Scene();
   src.updateMatrixWorld(true);
   src.traverseVisible((o) => {
@@ -71,6 +102,7 @@ export function photoScene(src, { sun = true, lampCap = 0, lamps = null, sceneLi
     if (l.isSpotLight) { l.target.position.set(L.p[0] + L.dir[0], L.p[1] + L.dir[1], L.p[2] + L.dir[2]); out.add(l.target); l.target.updateMatrixWorld(); }
     out.add(l);
   }
+  if (balance) balanceLights(out, balance);
   return out;
 }
 
@@ -97,7 +129,7 @@ export class PhotoMode {
       m.sigma = 5 - 1.5 * k; m.threshold = 0.3 - 0.15 * k; m.kSigma = 1.2;
       const ac = renderer.autoClear; renderer.autoClear = false; this.denoise.render(renderer); renderer.autoClear = ac;
     };
-    this.pt = pt; this.active = false; this.version = -1;
+    this.pt = pt; this.weak = weakChip(engine.renderer.getContext()); this.active = false; this.version = -1;
     this.max = { low: 120, medium: 260, high: 600 }[engine.quality];
     // with a WebGPU graphics chip, the local AI cleans the photo after far fewer light samples
     this.aiAt = { low: 24, medium: 48, high: 96 }[engine.quality];
@@ -112,7 +144,8 @@ export class PhotoMode {
     this.sky.topColor.set(day ? "#cfe0ff" : "#1a2050"); this.sky.bottomColor.set(day ? "#f2ebe0" : "#0b0d17"); this.sky.update();
     // rebuilt every time: lights, curtains and doors may have moved since the last photo
     e.scene.userData.baked = !!e.baked;
-    this.scene = photoScene(e.scene, { lampCap: e.baked ? e.bakeMgr.U.bakeLampCap.value : 0, lamps: e.photoLamps() });
+    this.scene = photoScene(e.scene, { lampCap: e.baked ? e.bakeMgr.U.bakeLampCap.value : 0, lamps: e.photoLamps(), balance: { outside: e.view !== "walk", cap: this.weak ? 16 : 24 } });
+    fitPictures(this.pt, this.scene, this.weak);
     this.cleaned?.dispose(); this.cleaned = null; this.cleaning = false;
     // "Real sky" lights the photo too (it is never shown here: the sky itself is only seen in the saved photos)
     const real = e.photoSky?.(e.renderer.toneMappingExposure);
@@ -123,16 +156,20 @@ export class PhotoMode {
     this.scene.background = null;
     // the light tracer works without the section's cutting planes (it would stop with an error)
     this.unclipped(() => { this.pt.setScene(this.scene, e.camera); this.pt.reset(); });
-    this.active = true; this.done = false;
-    e.emit("photo", { progress: 0 });
+    this.active = true; this.done = false; this.wait = null;
+    e.emit("photo", { progress: 0, wait: true });
   }
   step() {
     if (this.cleaned) { this.show(); return; }
     if (this.done) return;
+    // the live view stays on screen until the photo is worth looking at: never a dark picture full of specks
+    this.pt.renderToCanvas = !this.ai && this.pt.samples >= 24;
     this.unclipped(() => this.pt.renderSample());
+    // the first photo has to wait for the chip to get the light tracer ready (minutes on some computers): said on screen
+    const wait = this.pt.isCompiling || this.pt.samples < 0.5; if (wait !== this.wait) { this.wait = wait; this.e.emit("photo", { progress: Math.min(1, this.pt.samples / this.max), wait }); }
     if (this.ai && !this.cleaning && this.pt.samples >= this.aiAt) { this.clean(); return; }
     const p = Math.min(1, this.pt.samples / this.max);
-    if ((this._n = (this._n || 0) + 1) % 10 === 0) this.e.emit("photo", { progress: p });
+    if ((this._n = (this._n || 0) + 1) % 10 === 0) this.e.emit("photo", { progress: this.ai ? Math.min(0.95, this.pt.samples / this.aiAt) : p, wait });
     if (p >= 1) { this.done = true; this.e.emit("photo", { progress: 1 }); }
   }
   async clean() {
