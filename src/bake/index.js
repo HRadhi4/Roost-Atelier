@@ -109,12 +109,12 @@ function bakedMaterial(m, own) {
 attribute float bakeId; attribute vec2 lmUV; attribute vec4 bakeA; attribute vec4 bakeC; attribute vec4 bakeWA; attribute vec4 bakeWC;
 vec3 bakeAt( float f, highp sampler2D m, int w ) { int b = int( f + 0.5 ); return texelFetch( m, ivec2( b % w, b / w ), 0 ).rgb; }
 uniform highp sampler2D bakeMix; uniform int bakeWidth;
-varying vec3 vBaked; varying vec2 vLm;`).replace("#include <begin_vertex>", `#include <begin_vertex>
+centroid varying vec3 vBaked; centroid varying vec2 vLm;`).replace("#include <begin_vertex>", `#include <begin_vertex>
   // big flat surfaces read their light per pixel from the fine light picture; everything else per corner
   if (lmUV.y >= 0.5) { vLm = lmUV; vBaked = vec3(0.0); }
   else if ( bakeWA.x > 0.0 ) { vLm = vec2(-1.0); vBaked = vec3(0.0); for ( int q = 0; q < 4; q ++ ) { if ( bakeWA[q] > 0.0 ) vBaked += bakeAt( bakeA[q], bakeMix, bakeWidth ) * bakeWA[q]; if ( bakeWC[q] > 0.0 ) vBaked += bakeAt( bakeC[q], bakeMix, bakeWidth ) * bakeWC[q]; } }
   else { vLm = vec2(-1.0); int bid = int(bakeId + 0.5); vBaked = texelFetch(bakeMix, ivec2(bid % bakeWidth, bid / bakeWidth), 0).rgb; }`);
-    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform highp sampler2D bakeMix; varying vec3 vBaked; varying vec2 vLm;")
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform highp sampler2D bakeMix; centroid varying vec3 vBaked; centroid varying vec2 vLm;")
       .replace("#include <lights_fragment_begin>", b.userData.noSun ? patchedBegin().replaceAll("( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )", "0") : patchedBegin())
       .replace("#include <lights_fragment_maps>", "#include <lights_fragment_maps>\niblIrradiance = vLm.y >= 0.5 ? texture( bakeMix, vLm / vec2( textureSize( bakeMix, 0 ) ) ).rgb : vBaked;");
     pomPatch(sh, b);
@@ -230,7 +230,7 @@ export class BakeManager {
     prep ||= prepare(e);
     if (prep.n !== parsed.meta.n || (parsed.meta.verts && prep.verts !== parsed.meta.verts)) {
       // bake again here (never fetch the same file again in a loop)
-      console.warn("Roost Atelier: stored light doesn't match this home, baking again");
+      console.warn(`Roost Atelier: stored light doesn't match this home (${parsed.meta.n}/${prep.n}, ${parsed.meta.verts}/${prep.verts}), working it out again`);
       this.data = null;
       if (this.e.opts.canBake === false) { this.setState("waiting"); return; }
       clearTimeout(this._t); const token = (this._token = Symbol()); this.setState("queued");

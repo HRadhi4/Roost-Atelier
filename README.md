@@ -18,7 +18,7 @@ Draw it by dragging. Furnish it. Then watch the lamps glow, the curtains slide a
 
 <p align="center"><img src="docs/media/live.gif" width="720" alt="Lights, curtains, the AC and the TV coming on in the 3D home as they are switched in Home Assistant"></p>
 
-| **Any home** | **About 125 pieces** | **30 kinds of light** | **3 dashboard cards** | **0 design skills** |
+| **Any home** | **Over 130 pieces** | **30 kinds of light** | **3 dashboard cards** | **0 design skills** |
 | :---: | :---: | :---: | :---: | :---: |
 | Draw it, or start from a plan, a PDF or a photo | Sofas, beds, a majlis, a kitchen: search and drag | Real lamps, real sun and sky | Rooms, a 360° tour and the live 3D home | No design software, no code |
 
@@ -65,7 +65,7 @@ Open **Section** and tap a room. The box is cut round it by itself, back walls t
 | | |
 |---|---|
 | **Draw** | Drag out rooms, tap a wall to add a door or window, type exact sizes. |
-| **Furnish** | About 125 pieces with a search box, from sofas and made-up beds to a majlis and a kitchen. Pieces sit against the wall by themselves. |
+| **Furnish** | Over 130 pieces with a search box, from sofas and made-up beds to a majlis and a kitchen. Pieces sit against the wall by themselves. |
 | **Import** | Start from a CAD drawing, a PDF or a picture of a plan, or let a private AI on your own device find the furniture in a photo of a room. |
 | **Light** | Real lamps, real sun and sky, worked out once on your computer, then mixed live everywhere. Thirty kinds of light, from recessed spots to hidden coves. |
 | **See** | 3D, top and walk-through views. Tap a room in **Section** to cut it out as a little model, draw the home as an architect's floor plan, and save your favourite views. |
@@ -76,6 +76,22 @@ Open **Section** and tap a room. The box is cut round it by itself, back walls t
 Works on computers, tablets and phones, in English, Arabic (right to left), French, Spanish, Russian and Chinese. [Everything it can do →](docs/features.md)
 
 <p align="center"><img src="docs/media/editor.jpg" width="760" alt="The Atelier: tools on the left, the plan in the middle with room names on small cards, the live 3D home next to it, and the settings on the right"></p>
+
+---
+
+## What it needs
+
+The work is shared between three machines, so your Home Assistant server stays light.
+
+| | What it does | Minimum | Recommended |
+| :--- | :--- | :--- | :--- |
+| **Server** (Home Assistant) | Keeps your home, its stored light and its pictures, and hands them to every screen. It draws nothing itself. | Raspberry Pi 4 with 2 GB of memory, Home Assistant 2025.1, 200 MB of free space | Raspberry Pi 5 or a mini PC, on a cable |
+| **PC** (where you design) | Works out the light once and makes the Renders, then saves them to the server | Windows, macOS or Linux with Chrome or Edge, 4 processor cores, 8 GB of memory, built-in graphics (Intel Iris Xe or newer) | 16 GB of memory and a graphics card with 6 GB of its own (NVIDIA RTX 2060 or better) |
+| **Screen** (tablet, phone, wall panel) | Shows the finished home, live | 3 GB of memory and an up-to-date browser or the Home Assistant app | 4 GB of memory or more |
+
+- **The PC is only needed while you design.** Once the light is saved, turn it off: the server and your screens carry on without it.
+- **On a small tablet,** use the picture cards (**Roost Atelier Rooms** or **Roost Home Tour**). They show finished pictures instead of drawing 3D.
+- **Realistic Renders** are the one job where a graphics card makes a real difference. With built-in graphics, choose Soft Renders.
 
 ---
 
@@ -123,7 +139,7 @@ Works on computers, tablets and phones, in English, Arabic (right to left), Fren
 
 ## Questions
 
-**Does it slow down my tablet or Home Assistant?** No. The heavy work (the light and the pictures) runs once on the computer you design on. A laptop without its own graphics card is enough for everything except Realistic renders, which take much longer there; use Soft renders instead. Tablets and phones only show the result, and the dashboard card loads a few kilobytes.
+**Does it slow down my tablet or Home Assistant?** No. The heavy work (the light and the pictures) runs once on the computer you design on. Your server only keeps the files, so a Raspberry Pi is enough. See [What it needs](#what-it-needs).
 
 **Do my photos or plans leave my home?** No. Everything is kept in your Home Assistant, and the photo AI runs on your own device. Using Home Assistant's own AI Task (such as Gemini) instead is your choice.
 

@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { ROOM_TYPES } from "../model.js";
 
-export const BAKE_VERSION = 18;
+export const BAKE_VERSION = 19;
 export const LM = 0.07; // floors, ceilings and walls keep their light as a fine picture: one value every 7 cm
 export const LMW = 2048; // the width of the stored-light picture (the same as the texture)
 const PROBE = 0.06; // points closer than this (and facing the same way) share one light value

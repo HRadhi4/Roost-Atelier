@@ -57,6 +57,13 @@ with sync_playwright() as p:
       document.getElementById('slot').appendChild(c); c.hass = window.hass; }""")
     page.wait_for_function("() => document.getElementById('card')?._view?.engine?.floor", timeout=60000)
     page.wait_for_timeout(1500)
+    # moving the view must not change how the picture is made: same light, soft shadows, finish and sharpness
+    same = page.evaluate("""() => { const e = document.getElementById('card')._view.engine, was = e.alive; e.alive = false;
+      const look = () => { const g = e.renderer.getContext(), c = e.renderer.domElement; e.composer.render(); const a = new Uint8Array(c.width * 40 * 4); g.readPixels(0, c.height >> 1, c.width, 40, g.RGBA, g.UNSIGNED_BYTE, a); return a; };
+      const how = () => JSON.stringify([e.renderer.getPixelRatio(), !!e.ao?.enabled, e.renderPass.enabled, e.composer.passes.map((p) => p.enabled)]);
+      const h0 = how(), a = look(); e.interacting(true); const h1 = how(), b = look(); e.interacting(false); clearTimeout(e._idle); const h2 = how(); e.alive = was; if (was) requestAnimationFrame(e.loop);
+      let d = 0; for (let i = 0; i < a.length; i++) d = Math.max(d, Math.abs(a[i] - b[i])); return { h0, h1, h2, d }; }""")
+    check("the picture is the same while moving and standing still", same["h0"] == same["h1"] == same["h2"] and same["d"] <= 3, str(same))
     lit = page.evaluate("""() => { const e = document.getElementById('card')._view.engine; e.composer.render();
       const gl = e.renderer.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(4 * 64);
       let n = 0; for (let i = 0; i < 64; i++) { gl.readPixels(Math.floor(w * (i % 8 + 0.5) / 8), Math.floor(h * (Math.floor(i / 8) + 0.5) / 8), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px.subarray(i * 4)); }

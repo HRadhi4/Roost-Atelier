@@ -2,6 +2,23 @@
 
 Every version of Roost Atelier, newest first. Update from HACS, then restart Home Assistant.
 
+## Not released yet
+
+**Moving around**
+- **The picture stays the same while you move.** Colours, light and sharpness no longer change when you start or stop. A slow screen picks a sharpness it can keep up with and stays there.
+- **Walk past furniture.** In Walk, furniture no longer stops you; only walls do, and something tall steps aside while you are inside it.
+- **You always stay inside the home**, on its balconies and on its terraces.
+- **Doors open for you** as you come near, and you can open or close any door yourself with a tap. A door that Home Assistant can move still follows Home Assistant.
+
+**More like a photo, at no extra work for the server**
+- **Thin things are drawn whole:** the gaps round cabinet doors, handles, legs and slats no longer break into dots or crawl when you move.
+- **A photographer's finish:** brighter rooms with deep corners, white walls that keep their shading, a natural green in the garden, and no bands on plain walls. Photo mode has the same finish.
+
+The light of your home is worked out once more after this update, on a computer that opens it.
+
+**What it needs**
+- The README now lists the smallest server, computer and screen.
+
 ## 0.28.0
 
 **Furniture**

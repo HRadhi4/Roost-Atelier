@@ -122,7 +122,7 @@ export class PhotoMode {
     pt._pathTracer.material.setDefine("RANDOM_TYPE", 0);
     // a denoiser smooths the grain while keeping edges sharp, softer as the photo fills in
     const premult = engine.renderer.getContextAttributes()?.premultipliedAlpha;
-    this.denoise = new FullScreenQuad(new DenoiseMaterial({ map: null, blending: THREE.NoBlending, premultipliedAlpha: premult }));
+    this.denoise = new FullScreenQuad(engine.grade.on(new DenoiseMaterial({ map: null, blending: THREE.NoBlending, premultipliedAlpha: premult })));
     pt.renderToCanvasCallback = (target, renderer, quad) => {
       const m = this.denoise.material, k = Math.min(1, pt.samples / 120);
       m.map = target.texture; m.opacity = quad.material.opacity; m.blending = quad.material.blending; m.transparent = quad.material.opacity < 1;
@@ -134,7 +134,7 @@ export class PhotoMode {
     // with a WebGPU graphics chip, the local AI cleans the photo after far fewer light samples
     this.aiAt = { low: 24, medium: 48, high: 96 }[engine.quality];
     aiAvailable().then((ok) => (this.ai = ok));
-    this.view = new FullScreenQuad(new THREE.MeshBasicMaterial({ map: null }));
+    this.view = new FullScreenQuad(engine.grade.onPicture(new THREE.MeshBasicMaterial({ map: null })));
   }
   start() {
     const e = this.e;

@@ -39,6 +39,7 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { filmGrade } from "./grade.js";
 import { SMAAPass } from "three/addons/postprocessing/SMAAPass.js";
 import { N8AOPass } from "n8ao";
 import { walls, openingsOn, centroid, inside, planBounds, bounds, ROOM_TYPES, nearestWall } from "./model.js";
@@ -134,6 +135,9 @@ function fineShape(pts, flip, holes = []) {
 }
 
 
+// smooth edges take several samples inside one pixel: values are read inside the piece itself, never past its edge
+// (reading past it made white sparks along door gaps and picture frames)
+for (const k of ["normal_pars_vertex", "normal_pars_fragment"]) THREE.ShaderChunk[k] = THREE.ShaderChunk[k].replace("varying vec3 vNormal;", "centroid varying vec3 vNormal;");
 // a surface the lamps never reach (the plinth under the house, the slab between levels): lit by the sun and sky
 // only, so lamp light never shows through a wall on it
 // the garden's own sunlight: the house's light is stored (baked), the garden's is drawn live and kept in balance
@@ -296,6 +300,8 @@ export class AtelierEngine {
     this.renderer.domElement.addEventListener("pointermove", (e) => { this.walkLook(e); this.hover(e); });
     // arrow keys (or W A S D) walk through the home; only after the 3D view was used, so they don't steal keys elsewhere
     this.keys = new Set(); this._fc = 0; this.walker = new Walker(this);
+    // how sharply this screen can draw while keeping up, as found last time
+    if (this.opts.steady !== false) try { const q = JSON.parse(localStorage.getItem("roost_atelier_scale") || "null"); if (q?.q === this.quality && q.v > 0.3 && q.v <= 1 && Date.now() - q.t < 7 * 864e5) { this.scale = q.v; if (q.ao === false && this.ao) { this._aoOut = true; this.fx(false); } } } catch {}
     // the wheel takes a step forward or back
     this._wh = (e) => { if (this.view !== "walk") return; e.preventDefault(); this.tween = null; this.walker.path = null; this.walker.push = Math.max(-1.6, Math.min(1.6, this.walker.push - Math.sign(e.deltaY) * Math.min(0.5, Math.abs(e.deltaY) * 0.005))); this.request(true); };
     this.renderer.domElement.addEventListener("wheel", this._wh, { passive: false });
@@ -327,10 +333,12 @@ export class AtelierEngine {
       this.ao = new N8AOPass(this.scene, this.camera, 2, 2);
       Object.assign(this.ao.configuration, { aoRadius: 0.6, distanceFalloff: 0.6, intensity: 2.2, halfRes: this.quality === "medium", denoiseSamples: this.quality === "medium" ? 4 : 8, screenSpaceRadius: false, gammaCorrection: false }); // (the last step turns the light into screen colours; doing it here too crushed daylight)
       this.ao.setQualityMode(this.quality === "medium" ? "Low" : "Medium");
+      // thin things (door gaps, handles, legs, slats) are drawn whole and don't crawl when you move
+      this.ao.beautyRenderTarget.samples = Math.min(this.quality === "medium" ? 2 : 4, this.renderer.capabilities.maxSamples || 0);
       this.composer.addPass(this.ao); this.renderPass.enabled = false;
     }
     if (this.quality === "high") { this.bloom = new UnrealBloomPass(new THREE.Vector2(2, 2), 0.5, 0.55, 2.2); this.bloom.enabled = false; this.composer.addPass(this.bloom); }
-    this.composer.addPass(new OutputPass());
+    this.output = new OutputPass(); this.grade = filmGrade(); this.grade.on(this.output.material); this.composer.addPass(this.output);
     // a faint glow round what really shines, added to the finished picture (so it never fogs a room)
     if (this.quality === "high") { this.glow = new UnrealBloomPass(new THREE.Vector2(2, 2), 0.09, 0.45, 0.96); this.composer.addPass(this.glow); }
     // smooth edges (no jagged stair-steps on walls and furniture)
@@ -339,7 +347,7 @@ export class AtelierEngine {
   resize() {
     const w = this.host.clientWidth || 300, h = this.host.clientHeight || 200;
     this.size = [w, h];
-    const r = this.baseRatio() * (this.lowRes ? 0.6 * (this.scale || 1) : 1);
+    const r = this.baseRatio() * (this.scale || 1);
     this.renderer.setPixelRatio(r); this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(r); this.composer.setSize(w, h);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
@@ -350,13 +358,30 @@ export class AtelierEngine {
   interacting(on) {
     this.busy = on; this.photo?.stop();
     clearTimeout(this._idle);
-    // while moving: lower resolution and no soft shadows or glow; the full picture returns when still
-    // (a strong graphics card that keeps up shows the full picture all the time, so nothing changes as you start to move)
-    if (on) { if (!this.lowRes && !(this.quality === "high" && (this._ft || 16) < 27 && !this._weak)) { this.lowRes = true; this.fx(false); this.resize(); } }
-    else this._idle = setTimeout(() => { this.lowRes = false; this.fx(true); this.resize(); if (this.opts.photo) this.startPhoto(); }, 250);
+    // The picture is the same while you move and when you stand still: the same light, colours, soft shadows and
+    // sharpness. How sharp it can be on this screen is found once (steady, below) and then kept.
+    if (!on && this.opts.photo) this._idle = setTimeout(() => this.startPhoto(), 250);
   }
-  fx(on) { if (this.ao) { this.ao.enabled = on; this.renderPass.enabled = !on; } if (this.glow) this.glow.enabled = on; this.request(false);
+  // Keeps movement smooth without the picture changing under you. A screen that can't keep up draws a little less
+  // sharply, moving or still; if that isn't enough the soft corner shadows fade away slowly, for good (the stored light
+  // has its own). What was found is remembered on this device, so the next visit starts right.
+  steady(gap) {
+    if (this.opts.steady === false || document.hidden || this.photo?.active) return;
+    this._ft = this._ft ? this._ft * 0.9 + gap * 0.1 : gap; const moving = this.busy || !!this.tween; if (!moving) { this._fc = 0; return; }
+    if (++this._fc < 24) return; const s = this.scale || 1, now = performance.now();
+    if (this._ft > 30 && now - (this._stAt || 0) > 700) {
+      this._stAt = now; this._fc = 0;
+      if (s > 0.62) this.setScale(Math.max(0.6, s * Math.max(0.8, Math.sqrt(24 / this._ft))));
+      else if (this.ao?.enabled && this.baked && !this._aoOut) this.fadeAO();
+      else if (this._ft > 45 && s > 0.45) this.setScale(Math.max(0.42, s * 0.85));
+    }
   }
+  setScale(v) { this.scale = v; try { localStorage.setItem("roost_atelier_scale", JSON.stringify({ v: +v.toFixed(2), ao: !this._aoOut, q: this.quality, t: Date.now() })); } catch {} this.resize(); }
+  fadeAO() {
+    const c = this.ao.configuration, k0 = c.intensity; let t = 0; this._aoOut = true;
+    this.animate("aoOut", (dt) => { t = Math.min(1, t + dt / 1.6); c.intensity = k0 * (1 - t); if (t >= 1) { c.intensity = k0; this.fx(false); this.setScale(this.scale || 1); return false; } return true; });
+  }
+  fx(on) { if (this.ao) { this.ao.enabled = on; this.renderPass.enabled = !on; } this.request(false); }
   request(camMoved) { this.dirty = true; if (camMoved) { this.camMoved = true; this.photo?.stop(); } }
   loop() {
     if (!this.alive) return;
@@ -382,22 +407,16 @@ export class AtelierEngine {
     // if the computer can't keep up, draw fewer pixels; give them back when it can
     const gap = now - (this._lastR || 0); this._lastR = now;
     if (this._gentle) { this._gentle = false; this._slowG = gap > 70 && gap < 500 ? (this._slowG || 0) + 1 : Math.max(0, (this._slowG || 0) - 0.2); }
-    else if (gap < 120) {
-      this._ft = this._ft ? this._ft * 0.9 + gap * 0.1 : gap;
-      if (++this._fc % 30 === 0) {
-        if (this._ft > 33 && this.busy && !this.lowRes) { this._weak = true; this.lowRes = true; this.fx(false); this.resize(); }
-        else if (this._ft > 40 && (this.scale || 1) > 0.5) { this.scale = Math.max(0.5, (this.scale || 1) * 0.85); this.resize(); }
-        else if (this._ft < 21 && (this.scale || 1) < 1) { this.scale = Math.min(1, (this.scale || 1) / 0.85); this.resize(); }
-      }
-    }
+    else if (gap < 160) this.steady(gap);
     // the garden's sun, in the camera's frame
     if (this.baked) { GARDEN.gSunDir.value.copy(this.sun.position).sub(this.sun.target.position).normalize().transformDirection(this.camera.matrixWorldInverse); }
     if (this.shadowsDirty) { this.renderer.shadowMap.needsUpdate = true; this.shadowsDirty = false; }
     if (this.baked) this.bakeMgr.mix(this.renderer);
     // a cut-out part of the home stands like a model: back walls tall, the walls towards you cut low
-    if (this.section && this.view !== "walk" && !this.busy && !this.planStyle) this.dollWalls();
+    if (this.section && this.view !== "walk" && !this.planStyle) this.dollWalls();
+    if (this.grade) this.grade.set(this.baked && !this.planStyle && !this.section ? 1 : 0, this.view === "walk" ? 0.1 : 0);
     // the line drawing: white lines on black, what is on glows
-    if (this.lineStyle && !this.busy) { (this.lineDraw ||= new LineStyle(this)).draw(); this.renderer.setRenderTarget(null); if (this.camMoved || this.anims.size) { this.camMoved = false; this.projectHotspots(); } return; }
+    if (this.lineStyle) { (this.lineDraw ||= new LineStyle(this)).draw(); this.renderer.setRenderTarget(null); if (this.camMoved || this.anims.size) { this.camMoved = false; this.projectHotspots(); } return; }
     // the plan drawing is flat ink on paper: no light, no tone, no shading in the corners
     if (this.planStyle) {
       const tm = this.renderer.toneMapping, ex = this.renderer.toneMappingExposure, ao = this.ao?.enabled, bl = this.glow?.enabled;
@@ -410,7 +429,7 @@ export class AtelierEngine {
       this.scene.background = bg; undo?.();
       this.renderer.toneMapping = tm; this.renderer.toneMappingExposure = ex;
       if (this.ao) { this.ao.enabled = ao; this.renderPass.enabled = !ao; } if (this.glow) this.glow.enabled = bl;
-    } else if (this.section && this.view !== "walk" && !this.busy) this.drawSection();
+    } else if (this.section && this.view !== "walk") this.drawSection();
     else this.composer.render();
     if (this.camMoved || this.anims.size) { this.camMoved = false; this.projectHotspots(); }
   }
@@ -1638,7 +1657,7 @@ export class AtelierEngine {
     this.camera.position.lerpVectors(tw.p0, tw.p1, k); this.controls.target.lerpVectors(tw.t0, tw.t1, k);
     this.camera.fov = tw.f0 + (tw.f1 - tw.f0) * k; this.camera.updateProjectionMatrix(); this.camera.lookAt(this.controls.target);
     this.request(true);
-    if (tw.t >= 1) this.tween = null;
+    if (tw.t >= 1) { this.tween = null; if (this.view === "walk") this.walker.clearView(this.camera.position.x, this.camera.position.z); }
   }
   home() { this.userMoved = false; this.frame(this.view === "walk" ? "3d" : this.view || "3d"); }
   // walk to a spot (from a tap on the plan or on the floor): on foot, round what is in the way
@@ -1646,7 +1665,8 @@ export class AtelierEngine {
     const room = this.floor?.rooms.find((r) => inside([x, y], r.pts)); if (!room) return false; this.kbActive = true; this.tween = null;
     this.touchMark(new THREE.Vector3(x, 0.012, y), null);
     if (this.walker.goTo(x, y)) return true;
-    // no way on foot (another part of the home): straight there
+    // another part of the home, with no door to it: straight there. A spot you can't stand in (inside a wall) is left alone
+    if (!this.walker.free(x, y)) return false;
     this.walker.stop(); const dir = new THREE.Vector3().subVectors(this.controls.target, this.camera.position), to = new THREE.Vector3(x, EYE, y);
     this.walkRoomId = room.id; this.walkRoom = room; this.tweenTo(to, to.clone().add(dir), this.camera.fov, 1.1); this.updateHot(); return true;
   }
@@ -1734,7 +1754,11 @@ export class AtelierEngine {
     }
   }
   // a door or window opened or closed by hand (only on this screen, nothing is saved)
-  swingOpening(g) { g.userData.handOpen = !g.userData.handOpen; this.animate(`o${g.userData.opening}`, this.swingTo(g, g.userData.handOpen)); }
+  swingOpening(g) {
+    // one that just opened for you as you came is closed by the first tap
+    const open = g.userData.handOpen || g.userData.passing; g.userData.handOpen = !open; g.userData.byHand = true; g.userData.passing = false;
+    this.animate(`o${g.userData.opening}`, this.swingTo(g, !open));
+  }
   pick(e) {
     const r = this.renderer.domElement.getBoundingClientRect();
     const v = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
@@ -1752,7 +1776,11 @@ export class AtelierEngine {
         const curtain = [...this.devices.values()].find((x) => x.window?.panels?.some((p) => p === h.object || p === h.object.parent));
         if (curtain) return { device: curtain.dv.id, point: h.point, normal: nn };
         if (byHand && (o.getObjectByName("sash") || o.getObjectByName("slideL"))) return { opening: o.userData.opening, group: o, point: h.point, normal: nn };
-        const rec = [...this.devices.values()].find((x) => x.door === o || x.window?.win === o); if (rec) return { device: rec.dv.id, point: h.point, normal: nn };
+        const rec = [...this.devices.values()].find((x) => x.door === o || x.window?.win === o);
+        // a door Home Assistant can move (a lock, a motor) is switched; one it only watches (a contact) opens by hand
+        const moves = rec && /^(lock|cover|switch)\./.test(rec.dv.entity || "");
+        if (byHand && rec?.door && !moves && o.getObjectByName("leaf")) return { opening: o.userData.opening, group: o, point: h.point, normal: nn };
+        if (rec) return { device: rec.dv.id, point: h.point, normal: nn };
         if (byHand && (o.getObjectByName("leaf") || o.getObjectByName("sash") || o.getObjectByName("slideL"))) return { opening: o.userData.opening, group: o, point: h.point, normal: nn };
         continue;
       }
@@ -1818,7 +1846,7 @@ export class AtelierEngine {
     this.userMoved = true; this.tweenTo(to.clone().add(dir.setLength(Math.max(3.2, len * 0.45))), to, this.camera.fov, 0.6);
   }
   breezeOn() {
-    if (this.quality !== "high" || this.lowRes || this.section || this.lineStyle || this.planStyle || this.photo?.active || this.plan?.settings?.breeze === false || (this._ft || 0) > 38 || (this._slowG || 0) > 12 || (this.scale || 1) < 0.95 || document.hidden) return false;
+    if (this.quality !== "high" || this.section || this.lineStyle || this.planStyle || this.photo?.active || this.plan?.settings?.breeze === false || (this._ft || 0) > 38 || (this._slowG || 0) > 12 || (this.scale || 1) < 0.95 || document.hidden) return false;
     if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return false;
     // how much each curtain moves: its window open, or a cooler running in the room
     const t = performance.now(); if (t - (this._airT || 0) > 1000) { this._airT = t; for (const r of this.devices.values()) if (r.window?.air) { const g = this.wallsG.children.find((c) => c.userData.opening === r.window.opening), open = g?.userData.handOpen || [...this.devices.values()].some((d) => d.opening === g && d.s?.open), ac = [...this.devices.values()].some((d) => d.kind === "ac" && d.air?.pts.visible && Math.hypot(d.dv.x - r.dv.x, d.dv.y - r.dv.y) < 5); r.window.air.cA.value = open ? 1.6 : ac ? 0.9 : 0.35; } }

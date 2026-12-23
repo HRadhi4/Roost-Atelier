@@ -69,7 +69,7 @@ Roost Atelier lights your home **once**, then never has to render it again.
 ### Easy to use
 - **Ceiling mode:** one button on the plan fades the furniture so only the lights remain. Lights line up with each other and with the middle of the room as you drag (guide lines show it), **Fill the room evenly** makes a grid (for example 3 × 4) in one tap, and you can type a light's exact distance from the walls.
 - **Real reflections:** glossy floors (tiles, marble, polished concrete, lacquered wood) reflect their own room; worked out once when the light changes, never every frame.
-- **Walk with the keys:** in Walk, W and S (or the up and down arrows) walk, A and D step sideways, the left and right arrows turn, Shift walks faster and the mouse wheel takes a step. You slide along walls and furniture, and doors open for you and close behind you. Tap a spot on the floor or on the plan and you walk there, round the furniture and through the doors.
+- **Walk with the keys:** in Walk, W and S (or the up and down arrows) walk, A and D step sideways, the left and right arrows turn, Shift walks faster and the mouse wheel takes a step. You go past furniture freely and slide along walls, and you always stay inside the home (and on its balconies and terraces). Doors open for you as you come near, and you can tap one to open or close it yourself. Tap a spot on the floor or on the plan and you walk there, round the furniture and through the doors.
 - **Type any size:** every slider also takes a typed number.
 - **See the piece you pick:** a small 3D model of the chosen furniture turns in the side panel and follows every change.
 
@@ -104,7 +104,7 @@ Roost Atelier lights your home **once**, then never has to render it again.
 - **Roost 3D Home**: the live 3D view on a dashboard.
 
 ### Smooth on tablets
-Tablets and phones never do the heavy work: they only show the light a computer has baked. The home is only redrawn when something changes. While you drag, it draws at lower sharpness and sharpens again when you let go. Quality adjusts to your device automatically, or you can choose it yourself. The dashboard card loads a 6 KB file; the 3D engine loads only when a card is on screen.
+Tablets and phones never do the heavy work: they only show the light a computer has baked. The home is only redrawn when something changes. The colours, light and sharpness stay the same while you move and when you stop; a slow screen settles on a sharpness it can keep up with. Quality adjusts to your device automatically, or you can choose it yourself. The dashboard card loads a 6 KB file; the 3D engine loads only when a card is on screen.
 
 ### Five languages
 English, Arabic, French, Spanish, Russian and Simplified Chinese. Pick one in Settings (or let it follow your Home Assistant language). In Arabic the whole layout switches to right-to-left.
