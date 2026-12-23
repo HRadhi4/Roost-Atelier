@@ -26,8 +26,8 @@ It works like a street-view tour of your home: tap a room to step in, drag to lo
 
 There is a second kind of picture, made for the **Roost Atelier Rooms** card: each room cut out like a little model, with lamps that really glow.
 
-1. In the 3D view, open **Section**.
-2. Press **Make room pictures** and wait until it says they are ready. It makes each room by day and in the evening, and one glow picture for every lamp.
+1. In the 3D view, open **Look** and press **Make pictures for my dashboard**.
+2. Pick **Real**, **Drawn** or **Pixel art**, press **Make the pictures** and wait until it says they are ready. It makes each room by day and in the evening, and one glow picture for every lamp.
 3. On your dashboard, press **Add card**, search for **Roost Atelier Rooms** and add it.
 
 <img src="../media/atelier-rooms.gif" width="360" alt="Roost Atelier Rooms: a room as a little model, its lamp glowing when switched on">

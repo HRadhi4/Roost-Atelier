@@ -10,23 +10,23 @@ const clean = (s) => String(s).replace(/[^A-Za-z0-9-]/g, "");
 const jpeg = (cv, q) => new Promise((r) => cv.toBlob(r, "image/jpeg", q));
 const frame = () => new Promise((r) => { const t = setTimeout(r, 60); requestAnimationFrame(() => { clearTimeout(t); r(); }); });
 
-export async function makeBoxPictures(engine, hass, planId, onProgress = () => {}, signal) {
+export async function makeBoxPictures(engine, hass, planId, onProgress = () => {}, signal, look = "real") {
   const e = engine, r = e.renderer, cam = e.camera, fi = e.floorIndex || 0;
   const rooms = e.floor.rooms.filter((x) => x.pts?.length > 2);
-  const was = { pos: cam.position.clone(), tgt: e.controls.target.clone(), fov: cam.fov, far: cam.far, aspect: cam.aspect, view: e.view, section: e.section, pret: e.pretends ? new Map(e.pretends) : null, vis: e.visible, hot: e.opts.hotspots, line: e.lineStyle };
+  const was = { pos: cam.position.clone(), tgt: e.controls.target.clone(), fov: cam.fov, far: cam.far, aspect: cam.aspect, view: e.view, section: e.section, pret: e.pretends ? new Map(e.pretends) : null, vis: e.visible, hot: e.opts.hotspots, line: e.lineStyle, art: e.art, room: e.boxRoom, whole: e.wholeBox };
   const cv = document.createElement("canvas"); cv.width = W; cv.height = H; const cx = cv.getContext("2d", { willReadFrequently: true });
   const put = async (key, blob, meta) => {
     const body = meta ? await withCamera(blob, meta) : blob;
     const res = await hass.fetchWithAuth(`/api/roost_atelier/photo/${clean(planId)}_${fi}_${key}`, { method: "POST", body });
     if (!res.ok) throw new Error("save " + res.status);
   };
-  const shot = (opt) => { e.settleLights(); e.dollWalls(); r.shadowMap.needsUpdate = true; if (e.baked) e.bakeMgr.mix?.(r); e.drawSection(opt); cx.drawImage(r.domElement, 0, 0, W, H); return cx.getImageData(0, 0, W, H); };
+  const shot = (opt) => { e.settleLights(); e.dollWalls(); r.shadowMap.needsUpdate = true; if (e.baked) e.bakeMgr.mix?.(r); e.drawSection(opt); if (e.art) e.repaint(!!opt.evening); cx.drawImage(r.domElement, 0, 0, W, H); return cx.getImageData(0, 0, W, H); };
   const lights = [...e.devices.values()].filter((d) => d.kind === "light");
   const setAll = (on) => { for (const d of lights) if (e.isOn(d.dv.id) !== on) e.pretend(d.dv.id, on); };
   let done = 0; const total = rooms.length;
   // every lamp is switched by this page while the pictures are made (a lamp that is really on must not be in every picture)
   let real = e.states; e.states = {}; e.setStates = (st) => { real = st || {}; };
-  e.setVisible(false); e.busy = true; e.lineStyle = false; e._instant = true;
+  e.setVisible(false); e.busy = true; e.lineStyle = false; e.art = look === "story" || look === "pixel" ? look : null; e._instant = true;
   try {
     r.setPixelRatio(1); r.setSize(W, H, false); e.composer.setPixelRatio(1); e.composer.setSize(W, H); cam.aspect = W / H; cam.updateProjectionMatrix();
     for (const room of rooms) {
@@ -100,13 +100,13 @@ export async function makeBoxPictures(engine, hass, planId, onProgress = () => {
         const dev = devices.find((x) => x.id === d.dv.id);
         if (sum / (W * H) > 0.15 && dev) { cx.putImageData(on, 0, 0); await put(`boxl-${clean(room.id)}-${n}`, await jpeg(cv, 0.82)); dev.glow = n++; onProgress({ f: done / total, room: room.name, preview: cv }); await frame(); }
       }
-      const meta = { box: 2, w: W, h: H, room: room.id, name: room.name, glows: n, devices, floor };
+      const meta = { box: 2, w: W, h: H, room: room.id, name: room.name, glows: n, devices, floor, look };
       await put(`box-${clean(room.id)}`, dayB, meta); await put(`boxe-${clean(room.id)}`, eveB);
       done++; onProgress({ f: done / total, room: room.name, preview: cv }); await frame();
     }
   } finally {
-    delete e.setStates; e.states = real; e._instant = false; e.pretends = was.pret; e.lineStyle = was.line; e.updateDevices(false);
-    e.view = was.view; e.setSection(was.section || null); cam.aspect = was.aspect; cam.fov = was.fov; cam.far = was.far; cam.position.copy(was.pos); e.controls.target.copy(was.tgt); cam.lookAt(was.tgt); cam.updateProjectionMatrix();
+    delete e.setStates; e.states = real; e._instant = false; e.pretends = was.pret; e.lineStyle = was.line; e.art = was.art; e.updateDevices(false);
+    e.view = was.view; e.setSection(was.section || null); e.boxRoom = was.room; e.wholeBox = was.whole; cam.aspect = was.aspect; cam.fov = was.fov; cam.far = was.far; cam.position.copy(was.pos); e.controls.target.copy(was.tgt); cam.lookAt(was.tgt); cam.updateProjectionMatrix();
     e.busy = false; e.applyWalls(); e.resize(); if (was.vis) e.setVisible(true); e.request(true);
   }
   return done;

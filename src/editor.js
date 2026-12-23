@@ -47,6 +47,10 @@ const TOOLS = [
   ["measure", "mdi:tape-measure", "Measure"], ["note", "mdi:note-text-outline", "Note"],
   ["import", "mdi:file-image-plus-outline", "Import"], ["check", "mdi:check-decagram-outline", "Check the home", "Check"],
 ];
+// what the left bar shows: the five steps of making a home, and the tools needed now and then behind "More"
+const OPENS = ["door", "window", "slider", "arch", "opening"], EXTRA = ["stairs", "check", "import", "measure", "note"];
+const RAIL = [["select", null], ["room", null], ["door", "Doors"], ["furniture", null], ["devices", null], ["more", null]];
+const SAY = { door: "Opens on hinges", window: "In the wall, with glass", slider: "Glass doors to a balcony", arch: "A round-topped way through", opening: "A gap with no door", stairs: "Join two floors", check: "Finds what is missing or in the way", import: "Start from a photo, PDF or CAD file", measure: "How far is it from here to there", note: "Write on the plan" };
 // pieces that stand with their back to a wall, which can be made to fit it exactly
 const BACKED = new Set(["fitted_wardrobe", "tv_wall", "wardrobe", "kitchen_base", "kitchen_sink", "tall_cabinet", "tv_unit", "sideboard", "bookshelf", "console", "shoe_cabinet", "dresser", "desk", "cube_shelf", "display_cabinet", "vanity"]);
 const thumbs = new Map();
@@ -82,6 +86,9 @@ nav{grid-row:2;display:flex;flex-direction:column;gap:6px;padding:10px 8px;borde
 nav button{width:auto;min-width:60px;max-width:74px;min-height:52px;height:auto;padding:6px 2px 5px;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;flex:none}
 nav button span{font-size:10px;line-height:1.1;font-weight:600;text-align:center;overflow-wrap:break-word;max-width:100%;color:var(--muted)}
 nav button.on span{color:inherit}
+.tools{display:flex;flex-direction:column;gap:6px}
+.tools button{width:100%;height:auto;min-height:52px;padding:8px 12px;justify-content:flex-start;gap:12px;text-align:start;border-radius:14px}
+.tools ra-icon{--mdc-icon-size:22px;flex:none}.tools span{flex:1;min-width:0;font-weight:600;white-space:normal}.tools small{display:block;font-weight:500;font-size:11px;color:var(--muted);margin-top:2px}.tools button.on small{color:inherit;opacity:.85}
 nav .sep{height:1px;background:var(--border);margin:4px 6px}
 main{grid-row:2;display:grid;grid-template-columns:1.2fr 1fr;min-width:0;min-height:0}
 .plan{position:relative;overflow:hidden;touch-action:none;background:var(--bg)}
@@ -214,6 +221,8 @@ aside details.more>*:not(summary){margin-top:12px}
  main{min-width:0}
  .ed:not(.sheet) aside{display:none}
  nav{grid-row:4;flex-direction:row;border:0;border-top:1px solid var(--border);padding:6px 8px;overflow-x:auto;gap:4px}
+ .tools{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+ .tools button{flex-direction:column;justify-content:center;gap:4px;padding:8px 2px;text-align:center;min-height:60px}.tools span{flex:none;font-size:11px}.tools small{display:none}
  nav button{min-height:58px}
  nav .sep{width:1px;height:auto;margin:6px 4px}
  main{grid-row:2;grid-template-columns:1fr}
@@ -356,7 +365,7 @@ export class AtelierEditor {
       ["[data-t=furniture]", "mdi:sofa-outline", "Furnish it", "Find a piece by name or open a group, then drag it in. Arrow keys move what you picked a little (Shift for 1 cm)."],
       ["[data-t=devices]", "mdi:lightbulb-group-outline", "Put in your devices", "Drag lights, AC, curtains and more to where they really are, then pick their Home Assistant device."],
       ['[data-a="test"]', "mdi:gesture-tap-button", "Try it", "Tap Try it, then tap your devices to switch them and see the light change."],
-      ['[data-a="settings"]', "mdi:tune-variant", "Make the dashboard pictures", "Open Settings and make the dashboard pictures for the Roost Home Tour card."],
+      ['[data-a="settings"]', "mdi:tune-variant", "Make the dashboard pictures", "Open Settings and press Make the pictures. Then add the Roost Atelier Rooms card to your dashboard."],
     ];
     this.root.querySelector(".guide")?.remove(); this.ed.classList.remove("guiding"); this.root.querySelectorAll(".pulse").forEach((b) => b.classList.remove("pulse"));
     if (i < 0 || i >= steps.length) { try { localStorage.setItem("roost-atelier-guided", "1"); } catch { /* fine */ } return; }
@@ -615,9 +624,12 @@ export class AtelierEditor {
   drawNav() {
     const nav = this.root.querySelector("nav");
     // each tool shows its name under the icon, so it can be found on a phone or tablet too (no pointer to rest on it)
-    nav.innerHTML = TOOLS.map(([k, i, l, short], n) => `${n === 7 || n === 9 || n === 11 ? '<div class="sep"></div>' : ""}<button data-t="${k}" class="${this.tool === k ? "on" : ""}" title="${t(l)}"><ra-icon icon="${i}"></ra-icon><span>${t(short || l)}</span></button>`).join("");
+    nav.innerHTML = RAIL.map(([k, name]) => { const T = TOOLS.find((x) => x[0] === k) || [k, "mdi:dots-horizontal", "More"], on = this.tool === k || (k === "door" && OPENS.includes(this.tool)) || (k === "more" && EXTRA.includes(this.tool)); return `${k === "more" ? '<div class="sep"></div>' : ""}<button data-t="${k}" class="${on ? "on" : ""}" title="${t(name || T[2])}"><ra-icon icon="${T[1]}"></ra-icon><span>${t(name || T[3] || T[2])}</span></button>`; }).join("");
     nav.querySelectorAll("button").forEach((b) => (b.onclick = () => this.setTool(b.dataset.t)));
   }
+  // tools as a list of rows: a picture, the name and what it is for
+  toolList(keys) { return `<div class="tools">${keys.map((k) => { const T = TOOLS.find((x) => x[0] === k); return `<button data-tool="${k}" class="${this.tool === k ? "on" : ""}"><ra-icon icon="${T[1]}"></ra-icon><span>${t(T[2])}<small>${t(SAY[k])}</small></span></button>`; }).join("")}</div>`; }
+  bindTools(a) { a.querySelectorAll("[data-tool]").forEach((b) => (b.onclick = () => this.setTool(b.dataset.tool))); }
   setTool(k) { if (k !== "room") { this.line = null; this.refMode = ""; this.refCal = []; } this.tool = k; if (k !== "select") this.sel = null; if (k !== "stairs") this.stairPick = null; else this.stairPick ||= { step: 0, from: this.fi }; this.drawNav(); this.draw(); this.inspector(); }
 
   // trying the home out: tapping a device switches it (for real, or just here when it has no working entity);
@@ -1255,6 +1267,7 @@ export class AtelierEditor {
     // on narrow screens the panel is a sheet that opens only for a selection, a tool or the settings
     this.ed.classList.toggle("sheet", !!obj || this.tool !== "select" || mode === "settings");
     requestAnimationFrame(() => this.view?.engine.resize());
+    if (this.tool === "more") { a.innerHTML = `<h2><ra-icon icon="mdi:dots-horizontal"></ra-icon>${t("More tools")}</h2>${this.toolList(EXTRA)}`; this.bindTools(a); return; }
     if (this.tool === "furniture") return this.library();
     if (this.tool === "devices") return this.deviceLibrary();
     if (this.tool === "import") return this.importPanel();
@@ -1267,7 +1280,7 @@ export class AtelierEditor {
     if (this.tool === "measure") return this.measurePanel(a);
     if (this.tool === "note") { a.innerHTML = `<h2><ra-icon icon="mdi:note-text-outline"></ra-icon>${t("Note")}</h2><p class="tip">${t("Tap the plan where the note goes. Notes print with the plan.")}</p>`; return; }
     if (this.tool === "room") return this.roomToolPanel(a);
-    if (["door", "window", "slider", "arch", "opening"].includes(this.tool)) { a.innerHTML = `<h2>${t(TOOLS.find((x) => x[0] === this.tool)[2])}</h2><p class="tip">${t(this.tool === "opening" ? "Tap a wall to open part of it, floor to ceiling." : "Tap a wall to add it.")}</p>`; return; }
+    if (OPENS.includes(this.tool)) { a.innerHTML = `<h2>${t("Doors and windows")}</h2><p class="tip">${t(this.tool === "opening" ? "Tap a wall to open part of it, floor to ceiling." : "Pick one, then tap a wall to add it.")}</p>${this.toolList(OPENS)}`; this.bindTools(a); return; }
     if (!obj) return this.homePanel(mode === "settings");
     if (s.t === "multi") return this.multiPanel();
     const head = (icon, title) => `<div class="row between"><h2><ra-icon icon="${icon}"></ra-icon>${esc(title)}</h2><button data-close title="${t("Close")}"><ra-icon icon="mdi:close"></ra-icon></button></div>`;
@@ -1652,12 +1665,13 @@ export class AtelierEditor {
     const total = f.rooms.filter((r) => !ROOM_TYPES[r.type]?.outdoor).reduce((s, r) => s + Math.abs(area(r.pts)), 0);
     a.innerHTML = `<h2><ra-icon icon="mdi:home-outline"></ra-icon>${esc(p.name)}</h2>
       <div class="card"><div class="row between"><span class="tip">${t("Rooms")}</span><b>${f.rooms.length}</b></div><div class="row between"><span class="tip">m²</span><b>${round(total, 1)}</b></div><div class="row between"><span class="tip">${t("Furniture")}</span><b>${f.items.length}</b></div><div class="row between"><span class="tip">${t("Devices")}</span><b>${f.devices.length}</b></div></div>
-      <div class="field"><h3>${t("Dashboard pictures")}</h3><p class="tip">${t("Pictures of the whole floor and every room in 360°, for the Roost Home Tour card in Roost Cards. Make them again after changing the home. Made on this computer; it takes a few minutes per room.")}</p><div class="row"><button class="primary" data-publish ${this.view.engine.baked ? "" : "disabled"}><ra-icon icon="mdi:image-multiple-outline"></ra-icon>${t("Make dashboard pictures")}</button><button data-preview><ra-icon icon="mdi:eye-outline"></ra-icon>${t("Preview")}</button></div>${this.view.engine.baked ? "" : `<span class="tip">${t("Waiting for the light to be ready")}</span>`}<div class="shots" data-panos></div></div>
+      <div class="field"><h3>${t("Pictures for my dashboard")}</h3><p class="tip">${t("Every room as a small model, real, drawn or pixel art. Ready in a minute or two.")}</p><div class="row"><button class="primary" data-boxpics><ra-icon icon="mdi:image-multiple-outline"></ra-icon>${t("Make the pictures")}</button></div></div>
+      <div class="field"><h3>${t("360° tour of the home")}</h3><p class="tip">${t("Pictures of the whole floor and every room in 360°, for the Roost Home Tour card in Roost Cards. Make them again after changing the home. Made on this computer; it takes a few minutes per room.")}</p><div class="row"><button class="primary" data-publish ${this.view.engine.baked ? "" : "disabled"}><ra-icon icon="mdi:image-multiple-outline"></ra-icon>${t("Make dashboard pictures")}</button><button data-preview><ra-icon icon="mdi:eye-outline"></ra-icon>${t("Preview")}</button></div>${this.view.engine.baked ? "" : `<span class="tip">${t("Waiting for the light to be ready")}</span>`}<div class="shots" data-panos></div></div>
       <div class="field"><h3>${t("Name")}</h3><input type="text" data-name value="${esc(p.name)}"></div>
       <div class="field"><h3>${t("Walls")}</h3><div class="seg"><button data-walls="cut" class="${st.walls !== "full" ? "on" : ""}">${t("Cut walls")}</button><button data-walls="full" class="${st.walls === "full" ? "on" : ""}">${t("Full walls")}</button></div></div>
       <div class="field"><h3>${t("Time of day")}</h3><div class="chips">${[["", "Now"], ["morning", "Morning"], ["noon", "Noon"], ["golden", "Golden hour"], ["night", "Night"]].map(([k, l]) => `<button data-time="${k}" class="${(st.time || "") === k ? "on" : ""}">${t(l)}</button>`).join("")}</div><p class="tip">${t("While you design, the 3D view shows the home by day. Try it, the dashboard and the pictures follow this choice.")}</p></div>
       <div class="field"><h3>${t("Devices from Home Assistant")}</h3><p class="tip">${t("Each device goes into the room with the same name as its area in Home Assistant. New ones are placed by themselves.")}</p><div class="row"><button class="primary" data-ha-place><ra-icon icon="mdi:home-import-outline"></ra-icon>${t("Place them now")}</button></div><div data-ha-areas></div></div>
-      ${(st.views || []).length ? `<div class="field"><h3>${t("Saved views")}</h3><p class="tip">${t("Open them from Section on the dashboard. The 3D Home card can start on one.")}</p>${st.views.map((v, i) => `<div class="row between"><span>${esc(v.name)}</span><span class="row"><button data-goview="${i}" title="${t("Show")}"><ra-icon icon="mdi:eye-outline"></ra-icon></button><button data-delview="${i}" title="${t("Delete")}"><ra-icon icon="mdi:delete-outline"></ra-icon></button></span></div>`).join("")}</div>` : ""}
+      ${(st.views || []).length ? `<div class="field"><h3>${t("Saved views")}</h3><p class="tip">${t("Open them from Rooms on the dashboard. The 3D Home card can start on one.")}</p>${st.views.map((v, i) => `<div class="row between"><span>${esc(v.name)}</span><span class="row"><button data-goview="${i}" title="${t("Show")}"><ra-icon icon="mdi:eye-outline"></ra-icon></button><button data-delview="${i}" title="${t("Delete")}"><ra-icon icon="mdi:delete-outline"></ra-icon></button></span></div>`).join("")}</div>` : ""}
       <details class="more" ${this._moreOpen ? "open" : ""}><summary><ra-icon icon="mdi:tune-variant"></ra-icon>${t("More settings")}</summary>
       ${p.floors.length > 1 ? `<div class="row"><button data-levels class="${st.levels ? "on" : ""}"><ra-icon icon="mdi:layers-outline"></ra-icon>${t("Show the levels below in 3D")}</button></div>` : ""}
       <label class="sl"><span>${t("Height")}</span><b data-out="fh">${f.height} m</b><input type="range" data-fh min="2.4" max="4.5" step="0.05" value="${f.height}"></label>
@@ -1686,6 +1700,7 @@ export class AtelierEditor {
     this.drawAreas(a.querySelector("[data-ha-areas]"));
     a.querySelector("[data-ha-place]")?.addEventListener("click", () => { this.placeFromHA(false); this.drawAreas(a.querySelector("[data-ha-areas]")); });
     this.drawPanos(a.querySelector("[data-panos]"));
+    a.querySelector("[data-boxpics]").onclick = () => this.view.makeBoxPictures();
     a.querySelector("[data-publish]")?.addEventListener("click", () => this.photographer.publish());
     a.querySelector("[data-preview]")?.addEventListener("click", () => this.showPano(null, null));
     const set = (fn, rebuild = true) => { this.snapshot(); fn(); this.changed(rebuild); };

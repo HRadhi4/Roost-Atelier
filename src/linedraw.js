@@ -3,7 +3,7 @@
 // faces and how far away it is), the lines are found where that changes, and the glow is added on top.
 import * as THREE from "three";
 
-const GEO = new THREE.ShaderMaterial({
+export const GEO = new THREE.ShaderMaterial({
   side: THREE.DoubleSide, clipping: true, uniforms: { zOff: { value: 0 } },
   vertexShader: `
     #include <common>
@@ -27,6 +27,16 @@ const GEO = new THREE.ShaderMaterial({
     }`,
 });
 const quad = (frag, uniforms) => new THREE.ShaderMaterial({ uniforms, depthTest: false, depthWrite: false, vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }", fragmentShader: frag });
+
+// the shapes of the scene into a hidden picture; what is cut at waist height (doors and windows of a low wall) is cut here too
+const CUTGEO = new Map();
+export function shapes(e, target) {
+  const r = e.renderer, back = [], cut = (planes) => { const k = planes[0]; let m = CUTGEO.get(k); if (!m) { m = GEO.clone(); m.uniforms = GEO.uniforms; m.clippingPlanes = [k]; if (CUTGEO.size > 8) CUTGEO.clear(); CUTGEO.set(k, m); } return m; };
+  GEO.uniforms.zOff.value = e.camera.position.distanceTo(e.controls?.target || new THREE.Vector3());
+  e.scene.traverse((o) => { if (!o.isMesh) return; back.push([o, o.material]); const one = (m) => (m?.clippingPlanes?.length ? cut(m.clippingPlanes) : GEO); o.material = Array.isArray(o.material) ? o.material.map(one) : one(o.material); });
+  r.setClearColor(0x000000, 500); e.scene.overrideMaterial = null; r.setRenderTarget(target); r.clear(); r.render(e.scene, e.camera);
+  for (const [o, m] of back) o.material = m;
+}
 
 export class LineStyle {
   constructor(engine) {
@@ -97,7 +107,7 @@ export class LineStyle {
     const bg = e.scene.background, cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha(), tm = r.toneMapping;
     e.scene.background = null; r.toneMapping = THREE.NoToneMapping;
     // 1. the shapes
-    GEO.uniforms.zOff.value = e.camera.position.distanceTo(e.controls?.target || new THREE.Vector3()); r.setClearColor(0x000000, 500); e.scene.overrideMaterial = GEO; r.setRenderTarget(this.rtG); r.clear(); r.render(e.scene, e.camera);
+    shapes(e, this.rtG);
     // 2. what glows: lamps that are on (their shades and bulbs), and the tops of the walls of a room whose ceiling
     // light is on
     const back = [], put = (o, m) => { back.push([o, o.material]); o.material = m; };

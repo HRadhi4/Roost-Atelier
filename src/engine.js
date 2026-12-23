@@ -1,6 +1,7 @@
 // The 3D home: builds the model from the plan, lights it like the real thing, and keeps it smooth.
 // It only draws when something changes (or moves), lowers its sharpness while you drag, and can refine
 // into a photo-real image when left alone (photo mode).
+import { DrawnStyle } from "./drawn.js";
 import { LineStyle } from "./linedraw.js";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -143,6 +144,20 @@ for (const k of ["normal_pars_vertex", "normal_pars_fragment"]) THREE.ShaderChun
 // the garden's own sunlight: the house's light is stored (baked), the garden's is drawn live and kept in balance
 // with the rooms (outdoors is far brighter than indoors, so it is toned down like a good photo of a house)
 const BREEZE = { bT: { value: 0 }, bK: { value: 1 } };
+// a tree's crown out of many small leaves in one mesh: `at` puts each leaf somewhere and says which way it faces
+function leafCrown(rnd, count, size, at) {
+  const P = [], N = [], C = [], v = new THREE.Vector3(), n = new THREE.Vector3(), u = new THREE.Vector3(), w = new THREE.Vector3();
+  for (let i = 0; i < count; i++) {
+    n.set(...at(v)).normalize(); u.set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).cross(n).normalize(); w.copy(n).cross(u).addScaledVector(n, rnd() - 0.5).normalize();
+    const a = size * (0.7 + rnd() * 0.8), b = a * 0.55, c = 0.55 + rnd() * 0.6;
+    // a pointed leaf shape: two triangles joined along the middle
+    const tip = v.clone().addScaledVector(w, a), end = v.clone().addScaledVector(w, -a), l = v.clone().addScaledVector(u, b), r = v.clone().addScaledVector(u, -b);
+    for (const p of [end, r, tip, end, tip, l]) { P.push(p.x, p.y, p.z); N.push(n.x, n.y * 0.8 + 0.3, n.z); C.push(c, c * 1.02, c * 0.92); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(N, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(C, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array(count * 12), 2));
+  return g;
+}
+const LEAFM = new Map(), leafM = (m) => { if (!LEAFM.has(m)) { const c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = () => (m.customProgramCacheKey?.() || "") + "leaf"; c.vertexColors = true; c.side = THREE.DoubleSide; LEAFM.set(m, c); if (LEAFM.size > 12) LEAFM.delete(LEAFM.keys().next().value); } return LEAFM.get(m); };
 // what the wind moves: amount grows from where it is fixed (the ground, a branch) to its free end
 function inBreeze(sh, move) { Object.assign(sh.uniforms, BREEZE); sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float bT; uniform float bK;").replace("#include <begin_vertex>", `#include <begin_vertex>\n{ ${move} }`); }
 const SWAY = {
@@ -282,7 +297,7 @@ export class AtelierEngine {
 
     this.root = new THREE.Group(); this.scene.add(this.root);
     this.cutPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), CUT);
-    this.twoWalls = this.twoWallsPref();
+    this.twoPref = this.twoWallsPref();
     this.devices = new Map(); this.anims = new Set(); this.hot = [];
     this.states = {}; this.dirty = true; this.shadowsDirty = true; this.alive = true; this.visible = true;
     this.listeners = {};
@@ -429,10 +444,13 @@ export class AtelierEngine {
       this.scene.background = bg; undo?.();
       this.renderer.toneMapping = tm; this.renderer.toneMappingExposure = ex;
       if (this.ao) { this.ao.enabled = ao; this.renderPass.enabled = !ao; } if (this.glow) this.glow.enabled = bl;
-    } else if (this.section && this.view !== "walk") this.drawSection();
+    } else if (this.section && this.view !== "walk") { this.drawSection(); if (this.art) this.repaint(); }
     else this.composer.render();
     if (this.camMoved || this.anims.size) { this.camMoved = false; this.projectHotspots(); }
   }
+  // the drawn looks: the finished picture is painted over as an illustration or as pixel art
+  repaint(evening = this.lampsOn()) { (this.drawnArt ||= new DrawnStyle(this)).apply(this.art, evening); }
+  lampsOn() { for (const rec of this.devices.values()) if (rec.kind === "light" && rec.light?.intensity > 0) return true; return false; }
   // a cut-out part of the home, drawn like a lit model on a plain backdrop
   drawSection(opt = {}) {
       // the model stands on a plain soft backdrop, with the ground left out
@@ -447,7 +465,7 @@ export class AtelierEngine {
       // with lamps on the daylight steps back (like early evening), so their warm pools show on the walls
       let anyOn = false; for (const rec of this.devices.values()) if (rec.kind === "light" && rec.light?.intensity > 0) { anyOn = true; break; }
       const dk = opt.evening != null ? (opt.evening ? 0.5 : 0.85) : anyOn ? 0.5 : 0.85;
-      r.toneMappingExposure = ex * 0.66; this.scene.environmentIntensity = ei * dk; this.sun.intensity = si * dk; this.hemi.intensity = hi * dk;
+      r.toneMappingExposure = ex * (this.art ? 0.86 : 0.66); this.scene.environmentIntensity = ei * dk; this.sun.intensity = si * dk; this.hemi.intensity = hi * dk;
       if (bloom) { bloom.enabled = true; bloom.threshold = 2.2; bloom.strength = 0.5; bloom.radius = 0.55; }
       const gl = this.glow?.enabled; if (this.glow) this.glow.enabled = false;
       if (this.ao) { this.ao.configuration.intensity = 3.4; this.ao.configuration.gammaCorrection = true; } // (the model keeps its own soft, light finish)
@@ -455,13 +473,16 @@ export class AtelierEngine {
       const lamps = [];
       for (const rec of this.devices.values()) {
         if (rec.kind !== "light" || !rec.light || !(rec.light.intensity > 0)) continue;
-        lamps.push([rec.light, rec.light.intensity, null]); rec.light.intensity *= 7; lamps.push([rec.light, rec.light.distance, 'd']); rec.light.distance = 5; lamps.push([rec.light, rec.light.color.getHex(), 'c']); rec.light.color.lerp(new THREE.Color('#FFB45A'), 0.55);
+        lamps.push([rec.light, rec.light.intensity, null]); rec.light.intensity *= this.art ? 2.2 : 5; lamps.push([rec.light, rec.light.distance, 'd']); rec.light.distance = 5; lamps.push([rec.light, rec.light.color.getHex(), 'c']); rec.light.color.lerp(new THREE.Color('#FFB45A'), 0.55);
         rec.obj?.traverse((o) => { if (o.name === "glow" && o.material?.emissiveIntensity > 0) { lamps.push([null, o.material.emissiveIntensity, o.material]); o.material.emissiveIntensity = Math.max(o.material.emissiveIntensity, 6); } });
       }
       // the cut tops of the walls are light, like card
       const caps = []; this._capM ||= new THREE.MeshStandardMaterial({ color: "#E9E4DA", roughness: 0.9 });
       this.wallsG.traverse((o) => { if (o.isMesh && o.userData.wall && Array.isArray(o.material) && o.material[2] && o.material[2] !== this._capM) { caps.push([o, o.material[2]]); o.material[2] = this._capM; } });
+      // a shiny floor would show each lamp as a white blot from this far away
+      const shine = new Map(); this.rooms.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m && m.roughness < 0.75 && !shine.has(m)) { shine.set(m, m.roughness); m.roughness = 0.75; } });
       this.composer.render();
+      for (const [m, v] of shine) m.roughness = v;
       for (const [o, m] of caps) o.material[2] = m;
       for (const [l, v, m] of lamps.reverse()) { if (m === 'd') l.distance = v; else if (m === 'c') l.color.setHex(v); else if (l) l.intensity = v; else m.emissiveIntensity = v; }
       if (bloom) [bloom.enabled, bloom.threshold, bloom.strength, bloom.radius] = bs; if (this.glow) this.glow.enabled = gl; if (this.ao) { this.ao.configuration.intensity = aoI; this.ao.configuration.gammaCorrection = false; }
@@ -726,7 +747,7 @@ export class AtelierEngine {
     const skirt = r.skirt || (/bath|toilet|wc|kitchen|laundry/i.test(r.type || "") ? "floor" : "#FCFBF8");
     if (skirt !== "none") {
       const sm = skirt === "floor" ? floorMaterial(r.floor || ROOM_TYPES[r.type]?.floor || "oak") : skirt.startsWith("wood:") ? wood(skirt.slice(5)) : solid(skirt, { rough: 0.45, clear: 0.2 }), sh = r.skirtH || (r.skirt ? 0.1 : 0.08);
-      for (const [p, q] of edges) for (const [a, b, o] of free(p, q, false)) if (!o) { const m = strip(p, q, a, b, 0, sh, 0.014, sm, this.rooms); if (m) bevelTop(m.geometry, sh, 0.007); }
+      for (const [p, q] of edges) for (const [a, b, o] of free(p, q, false)) if (!o) { const m = strip(p, q, a, b, 0, sh, 0.014, sm, this.rooms); if (m) { m.userData.skirt = true; bevelTop(m.geometry, sh, 0.007); } }
     }
     // a feature wall built in front of the wall: wood slats or classic moulded panels, round windows and doors
     const wallG = new THREE.Group(); let mats = null;
@@ -881,12 +902,14 @@ export class AtelierEngine {
       const t = new THREE.Group(); t.position.set(x, y, z); t.rotation.y = rnd() * 6;
       if (placed.length % 3 === 0) {
         // a cypress: tall and narrow
-        const h = 4.5 + rnd() * 2.5, c = new THREE.Mesh(new THREE.ConeGeometry(0.55, h, 10), dark); c.position.y = h / 2 + 0.3; c.scale.set(1, 1, 1); t.add(c);
+        const h = 4.5 + rnd() * 2.5, c = new THREE.Mesh(leafCrown(rnd, 620, 0.2, (v) => { const k = rnd(), a = rnd() * 6.283, w = (0.16 + 0.44 * Math.sin(Math.PI * Math.pow(1 - k, 0.62))) * (0.72 + rnd() * 0.34); v.set(Math.cos(a) * w, 0.3 + k * h, Math.sin(a) * w); return [v.x, 0.5, v.z]; }), leafM(dark)); t.add(c);
         const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.5, 6), bark); tr.position.y = 0.25; t.add(tr);
       } else {
         // an olive tree: a crooked trunk and a soft round crown of leaf clumps
         const h = 2.2 + rnd() * 1.2, tr = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.2, h, 7), bark); tr.position.y = h / 2; tr.rotation.z = (rnd() - 0.5) * 0.25; t.add(tr);
-        for (let k = 0; k < 7; k++) { const r = 0.7 + rnd() * 0.6, l = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), leaves); l.position.set((rnd() - 0.5) * 2.2, h + (rnd() - 0.3) * 0.9, (rnd() - 0.5) * 2.2); l.scale.y = 0.7; t.add(l); }
+        const puffs = Array.from({ length: 7 }, () => [(rnd() - 0.5) * 2.2, h + 0.35 + (rnd() - 0.3) * 0.9, (rnd() - 0.5) * 2.2, 0.6 + rnd() * 0.5]);
+        for (const [px2, py, pz2] of puffs.slice(0, 4)) { const from = new THREE.Vector3(0, h * 0.82, 0), to = new THREE.Vector3(px2 * 0.8, py, pz2 * 0.8), L = from.distanceTo(to), br = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.07, L, 5), bark); br.position.copy(from).lerp(to, 0.5); br.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.sub(from).normalize()); t.add(br); }
+        t.add(new THREE.Mesh(leafCrown(rnd, 900, 0.17, (v) => { const q = puffs[Math.floor(rnd() * puffs.length)], a = rnd() * 6.283, z = rnd() * 2 - 1, s = Math.sqrt(1 - z * z), R = q[3] * (0.65 + rnd() * 0.4), n = [Math.cos(a) * s, z, Math.sin(a) * s]; v.set(q[0] + n[0] * R, q[1] + n[1] * R * 0.75, q[2] + n[2] * R); return n; }), leafM(leaves)));
       }
       t.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
       // a soft shadow on the grass under the crown
@@ -928,9 +951,11 @@ export class AtelierEngine {
     const lit = (m) => { if (!mats.has(m)) { const c = gardenLit(m.clone(), false, m.alphaTest > 0 ? "tree" : null); c.userData.shared = true; mats.set(m, c); } return mats.get(m); };
     const mark = (o) => o.traverse((x) => { x.userData.noBake = true; x.userData.exterior = true; });
     const trees = g.children.filter((c) => c.userData.tree);
+    // the simple stand-ins only show if the real trees can't be loaded
+    for (const t of trees) t.visible = false; this.shadowsDirty = true;
     await Promise.all([
       ...trees.map(async (t) => {
-        const m = await modelCopy(t.userData.tree, t.userData.h, { materials: lit }); if (!m || !g.parent) return;
+        const m = await modelCopy(t.userData.tree, t.userData.h, { materials: lit }).catch(() => null); t.visible = true; if (!m || !g.parent) return;
         for (const c of [...t.children]) if (c.geometry?.type !== "CircleGeometry") { t.remove(c); c.geometry?.dispose(); }
         mark(m); t.add(m);
       }),
@@ -1003,8 +1028,14 @@ export class AtelierEngine {
     }
     if (this._sb && this._sb.visible !== on) { this._sb.visible = on; this.shadowsDirty = true; }
   }
+  hangs(g) {
+    if (this.opts.editing || !g.userData.item) return false; if (g.userData.hangs != null) return g.userData.hangs;
+    const it = this.floor?.items.find((i) => i.id === g.userData.item), bx = new THREE.Box3().setFromObject(g);
+    return (g.userData.hangs = !!it && dims(it).mount === "wall" && bx.min.y > 0.75);
+  }
   applyWalls() {
     // what "Two walls only" took away comes back; the room view takes it away again if it is still on
+    this.rooms?.traverse((o) => { if (o.userData.skirt) o.visible = true; });
     this.root?.getObjectByName("dollBase")?.removeFromParent(); this._doll = null;
     for (const g of this.wallsG?.children || []) if (g.userData.dollHid) { g.visible = true; g.userData.dollHid = false; }
     for (const d of this.devices?.values() || []) if (d.obj?.userData.dollHid) { d.obj.visible = true; d.obj.userData.dollHid = false; }
@@ -1022,11 +1053,14 @@ export class AtelierEngine {
       if (o.userData.cuttable) for (const m of [].concat(o.material)) m.clippingPlanes = mode === "cut" ? [this.cutPlane] : null;
     });
     this.ceilings.visible = this.view === "walk";
+    for (const d of this.devices?.values() || []) if (d.obj && d.kind === "light" && /cove/.test(d.dv.style || "")) d.obj.visible = this.view === "walk"; // its strip lies on the ceiling
     // the ceiling is the roof here: low evening sun must not slip in over the tops of the walls
     this.ceilings.traverse((o) => { if (o.isMesh && !o.userData.noBake) o.castShadow = true; });
     this.sunBlockers(this.view !== "walk");
     for (const g of this.items?.children || []) {
       if (g.userData.overhead) g.visible = this.view === "walk" || mode !== "cut";
+      // a picture, a mirror or a wall cabinet goes with the wall it hangs on: it never floats over a wall that is cut low
+      else if (this.hangs(g)) g.visible = this.view === "walk" || mode !== "cut";
       g.traverse((o) => { if (o.isMesh && o.userData.cuttable) o.material.clippingPlanes = mode === "cut" && this.view !== "walk" ? [this.cutPlane] : null; });
     }
     if (this.baked) this.fitSun();
@@ -1633,7 +1667,7 @@ export class AtelierEngine {
     return { pos, target, fov, room };
   }
   frame(view, instant = false) {
-    this.view = view; this.walker?.stop();
+    this.view = view; this.walker?.stop(); this.controls.maxDistance = 80;
     const { pos, target, fov, room } = this.pose(view, this.walkRoom);
     if (view === "walk" && room) { this.walkRoomId = room.id; this.kbActive = true; }
     this.controls.enabled = view !== "walk";
@@ -1857,7 +1891,7 @@ export class AtelierEngine {
   // ---------------------------------------------------------------- sections: a box cut out of the home, and the plan drawing
   // a box (metres, plan x and y): everything outside it is cut away, so only that part of the home shows, opened up
   setSection(box) {
-    if (!box) this.boxRoom = null;
+    if (!box) this.boxRoom = null; this.wholeBox = false;
     this.section = box && box.x1 - box.x0 > 0.3 && box.y1 - box.y0 > 0.3 ? box : null;
     this.renderer.clippingPlanes = this.section ? [
       new THREE.Plane(new THREE.Vector3(1, 0, 0), -this.section.x0), new THREE.Plane(new THREE.Vector3(-1, 0, 0), this.section.x1),
@@ -1865,12 +1899,12 @@ export class AtelierEngine {
     ] : [];
     const gd = this.root.getObjectByName("garden"); if (gd) gd.visible = !this.section && !this.planStyle;
     this._doll = null; if (!this.section) { this.applyWalls(); if (this._secBake != null && this.bakeMgr.data) { this.renderer.toneMapping = this._secBake; this.bakeMgr.apply(this.bakeMgr.data); this.expo = 0; this.fitSun(); } this._secBake = null; }
-    const want = !!this.section && this.linePref() && !this.opts.editing; if (want !== !!this.lineStyle && (this.section || this._lineAuto)) { this._lineAuto = want; this.lineStyle = want; if (!want) { this.applyWalls(); this.frame(this.view); } }
     this.updateHot(); this.request(true); this.emit("section", this.section);
   }
   // the camera comes in close on the cut part, keeping the way it looks
   // the box cut round one room (by its id or name), or round several: the room and the walls that close it
   cutRoom(...ids) {
+    const keep = ids.at(-1) === true; if (keep) ids.pop(); // true at the end: stay at the corner it is seen from now
     const rooms = this.floor.rooms.filter((r) => ids.some((i) => r.id === i || String(r.name).toLowerCase() === String(i).toLowerCase())); if (!rooms.length) return false;
     const xs = rooms.flatMap((r) => r.pts.map((p) => p[0])), ys = rooms.flatMap((r) => r.pts.map((p) => p[1])), m = 0.27;
     this.boxRoom = rooms.length === 1 ? rooms[0].id : null;
@@ -1882,15 +1916,31 @@ export class AtelierEngine {
       const W = this._wallList ||= walls(this.floor), side = (horiz, at) => { let t = 0; for (const w of W) { const on = horiz ? Math.abs(w.a[1] - at) < 0.03 && Math.abs(w.b[1] - at) < 0.03 : Math.abs(w.a[0] - at) < 0.03 && Math.abs(w.b[0] - at) < 0.03; if (on && !w.parapet) t = Math.max(t, Number(w.thick) || 0); } return (t || 0.12) / 2 + 0.004; };
       this.setSection({ x0: X0 - side(false, X0), x1: X1 + side(false, X1), y0: Y0 - side(true, Y0), y1: Y1 + side(true, Y1) });
     } else this.setSection({ x0: X0 - m, x1: X1 + m, y0: Y0 - m, y1: Y1 + m });
-    this.frameSection(); return true;
+    this.frameSection(this.boxRoom && !keep ? this.bestCorner(rooms[0]) : null); return true;
   }
-  frameSection() { if (this.section) this.frameBox(this.section, 2.7, true); }
-  frameBox(b, top, model = false) {
+  // the corner a room is best seen from: the walls taken away or cut low should be the ones with the least on them
+  bestCorner(room) {
+    const xs = room.pts.map((p) => p[0]), ys = room.pts.map((p) => p[1]), X0 = Math.min(...xs), X1 = Math.max(...xs), Y0 = Math.min(...ys), Y1 = Math.max(...ys), cost = [0, 0, 0, 0]; // x0 x1 y0 y1
+    const add = (x, y, w, reach) => { if (x < X0 - 0.3 || x > X1 + 0.3 || y < Y0 - 0.3 || y > Y1 + 0.3) return; [x - X0, X1 - x, y - Y0, Y1 - y].forEach((d, i) => { if (Math.abs(d) < reach) cost[i] += w; }); };
+    for (const it of this.floor.items) { const d = dims(it), wall = d.mount === "wall"; add(it.x, it.y, wall ? 0.8 : d.h > 0.7 ? Math.min(3, d.h * Math.max(d.w, d.d) * 0.7) : 0.15, (wall ? 0.3 : 0.45) + Math.min(d.w, d.d) / 2); }
+    for (const v of this.floor.devices) add(v.x, v.y, { tv: 3, ac: 2, curtain: 1.2, door: 0.8 }[v.kind] || 0.1, 0.4);
+    for (const o of this.floor.openings) add(o.x, o.y, o.type === "door" ? 0.4 : 1.1, 0.25);
+    let best = null; const d0 = new THREE.Vector3().subVectors(this.camera.position, this.controls.target), now = Math.atan2(d0.x, d0.z);
+    for (let k = 0; k < 4; k++) { const az = Math.PI / 4 + (k * Math.PI) / 2, c = cost[Math.sin(az) > 0 ? 1 : 0] + cost[Math.cos(az) > 0 ? 3 : 2] + 0.25 * (1 - Math.cos(az - now)); if (!best || c < best.c) best = { az, c }; }
+    return best.az;
+  }
+  // the same room or home from the next corner
+  turnCorner(dir = 1) {
+    const d = new THREE.Vector3().subVectors(this.tween ? this.tween.p1 : this.camera.position, this.tween ? this.tween.t1 : this.controls.target), az = Math.atan2(d.x, d.z);
+    this.frameSection((Math.round((az - Math.PI / 4) / (Math.PI / 2)) + dir) * (Math.PI / 2) + Math.PI / 4);
+  }
+  frameSection(az) { if (this.section) this.frameBox(this.section, 2.7, true, az); }
+  frameBox(b, top, model = false, corner = null) {
     const iso = this.lineStyle || model, c = new THREE.Vector3((b.x0 + b.x1) / 2, iso ? top / 2 : 0.5, (b.y0 + b.y1) / 2);
     // seen a little lower than the overview (more like standing at the edge of the room), from the same side; the
     // line drawing is seen from the nearest corner at the classic drawing angle, with almost no perspective
     const d0 = new THREE.Vector3().subVectors(this.camera.position, this.controls.target); let az = Math.atan2(d0.x, d0.z);
-    if (iso) az = (Math.round((az - Math.PI / 4) / (Math.PI / 2)) * Math.PI) / 2 + Math.PI / 4;
+    if (corner != null) az = corner; else if (iso) az = (Math.round((az - Math.PI / 4) / (Math.PI / 2)) * Math.PI) / 2 + Math.PI / 4;
     const elv = THREE.MathUtils.degToRad(iso ? 35.264 : 38), fov = iso ? 7 : this.camera.fov;
     const dir = new THREE.Vector3(Math.sin(az) * Math.cos(elv), Math.sin(elv), Math.cos(az) * Math.cos(elv));
     // the closest the camera can come with every corner of the cut box still on the screen (with a small margin)
@@ -1902,7 +1952,7 @@ export class AtelierEngine {
       return corners.every((p) => { v.copy(p).project(cam); return Math.abs(v.x) < mx && Math.abs(v.y) < my && v.z < 1; });
     };
     let lo = 2, hi = iso ? 900 : 80; for (let i = 0; i < 22; i++) { const m = (lo + hi) / 2; if (fits(m)) hi = m; else lo = m; }
-    if (iso) { this.camera.far = Math.max(this.camera.far, hi * 2 + 100); this.camera.updateProjectionMatrix(); }
+    if (iso) { this.controls.maxDistance = hi * 1.6; this.camera.far = Math.max(this.camera.far, hi * 2 + 100); this.camera.updateProjectionMatrix(); }
     this.userMoved = true; this.tweenTo(c.clone().addScaledVector(dir, hi), c, fov, this._instant ? 0 : 0.8);
   }
   // where a pointer lands on the floor (plan metres), for drawing the section box
@@ -1914,17 +1964,39 @@ export class AtelierEngine {
   // the plan drawing, seen from above like an architect's floor plan: walls cut and filled dark, floors and furniture
   // plain white with thin outlines, door swings drawn on the floor, no garden
   // the line drawing (white lines on black, lamps glowing): the default look of a cut-out part of the home
-  twoWallsPref() { try { return localStorage.getItem("roost_atelier_two_walls") === "1"; } catch { return false; } }
+  // two or four walls round one room: what was picked, or two for the drawn looks (nothing stands in front of the room)
+  twoWallsPref() { try { const v = localStorage.getItem("roost_atelier_two_walls"); return v == null ? null : v === "1"; } catch { return null; } }
+  get twoWalls() { return !this.wholeBox && (this.twoPref ?? !!this.art); }
   setTwoWalls(on) {
-    this.twoWalls = !!on; try { localStorage.setItem("roost_atelier_two_walls", on ? "1" : "0"); } catch {}
+    this.twoPref = !!on; try { localStorage.setItem("roost_atelier_two_walls", on ? "1" : "0"); } catch {}
     this._doll = null;
-    if (this.section && this.view !== "walk") { if (this.boxRoom) this.cutRoom(this.boxRoom); else { this.applyWalls(); this.dollWalls(); } }
+    if (this.section && this.view !== "walk") { if (this.boxRoom) this.cutRoom(this.boxRoom, true); else { this.applyWalls(); this.dollWalls(); } }
     this.shadowsDirty = true; this.request(true);
   }
-  linePref() { try { return localStorage.getItem("roost_atelier_lines") === "1"; } catch { return false; } }
-  setLineStyle(on, remember = false) {
+  // ---- one choice for how the home looks: real, drawn, pixel, lines or plan
+  get homeLook() { return this.planStyle ? "plan" : this.lineStyle ? "lines" : this.art || "real"; }
+  setLook(k) {
+    const room = this.boxRoom, part = this.section && !this.wholeBox ? { ...this.section } : null, was = this.homeLook; if (k === was) return;
+    if (was === "plan") this.setPlanStyle(false);
+    if (was === "lines") { this.lineStyle = false; this.applyWalls(); }
+    this.art = k === "story" || k === "pixel" ? k : null;
+    if (this.view === "walk" && k !== "real") this.frame("3d", true);
+    if (k === "plan") { if (this.section) this.setSection(null); this.setPlanStyle(true); this.frame("top"); }
+    else {
+      if (was === "plan") this.frame("3d", true);
+      if (k === "lines") { if (this.wholeBox) this.setSection(null); this.setLineStyle(true); }
+      else if (room) this.cutRoom(room, true); else if (part) { this.setSection(part); this.frameSection(); } else this.showHome();
+    }
+    this.updateHot(); this.shadowsDirty = true; this.request(true); this.emit("section", this.section);
+  }
+  // the whole home again, in the look that is on (the drawn looks show it as a model seen from a corner)
+  showHome() {
+    if (this.view === "walk") this.frame("3d", true);
+    if (this.art) { const bb = new THREE.Box3().setFromObject(this.rooms); if (bb.isEmpty()) return; const m = 0.3; this.setSection({ x0: bb.min.x - m, x1: bb.max.x + m, y0: bb.min.z - m, y1: bb.max.z + m }); this.wholeBox = true; this.boxRoom = null; this.frameSection(); }
+    else { this.setSection(null); if (this.lineStyle) this.frameLines(); else this.frame(this.view); }
+  }
+  setLineStyle(on) {
     this.lineStyle = !!on;
-    if (remember) try { localStorage.setItem("roost_atelier_lines", on ? "1" : "0"); } catch {}
     if (on && this.planStyle) this.setPlanStyle(false);
     if (!on) { this.applyWalls(); if (this.view !== "walk") { const { fov } = this.pose(this.view, this.walkRoom); this.camera.fov = fov; this.camera.updateProjectionMatrix(); } }
     if (this.view !== "walk") { if (this.section) this.frameSection(); else if (on) this.frameLines(); else this.frame(this.view); }
@@ -1954,6 +2026,8 @@ export class AtelierEngine {
       o.visible = !(low && (two || o.userData.y0 >= CUT)); o.userData.lineLow = low;
       if (o.userData.cuttable) for (const m of [].concat(o.material)) m.clippingPlanes = low ? [this.cutPlane] : null;
     });
+    // on a wall that stands whole they are whole too; only those in a low wall are cut at its height
+    const back = (obj) => { box.setFromObject(obj); if (box.isEmpty()) return false; box.getCenter(c); const ox = (c.x - cx) / hx, oz = (c.z - cz) / hz; return Math.abs(ox) > Math.abs(oz) ? Math.abs(ox) > 0.6 && ox * dx < 0 : Math.abs(oz) > 0.6 && oz * dz < 0; };
     // a room on its own shows only what is in it: the neighbours' furniture and devices that reach into the cut are left out
     const room = this.boxRoom ? this.floor.rooms.find((r) => r.id === this.boxRoom) : null;
     const mine = (x, y) => {
@@ -1967,7 +2041,7 @@ export class AtelierEngine {
       return inside || best < 0.12;
     };
     const hide = (obj, off) => { if (obj.userData.dollHid) { obj.visible = true; obj.userData.dollHid = false; } if (off && obj.visible) { obj.visible = false; obj.userData.dollHid = true; } };
-    for (const g of this.items?.children || []) { const it = g.userData.item && this.floor.items.find((i) => i.id === g.userData.item); if (it) hide(g, !mine(it.x, it.y)); }
+    for (const g of this.items?.children || []) { const it = g.userData.item && this.floor.items.find((i) => i.id === g.userData.item); if (it) { if (this.hangs(g)) g.visible = back(g); hide(g, !mine(it.x, it.y)); } }
     for (const d of this.devices.values()) if (d.obj && d.kind !== "curtain") hide(d.obj, !mine(d.dv.x, d.dv.y));
     // and the room stands on a dark base, like a model on its stand
     this.root.getObjectByName("dollBase")?.removeFromParent();
@@ -1976,10 +2050,9 @@ export class AtelierEngine {
       const plate = new THREE.Mesh(new THREE.BoxGeometry(b.x1 - b.x0 - 0.03, DOLL_BASE, b.y1 - b.y0 - 0.03), this._baseM ||= new THREE.MeshStandardMaterial({ color: "#2A2B30", roughness: 0.85 }));
       plate.position.set(cx, -DOLL_BASE / 2 - 0.012, cz); plate.receiveShadow = true; plate.castShadow = true; plate.userData.noBake = true; bg.add(plate); this.root.add(bg);
     }
-    // their doors, windows and curtains go with them
+    // their skirting, doors, windows and curtains go with them
     const front = (obj) => { box.setFromObject(obj); if (box.isEmpty()) return false; box.getCenter(c); const ox = (c.x - cx) / hx, oz = (c.z - cz) / hz; return Math.abs(ox) > Math.abs(oz) ? Math.abs(ox) > 0.6 && ox * dx > 0 : Math.abs(oz) > 0.6 && oz * dz > 0; };
-    // on a wall that stands whole they are whole too; only those in a low wall are cut at its height
-    const back = (obj) => { box.setFromObject(obj); if (box.isEmpty()) return false; box.getCenter(c); const ox = (c.x - cx) / hx, oz = (c.z - cz) / hz; return Math.abs(ox) > Math.abs(oz) ? Math.abs(ox) > 0.6 && ox * dx < 0 : Math.abs(oz) > 0.6 && oz * dz < 0; };
+    this.rooms.traverse((o) => { if (o.userData.skirt) o.visible = !(two && (o.updateMatrixWorld(), front(o))); });
     const whole = (obj, yes) => obj.traverse((o) => { if (o.isMesh && o.userData.cuttable && o.material) for (const m of [].concat(o.material)) m.clippingPlanes = yes ? null : [this.cutPlane]; });
     for (const g of this.wallsG.children) {
       let wall = false; g.traverse((o) => { if (o.userData.wall) wall = true; }); if (wall) continue;
@@ -2062,11 +2135,12 @@ export class AtelierEngine {
   }
   reapplyView() { if (this.planStyle) this.setPlanStyle(true); if (this.section) this.setSection(this.section); }
   // a saved view: the camera, the section box and whether it is drawn as a plan
-  viewState() { return { view: this.view || "3d", pos: this.camera.position.toArray().map((v) => Math.round(v * 100) / 100), target: this.controls.target.toArray().map((v) => Math.round(v * 100) / 100), fov: Math.round(this.camera.fov), section: this.section || null, plan: !!this.planStyle }; }
+  viewState() { return { view: this.view || "3d", pos: this.camera.position.toArray().map((v) => Math.round(v * 100) / 100), target: this.controls.target.toArray().map((v) => Math.round(v * 100) / 100), fov: Math.round(this.camera.fov), section: this.section || null, room: this.boxRoom || null, look: this.homeLook, plan: !!this.planStyle }; }
   useView(v) {
     if (!v) return;
     this.frame(v.view || "3d", true);
-    this.setPlanStyle(!!v.plan); this.setSection(v.section || null);
+    this.setPlanStyle(!!v.plan); this.art = v.look === "story" || v.look === "pixel" ? v.look : null; this.lineStyle = v.look === "lines"; this.setSection(v.section || null); this.boxRoom = v.room || null;
+    if (!v.look || v.look === "real") this.applyWalls();
     if (v.pos && v.target) { this.userMoved = true; this.tweenTo(new THREE.Vector3(...v.pos), new THREE.Vector3(...v.target), v.fov || this.camera.fov, 0.7); }
   }
 

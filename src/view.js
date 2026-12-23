@@ -5,11 +5,14 @@ import { AtelierEngine } from "./engine.js";
 import { KINDS, THINGS, tapAction } from "./devices.js";
 import { t, isRtl } from "./i18n.js";
 import { CONTROLS_CSS, controlsHtml, bindControls } from "./controls.js";
-import { inside } from "./model.js";
+import { inside, ROOM_TYPES } from "./model.js";
+import { LOOK_PICS } from "./looks.js";
 import { RenderViewer, RENDER_CSS } from "./renderview.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
+// the ways a home can look, in the order they are offered
+const LOOKS = [["real", "Real"], ["story", "Drawn"], ["pixel", "Pixel art"], ["lines", "Lines"], ["plan", "Floor plan"]];
 const COLORS = { light: "#F5B041", ac: "#2EC4B6", curtain: "#4E8CFF", tv: "#8B6CFF", door: "#FF7A59", lock: "#FF7A59", fan: "#2EC4B6", person: "#E86FB0", speaker: "#8B6CFF", vacuum: "#5FBF77", sensor: "#7C86B8", ...Object.fromEntries(Object.entries(THINGS).map(([k, T]) => [k, T.col])) };
 
 export const VIEW_CSS = `
@@ -35,7 +38,9 @@ export const VIEW_CSS = `
 .av .bar ra-icon{--mdc-icon-size:18px}
 .av .bar .lbl{display:none}
 @container (min-width:560px){.av .bar .lbl{display:inline}}
-@container (max-width:430px){.av .bar{left:6px;right:6px;gap:6px}.av .bar button{padding:0;min-width:40px}}
+/* narrow (a phone, or beside the plan): the name goes under its icon, so no button has to be guessed */
+@container (max-width:559px){.av .bar{left:6px;right:6px;gap:6px}.av .bar .grp{gap:2px;padding:3px}.av .bar button{flex-direction:column;gap:2px;height:44px;min-width:42px;padding:0 5px;border-radius:12px}.av .bar .lbl{display:block;font-size:10px;line-height:1.1;text-align:center;max-width:58px}.av .secpop{bottom:70px}}
+@container (max-width:429px){.av .bar{gap:4px;left:4px;right:4px}.av .bar .grp:first-child{flex:3}.av .bar .grp:last-child{flex:4}.av .bar button{flex:1;min-width:0;padding:0 1px}.av .bar .lbl{font-size:9.5px}}
 .av .prog{position:absolute;top:12px;inset-inline-end:12px;display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:12px;background:rgba(20,24,49,.62);color:#fff;font:600 11px Inter,-apple-system,'Segoe UI',Roboto,sans-serif;backdrop-filter:blur(10px);transition:opacity .2s}
 .av .prog i{display:block;width:60px;height:4px;border-radius:2px;background:rgba(255,255,255,.2);overflow:hidden}
 .av .prog i b{display:block;height:100%;background:linear-gradient(90deg,#6D4BFF,#8B6CFF);width:0}
@@ -53,9 +58,27 @@ export const VIEW_CSS = `
 .av .secpop button{all:unset;cursor:pointer;display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:12px;color:#EEF0FF;line-height:1.3;transition:background .12s}
 .av .secpop button:hover{background:rgba(255,255,255,.07)}
 .av .secpop button.on{background:rgba(109,75,255,.35)}
-.av .secpop .rooms{display:flex;flex-wrap:wrap;gap:6px;padding:4px 4px 8px}
-.av .secpop .rooms button{padding:7px 12px;border-radius:999px;background:rgba(255,255,255,.07);font-size:12.5px}
-.av .secpop .rooms button.on{background:#6D4BFF}
+.av .secpop .rooms,.av .secpop .two{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:4px 4px 8px}
+.av .secpop .looks,.rv .looks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:4px 4px 8px}
+.av .secpop.strip{width:min(640px,calc(100% - 24px))}
+.av .secpop.strip .looks{grid-template-columns:repeat(5,minmax(0,1fr))}
+@container (max-width:560px){.av .secpop.strip .looks{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.av .secpop.strip .looks img{aspect-ratio:16/10}.av .secpop.strip .big small{display:none}}
+.av .looks button{all:unset;cursor:pointer;box-sizing:border-box;display:flex;flex-direction:column;align-items:stretch;gap:0;padding:4px;border-radius:14px;background:rgba(255,255,255,.07);border:2px solid transparent;color:#EEF0FF;text-align:center;font:600 13px Inter,-apple-system,'Segoe UI',Roboto,sans-serif}
+.av .looks button.on{border-color:#8B6CFF;background:rgba(109,75,255,.35)}
+.av .looks img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px}
+.av .looks span{padding:7px 4px 5px}
+.av .secpop .big{background:linear-gradient(135deg,#6D4BFF,#8B6CFF)}.av .secpop .big:hover{background:#7C5CFF}.av .secpop .big small{color:#E3DCFF}
+.av button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.av .chip{position:absolute;z-index:5;top:12px;left:50%;transform:translateX(-50%);max-width:calc(100% - 24px);display:flex;align-items:center;gap:2px;padding:4px;border-radius:16px;background:rgba(20,24,49,.82);border:1px solid rgba(255,255,255,.1);color:#fff;font:600 13px Inter,-apple-system,'Segoe UI',Roboto,sans-serif}
+.av .chip b{font:600 14px "Space Grotesk",Inter,sans-serif;padding:0 8px;text-align:center}
+.av .chip i{width:1px;height:20px;background:rgba(255,255,255,.18);margin:0 4px}
+.av .chip button{all:unset;cursor:pointer;min-width:36px;height:36px;border-radius:12px;display:flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box}
+.av .chip button:has(span){padding:0 12px;background:rgba(255,255,255,.12);white-space:nowrap}
+.av .chip button:hover{background:rgba(255,255,255,.16)}.av .chip ra-icon{--mdc-icon-size:18px;flex:none}
+.av[dir=rtl] .chip [data-c=prev] ra-icon,.av[dir=rtl] .chip [data-c=next] ra-icon{transform:scaleX(-1)}
+@container (max-width:430px){.av .chip button:has(span){padding:0;background:none}.av .chip button span{display:none}}
+.av .secpop .rooms button,.av .secpop .two button{padding:9px 10px;border-radius:12px;background:rgba(255,255,255,.07);font-size:13px}
+.av .secpop .rooms button.on,.av .secpop .two button.on{background:#6D4BFF}
 .av .secpop button span{flex:1;min-width:0;overflow-wrap:anywhere}
 .av .secpop button small{display:block;color:#9AA3D9;font-size:11px}
 .av .secpop ra-icon{--mdc-icon-size:20px;flex:none}
@@ -78,7 +101,8 @@ ${CONTROLS_CSS}
 `;
 
 export class AtelierView {
-  constructor(host, { onMoreInfo, toolbar = true, hotspots = true, editing = false, view = "3d", photo = false, quality = "auto", canBake, store, tap = "controls", onSaveView, startView, box } = {}) {
+  constructor(host, { onMoreInfo, toolbar = true, hotspots = true, editing = false, view = "3d", photo = false, quality = "auto", canBake, store, tap = "controls", onSaveView, startView, box, look } = {}) {
+    this.look0 = LOOKS.some(([k]) => k === look && k !== "real") ? look : null;
     this.onSaveView = onSaveView; this.startView = startView; this.box = box;
     this.host = host; this.onMoreInfo = onMoreInfo; this.tapMode = editing ? "toggle" : tap; this.editing = editing;
     host.innerHTML = `<div class="av" dir="${isRtl() ? "rtl" : "ltr"}"><div class="hot"></div><div class="prog hide"><span>${t("Making photo")}</span><i><b></b></i></div>${toolbar ? `<div class="bar"></div>` : ""}</div>`;
@@ -97,11 +121,17 @@ export class AtelierView {
     this.engine.on("tap", (hit) => this.tap(hit));
     this.engine.on("hold", (hit) => hit.device && this.more(hit.device));
     this.engine.on("section", () => this.drawBar());
-    this.engine.on("built", () => { if (this.box && !this._boxed) { this._boxed = true; this.engine.cutRoom(...[].concat(this.box)); } });
+    this.engine.on("built", () => { if (this.box && !this._boxed) { this._boxed = true; this.engine.cutRoom(...[].concat(this.box)); } if (this.look0) { const k = this.look0; this.look0 = null; this.engine.setLook(k); } });
     this.engine.on("built", () => { if (this.startView && !this._started) { this._started = true; const v = (this.plan?.settings?.views || []).find((x) => x.name === this.startView); if (v) this.engine.useView(v); } });
     this.engine.on("view", () => { this.drawBar(); if (this.openId) this.open(this.openId); });
     // a tap anywhere else closes the pop-up (the side panel stays until closed)
-    this.root.addEventListener("pointerdown", (e) => { const p = e.composedPath(); if (this.popEl && !p.includes(this.popEl) && !p.some((n) => n.classList?.contains?.("hs"))) this.closePanel(); if (this.secEl && !p.includes(this.secEl) && !p.some((n) => n.dataset?.s !== undefined)) this.closeSection(); if (this.lyEl && !p.includes(this.lyEl) && !p.some((n) => n.dataset?.l !== undefined)) this.closeLayers(); });
+    // a press anywhere else closes what is open; the bar's own buttons see to that themselves (redrawing the bar under a
+    // finger would swallow the press)
+    this.root.addEventListener("pointerdown", (e) => {
+      const p = e.composedPath(), inn = (el) => el && p.includes(el); if (this.popEl && !inn(this.popEl) && !p.some((n) => n.classList?.contains?.("hs"))) this.closePanel();
+      if (inn(this.root.querySelector(".bar")) || inn(this.chEl)) return;
+      if (this.secEl && !inn(this.secEl)) this.closeSection(); if (this.lyEl && !inn(this.lyEl)) this.closeLayers(); if (this.lkEl && !inn(this.lkEl)) this.closeLook();
+    });
     this.toolbar = toolbar; this.photoOn = photo;
     this.drawBar();
     this.io = new IntersectionObserver(([e]) => this.engine.setVisible(e.isIntersecting)); this.io.observe(this.root);
@@ -136,16 +166,18 @@ export class AtelierView {
     const bar = this.root.querySelector(".bar"), v = this.engine.view || "3d";
     const views = [["3d", "mdi:cube-outline", "3D"], ["top", "mdi:floor-plan", "Top"], ["walk", "mdi:walk", "Walk"]];
     bar.innerHTML = `<div class="grp">${views.map(([k, i, l]) => `<button data-v="${k}" class="${v === k ? "on" : ""}" title="${t(l)}"><ra-icon icon="${i}"></ra-icon><span class="lbl">${t(l)}</span></button>`).join("")}</div>
-      <div class="grp"><button data-s class="${this.engine.section || this.engine.planStyle || this.engine.lineStyle || this.secEl ? "on" : ""}" title="${t("Section")}"><ra-icon icon="mdi:box-cut"></ra-icon><span class="lbl">${t("Section")}</span></button><button data-l class="${this.layer || this.lyEl ? "on" : ""}" title="${t("Live map")}"><ra-icon icon="mdi:layers-triple-outline"></ra-icon><span class="lbl">${t("Live map")}</span></button><button data-p class="${this.rv ? "on" : ""}" title="${t("Renders")}"><ra-icon icon="mdi:movie-open-outline"></ra-icon><span class="lbl">${t("Renders")}</span></button></div>`;
-    bar.querySelectorAll("[data-v]").forEach((b) => (b.onclick = () => { this.engine.userMoved = false; this.engine.frame(b.dataset.v); }));
+      <div class="grp"><button data-s class="${(this.engine.section && !this.engine.wholeBox) || this.secEl ? "on" : ""}" title="${t("Rooms")}"><ra-icon icon="mdi:sofa-outline"></ra-icon><span class="lbl">${t("Rooms")}</span></button><button data-k class="${this.engine.homeLook !== "real" || this.lkEl ? "on" : ""}" title="${t("Look")}"><ra-icon icon="mdi:palette-outline"></ra-icon><span class="lbl">${t("Look")}</span></button><button data-l class="${this.layer || this.lyEl ? "on" : ""}" title="${t("Live map")}"><ra-icon icon="mdi:layers-triple-outline"></ra-icon><span class="lbl">${t("Live map")}</span></button><button data-p class="${this.rv ? "on" : ""}" title="${t("Renders")}"><ra-icon icon="mdi:movie-open-outline"></ra-icon><span class="lbl">${t("Renders")}</span></button></div>`;
+    bar.querySelectorAll("[data-v]").forEach((b) => (b.onclick = () => { const e = this.engine; this.closeSection(); this.closeLayers(); this.closeLook(); e.userMoved = false; if (e.section && b.dataset.v === "3d" && e.view === "3d") return e.frameSection(); e.frame(b.dataset.v); if (b.dataset.v === "3d" && e.section) e.frameSection(); }));
     bar.querySelector("[data-p]").onclick = () => (this.rv ? this.rv.close() : this.openRenders());
     bar.querySelector("[data-l]").onclick = () => (this.lyEl ? this.closeLayers() : this.openLayers());
     bar.querySelector("[data-s]").onclick = () => (this.secEl ? this.closeSection() : this.openSection());
+    bar.querySelector("[data-k]").onclick = () => (this.lkEl ? this.closeLook() : this.openLook());
+    this.drawChip();
   }
   // ---------------------------------------------------------------- the live map: rooms coloured by their sensors
-  closeLayers() { this.lyEl?.remove(); this.lyEl = null; this.drawBar(); }
+  closeLayers() { if (!this.lyEl) return; this.lyEl.remove(); this.lyEl = null; this.drawBar(); }
   openLayers() {
-    this.closePanel(); this.closeSection(); this.lyEl?.remove(); const have = new Set(layerHas(this._hass, this.engine.floor)), el = document.createElement("div"); el.className = "secpop"; this.lyEl = el;
+    this.closePanel(); this.closeSection(); this.closeLook(); this.lyEl?.remove(); const have = new Set(layerHas(this._hass, this.engine.floor)), el = document.createElement("div"); el.className = "secpop"; this.lyEl = el;
     el.innerHTML = `<h4>${t("Live map")}</h4>${Object.entries(LAYERS).filter(([k]) => have.has(k)).map(([k, L]) => `<button data-ly="${k}" class="${this.layer === k ? "on" : ""}"><ra-icon icon="${L.icon}"></ra-icon><span>${t(L.name)}</span></button>`).join("")}
       ${have.size ? "" : `<button disabled><ra-icon icon="mdi:information-outline"></ra-icon><span>${t("No room sensors found yet")}<small>${t("Give your sensors an area in Home Assistant with the same name as the room, or place them on the plan.")}</small></span></button>`}
       ${this.layer ? `<button data-ly=""><ra-icon icon="mdi:close"></ra-icon><span>${t("Turn off")}</span></button>` : ""}`;
@@ -177,48 +209,75 @@ export class AtelierView {
   // the pictures of every room's box for the dashboard card, with a window that shows them being made
   async makeBoxPictures() {
     if (this._boxBusy || !this._hass || !this.plan) return; this._boxBusy = true;
-    const d = document.createElement("div"); d.className = "rv"; d.style.background = "transparent"; d.innerHTML = `<style>${RENDER_CSS}</style><div class="dlg"><div class="card"><h3>${t("Making room pictures")}</h3><p class="warn">${t("Please leave this screen open until it finishes.")}</p><div data-pv></div><div class="pbar"><b></b></div><p data-a></p><div class="row"><button data-x>${t("Cancel")}</button></div></div></div>`;
-    this.root.appendChild(d); const ac = new AbortController(); d.querySelector("[data-x]").onclick = () => ac.abort();
+    const d = document.createElement("div"); d.className = "rv"; d.style.background = "transparent"; let look = ["story", "pixel"].includes(this.engine.homeLook) ? this.engine.homeLook : "real"; this.root.appendChild(d);
+    const go = await new Promise((res) => {
+      const draw = () => {
+        d.innerHTML = `<style>${RENDER_CSS}</style><div class="dlg"><div class="card"><h3>${t("Pictures for my dashboard")}</h3><p>${t("Pick a look. You can make them again in another look any time.")}</p>${this.tiles(LOOKS.filter(([k]) => ["real", "story", "pixel"].includes(k)), look)}<div class="row"><button data-x>${t("Cancel")}</button><button data-go class="go">${t("Make the pictures")}</button></div></div></div>`;
+        d.querySelectorAll("[data-look]").forEach((b) => (b.onclick = () => { look = b.dataset.look; draw(); }));
+        d.querySelector("[data-x]").onclick = () => res(false); d.querySelector("[data-go]").onclick = () => res(true);
+      }; draw();
+    });
+    if (!go) { d.remove(); this._boxBusy = false; return; }
+    d.innerHTML = `<style>${RENDER_CSS}</style><div class="dlg"><div class="card"><h3>${t("Making room pictures")}</h3><p class="warn">${t("Please leave this screen open until it finishes.")}</p><div data-pv></div><div class="pbar"><b></b></div><p data-a></p><div class="row"><button data-x>${t("Cancel")}</button></div></div></div>`;
+    const ac = new AbortController(); d.querySelector("[data-x]").onclick = () => ac.abort();
     try {
       const { makeBoxPictures } = await import("./boxpics.js");
       const n = await makeBoxPictures(this.engine, this._hass, this.plan.id, (u) => {
         const pv = d.querySelector("[data-pv]"); if (u.preview && !pv.firstChild) pv.appendChild(u.preview);
         d.querySelector(".pbar b").style.width = `${Math.round(u.f * 100)}%`; d.querySelector("[data-a]").textContent = t(u.room || "");
-      }, ac.signal);
+      }, ac.signal, look);
       d.querySelector(".card").innerHTML = `<h3>${t("Room pictures are ready")}</h3><p>${t("Add the Roost Atelier Rooms card to your dashboard to see them.")}</p><div class="row"><button data-x class="go">${t("Done")}</button></div>`;
       d.querySelector("[data-x]").onclick = () => d.remove(); this._boxMade = n;
     } catch (err) { d.remove(); if (String(err?.message) !== "cancelled") console.warn("Roost Atelier room pictures:", err); }
     this._boxBusy = false;
   }
-  // ---------------------------------------------------------------- sections: cut a box out, the plan drawing, saved views
-  closeSection() { this.secEl?.remove(); this.secEl = null; this.drawBar(); }
+  // ---------------------------------------------------------------- rooms: show one room, a part of the home, or all of it
+  // while one room is shown, its name stays on top with the way to the next one, a turn, and the way back to the home
+  drawChip() {
+    const e = this.engine, on = !!e.section && !e.wholeBox && e.view !== "walk";
+    if (!on) { this.chEl?.remove(); this.chEl = null; return; }
+    if (!this.chEl) { this.chEl = document.createElement("div"); this.chEl.className = "chip"; this.root.appendChild(this.chEl); }
+    const room = e.floor?.rooms.find((r) => r.id === e.boxRoom), b = (k, icon, label, words) => `<button data-c="${k}" title="${t(label)}" aria-label="${t(label)}"><ra-icon icon="${icon}"></ra-icon>${words ? `<span>${t(label)}</span>` : ""}</button>`;
+    this.chEl.innerHTML = `${room ? b("prev", "mdi:chevron-left", "Previous room") : ""}<b>${esc(room ? t(room.name) : t("Part of the home"))}</b>${room ? b("next", "mdi:chevron-right", "Next room") : ""}<i></i>${b("turn", "mdi:rotate-right", "See it from the next corner")}${b("home", "mdi:home-outline", "Whole home", true)}`;
+    this.chEl.querySelectorAll("[data-c]").forEach((x) => (x.onclick = () => {
+      const k = x.dataset.c; if (k === "home") { e.showHome(); this.drawBar(); return; } if (k === "turn") return e.turnCorner();
+      const list = this.roomList(), n = list.findIndex((r) => r.id === e.boxRoom); e.cutRoom(list[(n + (k === "next" ? 1 : -1) + list.length) % list.length].id); if (this.secEl) this.openSection(); this.drawBar();
+    }));
+  }
+  roomList() { return (this.engine.floor?.rooms || []).filter((r) => r.pts?.length > 2 && !ROOM_TYPES[r.type]?.outdoor && !r.outdoor); }
+  closeSection() { if (!this.secEl) return; this.secEl.remove(); this.secEl = null; this.drawBar(); }
   openSection() {
-    this.closePanel(); this.secEl?.remove();
-    const e = this.engine, views = this.plan?.settings?.views || [];
+    this.closePanel(); this.closeLayers(); this.closeLook(); this.secEl?.remove();
+    const e = this.engine, views = this.plan?.settings?.views || [], whole = !e.section || e.wholeBox;
     const el = document.createElement("div"); el.className = "secpop"; this.secEl = el;
-    el.innerHTML = `<h4>${t("Section")}</h4>
-      <div class="rooms">${(e.floor?.rooms || []).filter((r) => !r.outdoor).map((r) => `<button data-room="${esc(r.id)}" class="${e.boxRoom === r.id ? "on" : ""}">${esc(t(r.name))}</button>`).join("")}</div>
-      <button data-a="cut"><ra-icon icon="mdi:box-cut"></ra-icon><span>${t("Cut a box")}<small>${t("Drag over the part of the home you want to see")}</small></span></button>
-      ${e.section ? `<button data-a="whole"><ra-icon icon="mdi:home-outline"></ra-icon><span>${t("Show the whole home")}</span></button>` : ""}
-      <button data-a="lines" class="${e.lineStyle ? "on" : ""}"><ra-icon icon="mdi:cube-outline"></ra-icon><span>${t("Line drawing")}<small>${t("White lines on black, lamps that are on glow")}</small></span></button>
-      <button data-a="two" class="${e.twoWalls ? "on" : ""}"><ra-icon icon="mdi:two-walls"></ra-icon><span>${t("Two walls only")}<small>${t("Room views and room pictures lose the walls nearest to you")}</small></span></button>
-      <button data-a="plan" class="${e.planStyle ? "on" : ""}"><ra-icon icon="mdi:floor-plan-draw"></ra-icon><span>${t("Plan drawing")}<small>${t("Like an architect's floor plan")}</small></span></button>
-      ${this._hass?.user?.is_admin && !e.lost ? `<button data-a="boxpics"><ra-icon icon="mdi:image-multiple-outline"></ra-icon><span>${t("Make room pictures")}<small>${t("For the Roost Atelier Rooms card on your dashboard")}</small></span></button>` : ""}
+    el.innerHTML = `<h4>${t("What do you want to see?")}</h4>
+      <div class="rooms"><button data-a="whole" class="${whole ? "on" : ""}"><ra-icon icon="mdi:home-outline"></ra-icon><span>${t("Whole home")}</span></button>${this.roomList().map((r) => `<button data-room="${esc(r.id)}" class="${e.boxRoom === r.id ? "on" : ""}"><ra-icon icon="${ROOM_TYPES[r.type]?.icon || "mdi:sofa-outline"}"></ra-icon><span>${esc(t(r.name))}</span></button>`).join("")}</div>
+      ${e.boxRoom ? `<h4>${t("Walls round the room")}</h4><div class="two"><button data-w="0" class="${e.twoWalls ? "" : "on"}"><ra-icon icon="mdi:cube-outline"></ra-icon><span>${t("All four")}</span></button><button data-w="1" class="${e.twoWalls ? "on" : ""}"><ra-icon icon="mdi:two-walls"></ra-icon><span>${t("Only the back two")}</span></button></div>` : ""}
+      <button data-a="cut"><ra-icon icon="mdi:box-cut"></ra-icon><span>${t("Pick a part by hand")}<small>${t("Draw a box over it, for example two rooms together")}</small></span></button>
       ${views.length || this.onSaveView ? `<h4>${t("Saved views")}</h4>` : ""}
       ${views.map((v, i) => `<button data-view="${i}"><ra-icon icon="mdi:bookmark-view"></ra-icon><span>${esc(v.name)}</span></button>`).join("")}
-      ${this.onSaveView ? `<div class="row"><input placeholder="${t("Name this view")}" maxlength="30"><button data-a="save" title="${t("Save this view")}"><ra-icon icon="mdi:content-save-outline"></ra-icon><span>${t("Save")}</span></button></div>` : ""}`;
-    el.querySelectorAll("[data-room]").forEach((b) => (b.onclick = () => { e.cutRoom(b.dataset.room); this.openSection(); this.drawBar(); }));
-    el.querySelector('[data-a="boxpics"]')?.addEventListener("click", () => { this.closeSection(); this.makeBoxPictures(); });
+      ${this.onSaveView ? `<div class="row"><input placeholder="${t("Name what you see now")}" maxlength="30"><button data-a="save" title="${t("Save this view")}"><ra-icon icon="mdi:content-save-outline"></ra-icon><span>${t("Save")}</span></button></div>` : ""}`;
+    el.querySelectorAll("[data-room]").forEach((b) => (b.onclick = () => { e.cutRoom(b.dataset.room); this.closeSection(); }));
+    el.querySelectorAll("[data-w]").forEach((b) => (b.onclick = () => { e.setTwoWalls(b.dataset.w === "1"); this.openSection(); }));
     el.querySelector('[data-a="cut"]').onclick = () => this.startCut();
-    el.querySelector('[data-a="whole"]')?.addEventListener("click", () => { e.setSection(null); this.closeSection(); });
-    el.querySelector('[data-a="lines"]').onclick = () => { e.setLineStyle(!e.lineStyle, true); this.openSection(); this.drawBar(); };
-    el.querySelector('[data-a="two"]').onclick = () => { e.setTwoWalls(!e.twoWalls); this.openSection(); };
-    el.querySelector('[data-a="plan"]').onclick = () => { e.setPlanStyle(!e.planStyle); if (e.planStyle && e.view !== "top") e.frame("top"); this.openSection(); this.drawBar(); };
+    el.querySelector('[data-a="whole"]').onclick = () => { e.showHome(); this.closeSection(); };
     el.querySelectorAll("[data-view]").forEach((b) => (b.onclick = () => { e.useView(views[+b.dataset.view]); this.closeSection(); }));
     el.querySelector('[data-a="save"]')?.addEventListener("click", () => {
       const inp = el.querySelector("input"), name = inp.value.trim() || `${t("View")} ${views.length + 1}`;
       this.onSaveView({ ...e.viewState(), name }); this.openSection();
     });
+    this.root.appendChild(el); this.drawBar();
+  }
+  // ---------------------------------------------------------------- look: how the home is drawn, picked from pictures
+  closeLook() { if (!this.lkEl) return; this.lkEl.remove(); this.lkEl = null; this.drawBar(); }
+  tiles(list, cur) { return `<div class="looks">${list.map(([k, n]) => `<button data-look="${k}" class="${k === cur ? "on" : ""}"><img alt="" src="${LOOK_PICS[k]}"><span>${t(n)}</span></button>`).join("")}</div>`; }
+  openLook() {
+    this.closePanel(); this.closeSection(); this.closeLayers(); this.lkEl?.remove();
+    const e = this.engine, el = document.createElement("div"); el.className = "secpop strip"; this.lkEl = el;
+    el.innerHTML = `<h4>${t("How should your home look?")}</h4>${this.tiles(LOOKS, e.homeLook)}
+      ${this._hass?.user?.is_admin && !e.lost ? `<button data-a="boxpics" class="big"><ra-icon icon="mdi:image-multiple-outline"></ra-icon><span>${t("Make pictures for my dashboard")}<small>${t("One light picture of every room, with your lamps, for the Roost Atelier Rooms card")}</small></span></button>` : ""}`;
+    el.querySelectorAll("[data-look]").forEach((b) => (b.onclick = () => { e.setLook(b.dataset.look); if (this.root.clientHeight < 700) this.closeLook(); else this.openLook(); }));
+    el.querySelector('[data-a="boxpics"]')?.addEventListener("click", () => { this.closeLook(); this.makeBoxPictures(); });
     this.root.appendChild(el); this.drawBar();
   }
   // seen from above, the person drags a box; everything outside it is cut away

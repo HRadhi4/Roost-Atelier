@@ -1,39 +1,42 @@
-# 5 · Sections, plan drawings and devices joined to furniture
+# 5 · Rooms, looks and devices joined to furniture
 
-## One room, one tap
+## See one room
 
-1. In the 3D view, press **Section** (next to Renders).
-2. Tap a room's name at the top of the panel.
+1. In the 3D view, press **Rooms**.
+2. Tap a room.
 
-The box is cut round that room by itself and the room stands like a little model: seen from a corner, with the back walls tall and the front walls cut low. Lamps that are on glow warm.
+The room stands on its own like a little model, turned to the corner you can see it best from. Its name stays on top: the arrows go to the next room, the round arrow turns it, and **Whole home** brings everything back.
 
-<img src="../media/section-room.gif" width="560" alt="Tapping Living room, Kitchen and Master bedroom in Section: each room is cut out as a little model">
+Want the walls in front gone? Press **Rooms** again and pick **Only the back two**.
 
-## Look into one part of the home
+<img src="../media/rooms-look.gif" width="560" alt="Tapping Living room, then changing its look to Drawn and Pixel art, going to the next room and back to the whole home">
 
-1. Open **Section**.
-2. Press **Cut a box**. The view turns to look from above.
-3. Drag over the rooms you want to see. Everything outside the box is cut away and the view comes in close.
-4. To see everything again, open **Section** and press **Show the whole home**.
+## Pick how your home looks
 
-<img src="../media/section-cut.jpg" width="760" alt="Only the living room and kitchen shown, the rest of the home cut away">
+Press **Look** and tap a picture:
 
-## A plan drawing
+- **Real:** the home as it is, with real light.
+- **Drawn:** a flat illustration that looks three-dimensional, with soft colours and dark outlines.
+- **Pixel art:** the same, like an old video game.
+- **Lines:** white lines on black, with the lamps that are on glowing.
+- **Floor plan:** an architect's drawing from above.
 
-Open **Section** and press **Plan drawing**. The home is drawn from above like an architect's floor plan: dark cut walls, white floors, furniture outlines and door swings. Press it again to go back.
+Lamps light up in every look. A look also works on one room.
 
-<img src="../media/plan-drawing.jpg" width="760" alt="The home drawn as a black and white floor plan">
+## See two rooms together
+
+Press **Rooms**, then **Pick a part by hand**, and draw a box over the rooms you want.
 
 ## Save a view
 
-1. Set up what you want to see (turn, zoom, cut a box, plan drawing).
-2. Open **Section**, type a name under **Saved views** and press **Save**.
+1. Set up what you want to see: turn, zoom, pick a room and a look.
+2. Open **Rooms**, type a name under **Saved views** and press **Save**.
 
-Saved views are listed in **Settings**, and they open from **Section** on the dashboard too. To make the **Roost 3D Home** card start on one, type its name in the card's setting **Start on a saved view**.
+Saved views are listed in **Settings**, and they open from **Rooms** on the dashboard too. To make the **Roost 3D Home** card start on one, type its name in the card's setting **Start on a saved view**.
 
 ## Take away part of a wall
 
-Pick the **Opening** tool and tap a wall. A gap opens from the floor to the ceiling, 2 m wide (or as wide as the wall allows). Drag it along the wall and set its width in the side panel. An arch can also be switched to **Up to the ceiling**.
+Press **Doors**, pick **Opening** and tap a wall. A gap opens from the floor to the ceiling, 2 m wide (or as wide as the wall allows). Drag it along the wall and set its width in the side panel. An arch can also be switched to **Up to the ceiling**.
 
 ## Join a device to its furniture
 

@@ -22,9 +22,9 @@
 - **Undo and redo** everything. Your work saves automatically.
 
 ### See it your way
-- **Section → Cut a box:** drag over a part of the home seen from above and everything else is cut away, so you can look into those rooms up close.
-- **Section → Plan drawing:** the home drawn like an architect's floor plan, with dark cut walls, white floors, furniture outlines and door swings.
-- **Saved views:** save the camera, the section and the plan drawing under a name, open them from Section on any dashboard, and let the Roost 3D Home card start on one.
+- **Rooms:** tap a room to see it on its own, or draw a box over two or more.
+- **Look:** the whole home or one room as **Real**, **Drawn**, **Pixel art**, **Lines** or a **Floor plan**, picked from small pictures.
+- **Saved views:** save the camera, the section and the plan drawing under a name, open them from Rooms on any dashboard, and let the Roost 3D Home card start on one.
 - **Real light:** the live sun comes in through the windows with sharp patches and shadows, and on a strong computer the view turns into a real traced render whenever it is still.
 - **Real trees and plants:** scanned olive trees, a broadleaf tree and pot plants with real leaves, lit by the same stored light as the rest of the home.
 - **Renders:** realistic pictures and walk-throughs traced on a computer once, then shown on any screen by day, at sunset or at night, with the lamps as they really are in Home Assistant. See [Renders](tutorials/06-renders.md).
@@ -88,9 +88,10 @@ Roost Atelier lights your home **once**, then never has to render it again.
 - **Tap** a device to switch it. **Press and hold** to open its details.
 - **Three views**: a 3D overview, a top-down plan, and walk-through, where you stand inside a room at eye height.
 
-### Sections and room models
-- **One tap per room**: open **Section** and tap a room. The box is cut round it and it stands like a little model, back walls tall and front walls low.
-- **Cut a box** over any rooms you like, draw the home as an **architect's floor plan**, or as a **line drawing**, and **save views** by name.
+### Rooms and looks
+- **One tap per room**: open **Rooms** and tap one. It stands like a little model, turned to its best corner. Go to the next room, turn it, or go back to the whole home from the bar on top.
+- **Flat pictures that look 3D**: **Drawn** repaints your home as an illustration and **Pixel art** as an old video game, seen from a corner. Your lamps still light up.
+- **Save views** by name, with their room and look.
 - **In Walk, tap a door, a window or a sliding door** to open or close it.
 
 ### Renders
@@ -99,8 +100,8 @@ Roost Atelier lights your home **once**, then never has to render it again.
 - **Pictures** of every room, or a **walk-through** from room to room.
 
 ### On your dashboard (with Roost Cards)
-- **Roost Atelier Rooms**: every room as a little model. Lamps really glow, the AC blows, the fan turns, tap to switch, and the card can follow you from room to room. Made with **Section → Make room pictures**.
-- **Roost Home Tour**: the whole floor and every room in 360°. Made with **Settings → Make dashboard pictures**.
+- **Roost Atelier Rooms**: every room as a little model. Lamps really glow, the AC blows, the fan turns, tap to switch, and the card can follow you from room to room. Made with **Look → Make pictures for my dashboard**, in the look you like; a whole home is about 2 MB.
+- **Roost Home Tour**: the whole floor and every room in 360°. Made with **Settings → 360° tour of the home**.
 - **Roost 3D Home**: the live 3D view on a dashboard.
 
 ### Smooth on tablets

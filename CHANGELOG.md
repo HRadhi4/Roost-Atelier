@@ -4,6 +4,22 @@ Every version of Roost Atelier, newest first. Update from HACS, then restart Hom
 
 ## Not released yet
 
+**Flat pictures that look 3D**
+- **Drawn** and **Pixel art**: your home, or one room, as an illustration or like an old video game, seen from a corner. Lamps light up in them.
+- **Pictures for the dashboard in any of these looks**, made in one go: press **Look**, then **Make pictures for my dashboard**. A whole home is about 2 MB, so a small server has nothing to do but keep them.
+
+**Clear buttons**
+- **Section is now two buttons:** **Rooms** (what to see) and **Look** (how it looks, picked from small pictures).
+- **While you see one room**, its name stays on top with the next room, a turn, and the way back to the whole home. Each room turns to the corner it is seen best from.
+- **The left bar has six buttons instead of fourteen:** Doors holds doors, windows, sliders, arches and openings, each with a short explanation. Stairs, Check, Import, Measure and Note are under More.
+- **On a phone and beside the plan**, the buttons under the 3D view show their names.
+- One press is enough to go from one open menu to another.
+
+**Tidier in 3D**
+- Pictures, mirrors and wall shelves no longer float where a wall is cut low, and hidden ceiling strips no longer draw lines in the air.
+- Trees have real leaves and branches on phones too, instead of cones.
+- A lamp no longer leaves a white blot on the floor of a room model.
+
 **Moving around**
 - **The picture stays the same while you move.** Colours, light and sharpness no longer change when you start or stop. A slow screen picks a sharpness it can keep up with and stays there.
 - **Walk past furniture.** In Walk, furniture no longer stops you; only walls do, and something tall steps aside while you are inside it.
