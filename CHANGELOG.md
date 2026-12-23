@@ -2,7 +2,7 @@
 
 Every version of Roost Atelier, newest first. Update from HACS, then restart Home Assistant.
 
-## Not released yet
+## 0.29.1 — 2026-12-23
 
 **Privacy**
 - When Home Assistant's own AI reads a room photo, the copy made for it in your media folder is removed right after. Copies left by earlier versions are tidied away within a day.
