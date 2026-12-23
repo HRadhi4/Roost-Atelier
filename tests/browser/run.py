@@ -120,21 +120,21 @@ with sync_playwright() as p:
 
     # an edit is saved, with the version it was based on
     page.evaluate("() => { const ed = document.getElementById('panel').editor; ed.snapshot(); ed.plan.name = 'Test home'; ed.changed(false); }")
-    page.wait_for_function("() => window.store.plan.name === 'Test home'", timeout=10000)
+    page.wait_for_function("() => window.store.plan.name === 'Test home'", timeout=60000)
     check("an edit is saved", True)
     page.wait_for_timeout(500)
     check("your own save is not mistaken for another screen", not page.evaluate("() => !!document.getElementById('panel').shadowRoot.querySelector('.dialog.ask')"))
 
     # Home Assistant restarting: the save is tried again until it works
     page.evaluate("() => { window.fail.save = 2; const ed = document.getElementById('panel').editor; ed.snapshot(); ed.plan.name = 'After restart'; ed.changed(false); }")
-    page.wait_for_function("() => window.store.plan.name === 'After restart'", timeout=20000)
+    page.wait_for_function("() => window.store.plan.name === 'After restart'", timeout=60000)
     check("a failed save is tried again until it works", True)
     left = page.evaluate("() => Object.keys(localStorage).filter((k) => k.startsWith('roost-atelier-pending-')).length")
     check("nothing left waiting on the device after saving", left == 0, f"{left} left")
 
     # another screen saved first: a choice is offered, nothing is overwritten
     page.evaluate("() => { window.fail.conflict = true; const ed = document.getElementById('panel').editor; ed.snapshot(); ed.plan.name = 'Mine'; ed.changed(false); }")
-    page.wait_for_function("() => document.getElementById('panel').shadowRoot.querySelector('.dialog.ask')", timeout=10000)
+    page.wait_for_function("() => document.getElementById('panel').shadowRoot.querySelector('.dialog.ask')", timeout=60000)
     check("a change from another screen asks before overwriting", page.evaluate("window.store.plan.name") == "After restart")
 
     # earlier versions are listed

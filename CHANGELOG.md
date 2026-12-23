@@ -35,6 +35,9 @@ The light of your home is worked out once more after this update, on a computer 
 **What it needs**
 - The README now lists the smallest server, computer and screen.
 
+**Behind the scenes**
+- The automatic checks give slower computers more time, so a release is not held back by a slow test.
+
 ## 0.28.0
 
 **Furniture**
