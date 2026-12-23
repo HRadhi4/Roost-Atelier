@@ -189,7 +189,11 @@ async def async_recognize(hass: HomeAssistant, file: str, entity_id: str | None)
     }
     if entity_id:
         data["entity_id"] = entity_id
-    result = await hass.services.async_call("ai_task", "generate_data", data, blocking=True, return_response=True)
+    try:
+        result = await hass.services.async_call("ai_task", "generate_data", data, blocking=True, return_response=True)
+    finally:
+        # the AI has seen it: the copy of a room photo does not stay in the media folder
+        await hass.async_add_executor_job(lambda: (dest_dir / file).unlink(missing_ok=True))
     items = (result or {}).get("data", {}).get("items", []) if isinstance(result, dict) else []
     clean = []
     for it in items if isinstance(items, list) else []:

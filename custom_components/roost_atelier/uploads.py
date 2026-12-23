@@ -299,6 +299,13 @@ def cleanup(hass, used: set[str], plan_ids: set[str]) -> dict[str, int]:
     for p in base.iterdir():
         if p.is_file() and NAME.match(p.name) and p.name not in used and p.stat().st_mtime < day_ago:
             drop(p)
+    # copies earlier versions left in the media folder after "Read a photo" with Home Assistant's AI
+    media = hass.config.media_dirs.get("local")
+    shown = Path(media) / "roost_atelier" if media else None
+    if shown and shown.is_dir():
+        for p in shown.iterdir():
+            if p.is_file() and NAME.match(p.name) and p.stat().st_mtime < day_ago:
+                drop(p)
     for sub, suffix in (("light", ".rab.gz"), ("photos", ".jpg"), ("renders", ".rrn")):
         d = base / sub
         if not d.is_dir():
