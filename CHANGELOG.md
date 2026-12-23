@@ -2,7 +2,7 @@
 
 Every version of Roost Atelier, newest first. Update from HACS, then restart Home Assistant.
 
-## Not released yet
+## 0.28.0
 
 **Furniture**
 - **No more plain shapes.** Over 75 pieces are built again the way the real ones are: turned and tapered legs, woven baskets, clothes that hang in folds, towels over their rail, real controls on the machines, office chairs on wheels, shelves with books and plants. They keep their sizes, colours and places in your plan.
