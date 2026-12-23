@@ -107,7 +107,7 @@ Roost Atelier lights your home **once**, then never has to render it again.
 Tablets and phones never do the heavy work: they only show the light a computer has baked. The home is only redrawn when something changes. While you drag, it draws at lower sharpness and sharpens again when you let go. Quality adjusts to your device automatically, or you can choose it yourself. The dashboard card loads a 6 KB file; the 3D engine loads only when a card is on screen.
 
 ### Five languages
-English, Arabic, Spanish, Russian and Simplified Chinese. Pick one in Settings (or let it follow your Home Assistant language). In Arabic the whole layout switches to right-to-left.
+English, Arabic, French, Spanish, Russian and Simplified Chinese. Pick one in Settings (or let it follow your Home Assistant language). In Arabic the whole layout switches to right-to-left.
 
 
 [← Back to the README](../README.md)

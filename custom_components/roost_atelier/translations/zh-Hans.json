@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Roost Atelier",
+        "description": "在侧边栏添加 Atelier（用于以 3D 搭建您的家），并为仪表板添加 Roost Atelier 卡片。"
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Roost Atelier 已添加。"
+    }
+  }
+}

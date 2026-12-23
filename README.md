@@ -73,7 +73,7 @@ Open **Section** and tap a room. The box is cut round it by itself, back walls t
 | **Control** | Tap any light, AC, curtain, TV or lock in the 3D home to switch it. In Walk, tap a door or a window to open it. |
 | **Dashboard** | **Roost Atelier Rooms** (every room as a little model with glowing lamps), **Roost Home Tour** (every room in 360°) and **Roost 3D Home** (the live 3D), all in Roost Cards. |
 
-Works on computers, tablets and phones, in English, Arabic (right to left), Spanish, Russian and Chinese. [Everything it can do →](docs/features.md)
+Works on computers, tablets and phones, in English, Arabic (right to left), French, Spanish, Russian and Chinese. [Everything it can do →](docs/features.md)
 
 <p align="center"><img src="docs/media/editor.jpg" width="760" alt="The Atelier: tools on the left, the plan in the middle with room names on small cards, the live 3D home next to it, and the settings on the right"></p>
 

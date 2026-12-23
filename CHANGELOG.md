@@ -2,7 +2,11 @@
 
 Every version of Roost Atelier, newest first. Update from HACS, then restart Home Assistant.
 
-## Not released yet
+## 0.27.0
+
+**Languages**
+- **French**, beside English, Arabic, Spanish, Russian and Chinese. Adding Roost Atelier in Home Assistant now speaks all six too.
+- Long tool names in Spanish and Russian no longer break in the middle of a word, and the buttons under the 3D view fit when the view is narrow.
 
 **Live map**
 - A new **Live map** button colours every room by its sensors: temperature, humidity, CO₂, movement (it fades over half an hour), power use, and open doors and windows. Sensors are found by themselves through your Home Assistant areas; each room can also be given its area by hand.

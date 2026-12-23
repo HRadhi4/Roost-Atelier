@@ -54,7 +54,7 @@ function floorThumb(name) { if (String(name).startsWith("own:")) return ""; if (
 const CSS = `
 :host{display:block;height:100vh;height:100dvh;position:relative}
 .ed{--bg:#0B0D17;--panel:rgba(20,24,49,.92);--border:#242A4D;--text:#EEF0FF;--muted:#9AA3D9;--inset:#1D2244;--track:#262C52;--grid:rgba(154,163,217,.08);--wall:#C9CEF0;--acc1:#6D4BFF;--acc2:#8B6CFF;
-  position:absolute;inset:0;display:grid;grid-template-columns:76px 1fr 300px;grid-template-rows:56px 1fr;background:var(--bg);color:var(--text);font:500 13px/1.35 Inter,var(--paper-font-body1_-_font-family,system-ui,sans-serif);overflow:hidden;-webkit-tap-highlight-color:transparent;user-select:none}
+  position:absolute;inset:0;display:grid;grid-template-columns:minmax(76px,max-content) 1fr 300px;grid-template-rows:56px 1fr;background:var(--bg);color:var(--text);font:500 13px/1.35 Inter,var(--paper-font-body1_-_font-family,system-ui,sans-serif);overflow:hidden;-webkit-tap-highlight-color:transparent;user-select:none}
 .ed.light{--bg:#EEF1FA;--panel:rgba(255,255,255,.95);--border:#E2E5F2;--text:#161936;--muted:#5E668F;--inset:#EEF0FA;--track:#DDE1F0;--grid:rgba(94,102,143,.10);--wall:#2A2F45}
 .ed[data-layout=plan] .three,.ed[data-layout=three] .plan{display:none}
 .ed[data-layout=plan] main,.ed[data-layout=three] main{grid-template-columns:1fr}
@@ -78,8 +78,8 @@ aside button:not(.on):not(.primary):not(.danger):not(.x):not([data-close]):not(.
 aside button.danger{background:color-mix(in srgb,#FF7A7A 14%,var(--inset))}
 .status{color:var(--muted);font-size:12px;min-width:64px;text-align:center}
 nav{grid-row:2;display:flex;flex-direction:column;gap:6px;padding:10px 8px;border-inline-end:1px solid var(--border);background:var(--panel);overflow:auto;z-index:2}
-nav button{width:60px;min-height:52px;height:auto;padding:6px 2px 5px;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;flex:none}
-nav button span{font-size:10px;line-height:1.1;font-weight:600;text-align:center;overflow-wrap:anywhere;max-width:100%;color:var(--muted)}
+nav button{width:auto;min-width:60px;max-width:74px;min-height:52px;height:auto;padding:6px 2px 5px;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;flex:none}
+nav button span{font-size:10px;line-height:1.1;font-weight:600;text-align:center;overflow-wrap:break-word;max-width:100%;color:var(--muted)}
 nav button.on span{color:inherit}
 nav .sep{height:1px;background:var(--border);margin:4px 6px}
 main{grid-row:2;display:grid;grid-template-columns:1.2fr 1fr;min-width:0;min-height:0}
@@ -1659,7 +1659,7 @@ export class AtelierEditor {
       <div class="row between"><span>${t("Small things on the furniture")}</span><button data-styled class="${st.styled !== false ? "on" : ""}"><ra-icon icon="item:vase"></ra-icon></button></div>
       <div class="row between"><span>${t("Real sky")}</span><button data-hdr class="${st.hdr !== false ? "on" : ""}"><ra-icon icon="mdi:weather-partly-cloudy"></ra-icon></button></div>
       <p class="tip">${t("On High quality the dashboard traces the real light whenever you stop moving, like a studio render.")}</p>
-      <div class="field"><h3>${t("Quality")}</h3><div class="seg">${["auto", "low", "medium", "high"].map((q) => `<button data-q="${q}" class="${(st.quality || "auto") === q ? "on" : ""}">${t(q[0].toUpperCase() + q.slice(1))}</button>`).join("")}</div></div>
+      <div class="field"><h3>${t("Quality")}</h3><div class="seg wrap">${["auto", "low", "medium", "high"].map((q) => `<button data-q="${q}" class="${(st.quality || "auto") === q ? "on" : ""}">${t(q[0].toUpperCase() + q.slice(1))}</button>`).join("")}</div></div>
       <div class="field"><h3>${t("Level")}</h3><input type="text" data-fname value="${esc(f.name)}">${p.floors.length > 1 ? `<div class="row"><button class="danger" data-delfloor><ra-icon icon="mdi:delete-outline"></ra-icon>${t("Delete")}</button></div>` : ""}</div>
       <div class="field"><h3>${t("Language")}</h3><select data-lang>${LANGS.map(([k, l]) => `<option value="${k}" ${savedLang() === k ? "selected" : ""}>${k === "auto" ? t("Auto") : l}</option>`).join("")}</select></div>
       <div class="field"><h3>${t("Outside the windows")}</h3><div data-outside></div></div>

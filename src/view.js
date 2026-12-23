@@ -35,6 +35,7 @@ export const VIEW_CSS = `
 .av .bar ra-icon{--mdc-icon-size:18px}
 .av .bar .lbl{display:none}
 @container (min-width:560px){.av .bar .lbl{display:inline}}
+@container (max-width:430px){.av .bar{left:6px;right:6px;gap:6px}.av .bar button{padding:0;min-width:40px}}
 .av .prog{position:absolute;top:12px;inset-inline-end:12px;display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:12px;background:rgba(20,24,49,.62);color:#fff;font:600 11px Inter,-apple-system,'Segoe UI',Roboto,sans-serif;backdrop-filter:blur(10px);transition:opacity .2s}
 .av .prog i{display:block;width:60px;height:4px;border-radius:2px;background:rgba(255,255,255,.2);overflow:hidden}
 .av .prog i b{display:block;height:100%;background:linear-gradient(90deg,#6D4BFF,#8B6CFF);width:0}

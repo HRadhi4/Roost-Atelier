@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Roost Atelier",
+        "description": "Añade el Atelier a la barra lateral, donde construye su casa en 3D, y la tarjeta Roost Atelier para sus paneles."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Roost Atelier ya está añadido."
+    }
+  }
+}

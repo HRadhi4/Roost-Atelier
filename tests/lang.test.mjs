@@ -1,4 +1,4 @@
-// Every word shown on screen has Arabic, Spanish, Russian and Chinese.
+// Every word shown on screen has Arabic, French, Spanish, Russian and Chinese.
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { allWords, setLang, t, isRtl } from "../src/i18n.js";
@@ -48,6 +48,7 @@ for (const [l, d] of Object.entries(W)) for (const [k, v] of Object.entries(d)) 
 setLang("es-ES"); if (t("Save") !== "Guardar" || isRtl()) bad++;
 setLang("zh-Hans"); if (t("Save") !== "保存") bad++;
 setLang("ar"); if (!isRtl()) bad++;
-setLang("fr"); if (t("Save") !== "Save") bad++;
+setLang("fr-FR"); if (t("Save") !== "Enregistrer" || isRtl()) bad++;
+setLang("it"); if (t("Save") !== "Save") bad++;
 if (bad) { console.error("language check failed"); process.exit(1); }
 console.log(`languages ok: ${all.size} words in ${Object.keys(W).length} languages`);

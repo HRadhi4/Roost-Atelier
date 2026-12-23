@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Roost Atelier",
+        "description": "Ajoute l'Atelier à la barre latérale, où vous construisez votre maison en 3D, et la carte Roost Atelier pour vos tableaux de bord."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Roost Atelier est déjà ajouté."
+    }
+  }
+}
