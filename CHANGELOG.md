@@ -2,7 +2,7 @@
 
 Every version of Roost Atelier, newest first. Update from HACS, then restart Home Assistant.
 
-## Not released yet
+## 0.29.0 — 2026-12-23
 
 **Flat pictures that look 3D**
 - **Drawn** and **Pixel art**: your home, or one room, as an illustration or like an old video game, seen from a corner. Lamps light up in them.

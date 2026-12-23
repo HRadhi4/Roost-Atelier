@@ -1,6 +1,6 @@
 {
   "name": "roost-atelier",
-  "version": "0.28.0",
+  "version": "0.29.0",
   "description": "Build your home in realistic 3D and watch it live on Home Assistant dashboards.",
   "scripts": {
     "build": "node build.mjs",
