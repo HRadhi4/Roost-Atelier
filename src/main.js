@@ -1,6 +1,7 @@
 // Roost Atelier: the dashboard card and the Atelier sidebar page. Heavy parts load only when needed.
 import { langFor, t, isRtl } from "./i18n.js";
 import "./icons.js";
+import { defineAerie } from "./aerie.js";
 
 const VERSION = __VERSION__;
 const loadView = () => import("./view.js");
@@ -17,7 +18,8 @@ class RoostAtelierCard extends HTMLElement {
   static getConfigElement() { return document.createElement("roost-atelier-card-editor"); }
   setConfig(c) {
     const old = this._config; this._config = { height: 420, view: "3d", toolbar: true, hotspots: true, photo: false, quality: "auto", language: "auto", ...c };
-    if (this._view && old && (old.plan !== c.plan || old.toolbar !== c.toolbar || old.quality !== c.quality || old.view !== c.view || old.look !== c.look || old.room !== c.room || JSON.stringify(old.box) !== JSON.stringify(c.box) || old.floor !== c.floor || old.tap !== c.tap || old.hotspots !== c.hotspots || old.start_view !== c.start_view)) { this._view.dispose(); this._view = null; this._booted = false; this.boot(); }
+    const n = this._config; // (what was left out counts as its usual value, so opening the editor never builds the home again)
+    if (this._view && old && (old.plan !== n.plan || old.toolbar !== n.toolbar || old.quality !== n.quality || old.view !== n.view || old.look !== n.look || old.room !== n.room || JSON.stringify(old.box) !== JSON.stringify(n.box) || old.floor !== n.floor || old.tap !== n.tap || old.hotspots !== n.hotspots || old.start_view !== n.start_view)) { this._view.dispose(); this._view = null; this._booted = false; this.boot(); }
     if (this.card) this.card.style.height = this.height();
   }
   height() { const h = this._config.height; return typeof h === "number" ? `${h}px` : h || "420px"; }
@@ -54,9 +56,9 @@ class RoostAtelierCard extends HTMLElement {
       if (!id) { this.card.innerHTML = `<div class="av"><div class="empty">${t("No homes yet")}<br>Atelier → ${t("New home")}</div></div>`; this._booted = false; return; }
       const plan = await getPlan(this._hass, id);
       if (moved) { this.card.innerHTML = `<div class="av"><div class="empty">${t("The pictures of your home are now shown by the Roost Home Tour card in Roost Cards.")}</div></div>`; this._booted = false; return; }
-      this._view = new AtelierView(this.card, { toolbar: this._config.toolbar, hotspots: this._config.hotspots, view: this._config.view, box: this._config.box, look: this._config.look, photo: this._config.photo, quality: this._config.quality, tap: this._config.tap || "controls", startView: this._config.start_view, onMoreInfo: (e) => fire(this, "hass-more-info", { entityId: e }) });
+      this._view = new AtelierView(this.card, { ...(this.viewOptions?.() || {}), toolbar: this._config.toolbar, hotspots: this._config.hotspots, view: this._config.view, box: this._config.box, look: this._config.look, photo: this._config.photo, quality: this._config.quality, tap: this._config.tap || "controls", startView: this._config.start_view, onMoreInfo: (e) => fire(this, "hass-more-info", { entityId: e }) });
       this._view.setPlan(plan, this._config.floor || 0);
-      this._view.hass = this._hass;
+      this._view.hass = this._hass; this.ready?.();
       this._planId = id; this._updated = plan.updated; this._tries = 0;
       // the browser took the 3D away (too many open views or a driver hiccup): build it again
       this._view.engine.on("lost", () => setTimeout(() => { this.shutdown(); this.boot(); }, 1500));
@@ -122,6 +124,7 @@ class RoostAtelierPanel extends HTMLElement {
 if (!customElements.get("roost-atelier-card")) customElements.define("roost-atelier-card", RoostAtelierCard);
 if (!customElements.get("roost-atelier-card-editor")) customElements.define("roost-atelier-card-editor", RoostAtelierCardEditor);
 if (!customElements.get("roost-atelier-panel")) customElements.define("roost-atelier-panel", RoostAtelierPanel);
-// No card in the card picker: the Atelier makes the home and its pictures, and Roost Cards shows them
+defineAerie(RoostAtelierCard, { listPlans, fire });
+// The plain card is not in the card picker: the Atelier makes the home and its pictures, and Roost Cards shows them
 // (Roost Home Tour). The card element stays so dashboards that already use the live 3D keep working.
 console.info(`%c ROOST ATELIER %c ${VERSION} `, "background:#6D4BFF;color:#fff;border-radius:4px 0 0 4px;padding:2px 6px", "background:#141831;color:#fff;border-radius:0 4px 4px 0;padding:2px 6px");

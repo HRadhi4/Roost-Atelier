@@ -7,8 +7,8 @@ import { SAMPLES } from "./samples.bundle.js";
 const plan = { ...SAMPLES[0].make(), id: "home1", updated: 1000 }; window.SAMPLES = SAMPLES; window.T = await import("./samples.bundle.js");
 const log = (window.calls = []);
 window.store = { plan, versions: [], deleted: [] };
-window.fail = { save: 0, conflict: false };
-const subs = [];
+window.fail = { save: 0, conflict: false, lost: 0, other: false };
+const subs = (window.subs = []);
 const connection = {
   async sendMessagePromise(m) {
     log.push(m.type);
@@ -19,6 +19,8 @@ const connection = {
       if (fail.conflict) { fail.conflict = false; throw { code: "conflict", message: "changed elsewhere" }; }
       if (m.base != null && m.base !== store.plan.updated && !m.force) throw { code: "conflict", message: "changed elsewhere" };
       store.versions.unshift(store.plan); store.plan = { ...m.plan, id: "home1", updated: store.plan.updated + 1 };
+      // the save arrived but its answer never comes back (the connection dropped at that moment)
+      if (fail.lost > 0) { fail.lost--; if (fail.other) { fail.other = false; store.plan = { ...store.plan, name: "Theirs", save_id: "svother", updated: store.plan.updated + 1 }; } throw { code: "unknown_error", message: "Connection lost" }; }
       for (const s of subs) s({ plan_id: "home1", updated: store.plan.updated });
       return { id: "home1", updated: store.plan.updated };
     }

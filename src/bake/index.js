@@ -73,6 +73,10 @@ void main() {
   MIX = { scene, cam: new THREE.Camera() };
   return MIX;
 }
+// Walking through the home, the camera is set for the room you stand in. A sunny room seen through a door from a dim one
+// would burn out to white, though our eyes see both. So each room's light is brought most of the way to its own right
+// brightness. want: the exposure that room needs; ex: the camera's now. The room you stand in stays as it is (1).
+export const balance = (want, ex) => (want > 0 && ex > 0 ? Math.min(2.5, Math.max(0.05, (want / ex) ** 0.7)) : 1);
 // keyed weakly: materials made for one rebuild are forgotten with it
 const bakedCache = new WeakMap();
 // a material whose textures changed (a real texture arrived): its baked copy follows
@@ -277,6 +281,13 @@ export class BakeManager {
     e.onBaked?.();
     this.setState("ready");
   }
+  // the brightness of every room: what was set by hand, times the balance between rooms while walking
+  applyGain() { for (let i = 0; i < 33; i++) U.bakeRoomGain.value[i] = (this._gain?.[i] ?? 1) * (this.bal?.[i] ?? 1); }
+  // bal: one number for each room (place 0 is "no room"), or null for no balance
+  setBalance(bal) {
+    if (String(bal) === String(this.bal)) return false;
+    this.bal = bal; this.applyGain(); this._mixSig = null; this.mixDirty = true; return true;
+  }
   // how strongly each layer shines right now (light states, sky, sun, curtains, weather)
   update(w) {
     if (!this.active) return;
@@ -285,7 +296,9 @@ export class BakeManager {
     let mean = meta.stats.mean;
     if (!row && w.inside?.length) { mean = mean.slice(0, L); for (let l = 0; l < L; l++) { let v = 0; for (const r of w.inside) v += meta.stats.mean[(r + 1) * L + l] || 0; mean[l] = v / w.inside.length; } }
     const K = meta.layers.filter((l) => l.t === "sun").length, sunStart = L - 2 * K, dirStart = L - K;
-    let Eexp = 0, Ebase = 0;
+    let Eexp = 0, Ebase = 0; const nR = meta.rooms.length, base = (this.roomBase = new Float32Array(nR));
+    // the daylight of every room, for the balance between them while walking
+    const each = (v, l) => { if (v && !w.cut) for (let q = 0; q < nR; q++) base[q] += v * (meta.stats.mean[(q + 1) * L + l] || 0); };
     meta.layers.forEach((ly, l) => {
       let c = [0, 0, 0], meter = 1;
       if (ly.t === "light") c = w.lights[ly.id] || c;
@@ -300,11 +313,11 @@ export class BakeManager {
         if (ly.t === "sundir") meter = 0;
       }
       out[l].set(c[0], c[1], c[2]);
-      const add = meter * lum(c[0], c[1], c[2]) * (mean[row + l] ?? mean[l] ?? 0); Eexp += add; if (ly.t !== "light") Ebase += add;
+      const add = meter * lum(c[0], c[1], c[2]) * (mean[row + l] ?? mean[l] ?? 0); Eexp += add; if (ly.t !== "light") { Ebase += add; each(meter * lum(c[0], c[1], c[2]), l); }
       // in walk-through the live sun still lights the room: count it when setting the exposure
       if (ly.t === "sundir" && !w.cut && meter) { const add = meter * lum(...w.sun) * (w.sunKeyW?.[l - dirStart] || 0) * w.curtainAvg * (mean[row + l] ?? mean[l] ?? 0); Eexp += add; Ebase += add; }
     });
-    for (let i = 0; i < 33; i++) U.bakeRoomGain.value[i] = w.roomGain?.[i] ?? 1;
+    this._gain = w.roomGain; this.applyGain();
     this.Eavg = Eexp; this.Ebase = Ebase;
     meta.layers.forEach((ly, l) => (U.bakeKind.value[l] = ly.t === "light" ? (w.accents?.has(ly.id) ? 2 : 1) : 0));
     // mix again only when a weight really changed

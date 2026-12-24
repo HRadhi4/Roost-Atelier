@@ -2,6 +2,38 @@
 
 Every version of Roost Atelier, newest first. Update from HACS, then restart Home Assistant.
 
+## 0.30.0 — 2026-12-25
+
+**Roost Aerie, a new dashboard card**
+- **Your living 3D home as one card.** Tap a room to fly into it, press the real things in it, tap beside the home to fly back out. Add it from the card picker.
+- **The dock:** one bar with Rooms, Scenes, Sun, Walk and More. Rooms show how brightly each one is lit and switch from there.
+- **The ring:** press a lamp, a curtain, a fan, the AC or a speaker and a ring opens round it. Turn it to set it. A lock opens only when you hold its ring.
+- **Drag the sun** from dawn to night; the shadows sweep round and the sky changes with it.
+- **Make it yours in the card's editor:** where the dock sits, what is on it, glass or solid, dark, light or like the sky, colour, size, corners, how scenes look, and what a press does. Every card can be different.
+
+**Light scenes**
+- Twelve ready-made scenes for one room or the whole home. They look at what each lamp is and where it stands. Keep your own as well.
+
+**A nicer home to look at**
+- **A garden to choose:** green garden, desert courtyard, stone patio or Nordic meadow, with a path, plants, hedge, fence or wall, trees, a drive for the car, and small lights after sunset. Each part can be left out, and **Simple lawn** is the garden as it was.
+- **The back walls stand tall**, with their pictures, windows and air conditioners, and change over as you turn the home.
+- **The rest of the home steps into the shade** while you look at one room.
+- **New finishes for the picture:** Natural, Warm, Cinema, Crisp, Soft and Vivid, with warmth, contrast and colour to fine-tune.
+- Softer dusk, a real blue hour, sunbeams through the windows, rain and snow from your weather, and air you can see from the AC (cool or warm, and which way it blows).
+- **Pixel art drawn from scratch:** its own colours, planks, cladding, outlines and shadows, lamp light in steps, and the home on a floating island under a moving sky.
+
+**Small things**
+- What you point at gets an outline and its name. The mouse wheel over a lamp dims it.
+- Fuller controls: whites and colours, volume, fan speed, air direction, camera picture, battery, lock and cleaning progress, and a plain word when a device is not reachable.
+- New lights: wall lantern, spike light and string lights.
+- The home can turn slowly when left alone, and presses can have a soft sound. Both are off until you ask for them.
+- Bigger buttons and words on wide screens such as wall tablets.
+
+**Fixed**
+- "Changed on another screen" no longer shows when it was your own save whose answer got lost.
+- Walking from a bright room into a darker one by day no longer jumps in brightness.
+- Changing the time of day glides instead of jumping.
+
 ## 0.29.1 — 2026-12-23
 
 **Privacy**

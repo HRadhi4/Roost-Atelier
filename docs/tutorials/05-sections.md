@@ -9,7 +9,7 @@ The room stands on its own like a little model, turned to the corner you can see
 
 Want the walls in front gone? Press **Rooms** again and pick **Only the back two**.
 
-<img src="../media/rooms-look.gif" width="560" alt="Tapping Living room, then changing its look to Drawn and Pixel art, going to the next room and back to the whole home">
+<img src="../media/rooms-look.jpg" width="760" alt="A living room on its own, real and as pixel art">
 
 ## Pick how your home looks
 

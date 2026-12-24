@@ -8,6 +8,8 @@ import { CONTROLS_CSS, controlsHtml, bindControls } from "./controls.js";
 import { inside, ROOM_TYPES } from "./model.js";
 import { LOOK_PICS } from "./looks.js";
 import { RenderViewer, RENDER_CSS } from "./renderview.js";
+import { Dock, DOCK_CSS } from "./dock.js";
+import { play } from "./sounds.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
@@ -45,7 +47,7 @@ export const VIEW_CSS = `
 .av .prog i{display:block;width:60px;height:4px;border-radius:2px;background:rgba(255,255,255,.2);overflow:hidden}
 .av .prog i b{display:block;height:100%;background:linear-gradient(90deg,#6D4BFF,#8B6CFF);width:0}
 .av .prog.hide{opacity:0}
-.av .pop{position:absolute;z-index:6;width:min(268px,calc(100% - 24px));padding:12px;border-radius:20px;background:rgba(20,24,49,.9);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.12);box-shadow:0 18px 40px rgba(0,0,0,.4);box-sizing:border-box}
+.av .pop{position:absolute;z-index:6;width:min(284px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;padding:14px;border-radius:20px;background:rgba(20,24,49,.9);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.12);box-shadow:0 18px 40px rgba(0,0,0,.4);box-sizing:border-box;animation:avin .12s ease-out}
 .av .side{position:absolute;z-index:6;top:10px;bottom:62px;inset-inline-end:10px;width:min(320px,calc(100% - 20px));padding:14px;border-radius:22px;background:rgba(20,24,49,.9);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.12);box-shadow:0 18px 40px rgba(0,0,0,.4);overflow:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:12px;color:#EEF0FF;font:500 13px Inter,-apple-system,'Segoe UI',Roboto,sans-serif}
 .av .side .top{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .av .side .top b{font:600 16px "Space Grotesk",Inter,-apple-system,'Segoe UI',Roboto,sans-serif}
@@ -97,11 +99,14 @@ export const VIEW_CSS = `
 .av .cutlay .hint button{all:unset;cursor:pointer;padding:4px 10px;border-radius:10px;background:rgba(255,255,255,.14)}
 .av .cutlay i{position:absolute;border:2px dashed #8B6CFF;background:rgba(109,75,255,.14);border-radius:6px;pointer-events:none}
 ${CONTROLS_CSS}
+${DOCK_CSS}
 .av .empty{position:absolute;inset:0;display:grid;place-items:center;color:#9AA3D9;font:500 14px Inter,-apple-system,'Segoe UI',Roboto,sans-serif;text-align:center;padding:20px}
 `;
 
 export class AtelierView {
-  constructor(host, { onMoreInfo, toolbar = true, hotspots = true, editing = false, view = "3d", photo = false, quality = "auto", canBake, store, tap = "controls", onSaveView, startView, box, look } = {}) {
+  constructor(host, { onMoreInfo, toolbar = true, hotspots = true, editing = false, view = "3d", photo = false, quality = "auto", canBake, store, tap = "controls", onSaveView, startView, box, look, ui = null } = {}) {
+    // ui: the choices of this one card (where the dock sits, its shape and colours, how things answer a press)
+    this.ui = ui; this.dockOn = !!ui;
     this.look0 = LOOKS.some(([k]) => k === look && k !== "real") ? look : null;
     this.onSaveView = onSaveView; this.startView = startView; this.box = box;
     this.host = host; this.onMoreInfo = onMoreInfo; this.tapMode = editing ? "toggle" : tap; this.editing = editing;
@@ -128,11 +133,11 @@ export class AtelierView {
     // a press anywhere else closes what is open; the bar's own buttons see to that themselves (redrawing the bar under a
     // finger would swallow the press)
     this.root.addEventListener("pointerdown", (e) => {
-      const p = e.composedPath(), inn = (el) => el && p.includes(el); if (this.popEl && !inn(this.popEl) && !p.some((n) => n.classList?.contains?.("hs"))) this.closePanel();
+      const p = e.composedPath(), inn = (el) => el && p.includes(el); if (this.dock.hEl && !inn(this.dock.hEl) && !p.some((n) => n.classList?.contains?.("hs"))) { this.closePanel(); this._shut = performance.now(); } if (this.popEl && !inn(this.popEl) && !p.some((n) => n.classList?.contains?.("hs"))) this.closePanel();
       if (inn(this.root.querySelector(".bar")) || inn(this.chEl)) return;
       if (this.secEl && !inn(this.secEl)) this.closeSection(); if (this.lyEl && !inn(this.lyEl)) this.closeLayers(); if (this.lkEl && !inn(this.lkEl)) this.closeLook();
     });
-    this.toolbar = toolbar; this.photoOn = photo;
+    this.toolbar = toolbar; this.photoOn = photo; this.dock = new Dock(this);
     this.drawBar();
     this.io = new IntersectionObserver(([e]) => this.engine.setVisible(e.isIntersecting)); this.io.observe(this.root);
   }
@@ -149,7 +154,7 @@ export class AtelierView {
     const sun = h.states["sun.sun"];
     if (sun !== this._sun) { this._sun = sun; this.engine.setSun(this.plan.settings?.sun === false ? null : sun); }
     if (this.layer && h.states !== this._lyS) { this._lyS = h.states; const n = Date.now(); clearTimeout(this._lyT); this._lyT = setTimeout(() => this.refreshLayer(), Math.max(0, 900 - (n - (this._lyN || 0)))); }
-    if (changed) { this._last = states; this.engine.setStates(states); if (this.openId) this.refreshPanel(); this.rv?.update(); }
+    if (changed) { this._last = states; this.engine.setStates(states); this.dock.changed(); if (this.openId) this.refreshPanel(); this.rv?.update(); }
   }
   setPlan(plan, floor = 0) {
     this.plan = plan;
@@ -333,7 +338,7 @@ export class AtelierView {
     el.querySelector("b").style.width = `${Math.max(0, p) * 100}%`;
   }
   drawHot(list) {
-    const seen = new Set();
+    const seen = new Set(), few = this.dock?.live && this.dock.cfg.buttons === "rooms";
     for (const h of list) {
       seen.add(h.id);
       let el = this.hsMap.get(h.id);
@@ -350,11 +355,12 @@ export class AtelierView {
         btn.addEventListener("pointercancel", () => { clearTimeout(timer); down = null; });
         btn.addEventListener("click", (e) => e.stopPropagation());
         btn.addEventListener("contextmenu", (e) => e.preventDefault());
+        btn.addEventListener("pointerenter", (e) => { if (e.pointerType !== "touch" && !el._stack) this.engine.select(el.dataset.id); }); btn.addEventListener("pointerleave", () => this.engine.select(this.openId));
         this.hotEl.appendChild(el); this.hsMap.set(h.id, el);
       }
       el.dataset.id = h.id; el._stack = h.stack ? h.pos : null; el.classList.toggle("stack", !!h.stack);
       if (h.stack) {
-        el.classList.toggle("on", !!h.state.on); el.classList.toggle("hide", !h.visible);
+        el.classList.toggle("on", !!h.state.on); el.classList.toggle("hide", !h.visible || (few && !this.engine.focusId && (!this.engine.section || this.engine.wholeBox)));
         el.style.left = `${h.x}px`; el.style.top = `${h.y}px`;
         const ic = el.querySelector("ra-icon"); if (ic.getAttribute("icon") !== "mdi:magnify-plus-outline") ic.setAttribute("icon", "mdi:magnify-plus-outline");
         el.firstElementChild.setAttribute("aria-label", `${h.stack.length} ${t("devices")}`);
@@ -362,7 +368,7 @@ export class AtelierView {
         continue;
       }
       const on = h.state.on || h.state.open > 0.05 && h.kind === "curtain" || h.state.open === true;
-      el.classList.toggle("on", !!on); el.classList.toggle("hide", !h.visible);
+      el.classList.toggle("on", !!on); el.classList.toggle("lead", !!this.engine.focusId); el.classList.toggle("hide", !h.visible || (few && !this.engine.focusId && (!this.engine.section || this.engine.wholeBox) && this.engine.view !== "walk"));
       el.style.setProperty("--c", COLORS[h.kind] || "#8B6CFF");
       el.style.left = `${h.x}px`; el.style.top = `${h.y}px`;
       const icon = h.kind === "curtain" ? (on ? "mdi:curtains" : "mdi:curtains-closed") : h.kind === "door" ? (on ? "mdi:door-open" : "mdi:door-closed") : h.kind === "lock" ? (h.state.locked ? "mdi:lock" : "mdi:lock-open-variant") : h.kind === "light" ? (on ? "mdi:lightbulb-on" : "mdi:lightbulb-outline") : KINDS[h.kind]?.icon || "mdi:circle";
@@ -372,7 +378,7 @@ export class AtelierView {
       const sp = el.querySelector("span"); if (sp.textContent !== lbl) sp.textContent = lbl;
     }
     for (const [id, el] of this.hsMap) if (!seen.has(id)) { el.remove(); this.hsMap.delete(id); }
-    if (this.popEl) this.placePop();
+    if (this.popEl || this.dock.hEl) this.placePop();
   }
   dev(id) { return this.plan?.floors.flatMap((f) => f.devices).find((d) => d.id === id); }
   toggle(id) {
@@ -381,7 +387,7 @@ export class AtelierView {
     if (this.editing && !this.testing) { this.onDemo?.(d); return; }
     // a group: every device in it goes the same way as the one tapped
     const group = d.group ? (this.plan?.floors.flatMap((f) => f.devices) || []).filter((x) => x.group === d.group) : null;
-    if (group && group.length > 1 && this.tapMode !== "controls") {
+    if (group && group.length > 1 && (this.dock.live ? this.dock.press === "toggle" : this.tapMode !== "controls")) {
       const want = !this.engine.isOn(id);
       for (const x of group) {
         if (!x.entity || (this._hass && !this._hass.states[x.entity])) { this.engine.pretend(x.id, want); continue; }
@@ -393,41 +399,54 @@ export class AtelierView {
       return;
     }
     // no working entity yet: it still switches on and off here, so the home can be tried out
-    if (!d.entity || (this._hass && !this._hass.states[d.entity])) { if (!this.engine.pretend(id)) this.onDemo?.(d); return; }
-    if (this.tapMode === "controls") return this.openId === id && this.popEl ? this.closePanel() : this.open(id);
+    if (!d.entity || (this._hass && !this._hass.states[d.entity])) { play(this.engine.isOn(id) ? "off" : "on", this.dock.vol); if (this.dock.live && this.dock.press === "halo" && this.dock.dial(d)) return this.open(id); if (!this.engine.pretend(id)) this.onDemo?.(d); this.dock.changed(); return; }
+    if ((this.tapMode === "controls" || this.testing) && !(this.dock.live && this.dock.press === "toggle")) return this.openId === id && this.popEl ? this.closePanel() : this.open(id, this.dock.live && this.dock.press === "card" ? "card" : undefined);
     const dom = d.entity.split(".")[0];
     if (dom === "lock" || dom === "alarm_control_panel" || dom === "sensor" || dom === "binary_sensor" || dom === "person" || dom === "device_tracker") return this.more(id);
     if (tapAction(this._hass, d.entity) === false) this.more(id);
   }
   more(id) { const d = this.dev(id); if (this.editing && !this.testing) { if (d) this.onDemo?.(d); return; } if (this.testing && (!d?.entity || !this._hass?.states[d.entity])) { this.engine.pretend(id); return; } if (d?.entity) this.onMoreInfo?.(d.entity); else this.onDemo?.(d); }
-  tap(hit) { if (hit.device) this.toggle(hit.device); else this.onPick?.(hit); }
+  tap(hit) {
+    if (hit.device) return this.toggle(hit.device); const e = this.engine;
+    // a tap on a room flies into it, a tap beside the home flies back out (a press that only closed something does neither)
+    if (this.dock.live && e.view === "3d" && (!e.section || e.wholeBox || e.focusId) && this.dock.cfg.tapRooms !== false) { if (performance.now() - (this._shut || -1e9) < 400) return; const id = hit.room || (hit.item && e.roomOf(hit.point)); if (hit.outside) { if (e.focusId) this.dock.enter(null, false); return; } if (id && id !== e.focusId && this.dock.rooms().some((r) => r.id === id)) return this.dock.enter(id, !!this.dock.tab); }
+    if (!hit.outside) this.onPick?.(hit);
+  }
+  iconOf(rec, s = {}) { const k = rec?.kind, on = s.on || s.open === true || s.open > 0.05; return k === "curtain" ? (on ? "mdi:curtains" : "mdi:curtains-closed") : k === "door" ? (on ? "mdi:door-open" : "mdi:door-closed") : k === "lock" ? (s.locked ? "mdi:lock" : "mdi:lock-open-variant") : k === "light" ? (on ? "mdi:lightbulb-on" : "mdi:lightbulb-outline") : KINDS[k]?.icon || "mdi:circle"; }
   // ---------------------------------------------------------------- the controls of a device
   // in the 3D and top views a small pop-up next to it; walking in a room, a side panel with everything in that room
-  open(id) {
-    const d = this.dev(id); if (!d?.entity) return;
-    this.openId = id;
+  open(id, how) {
+    const d = this.dev(id); if (!d) return; const live = this.dock.live;
+    if (live && how !== "card" && this.dock.press === "halo") { const was = this.openId; this.closePanel(); if (was === id) return; if (this.dock.openHalo(id)) { this.openId = id; this.engine.select(id); this.dock.hint(null); play("open", this.dock.vol); this.engine.holdStill = true; return this.placePop(); } }
+    if (!d.entity) return;
+    this.openId = id; this.engine.select(id); this.dock.hint(null); play("open", this.dock.vol); this.engine.holdStill = true;
     if (this.engine.view === "walk") { this.popEl?.remove(); this.popEl = null; this.drawSide(); }
     else { this.sideEl?.remove(); this.sideEl = null; this.drawPop(); }
   }
-  closePanel() { this.popEl?.remove(); this.sideEl?.remove(); this.popEl = this.sideEl = null; this.openId = null; }
+  closePanel() { this.dock.closeHalo(); this.popEl?.remove(); this.sideEl?.remove(); this.popEl = this.sideEl = null; if (this.openId) { this.openId = null; this.engine.select(null); this.engine.holdStill = !!this.dock.tab; } }
   refreshPanel() {
     const el = this.popEl || this.sideEl; if (!el || el.querySelector(".ctl[data-busy]")) return;
     if (this.popEl) this.drawPop(); else this.drawSide();
   }
+  roomName(d) { const r = this.engine.floor?.rooms.find((q) => inside([d.x, d.y], q.pts)); return r ? t(r.name) : ""; }
   colour(d) { return COLORS[d.kind || "light"] || "#8B6CFF"; }
   drawPop() {
     const d = this.dev(this.openId); if (!d) return this.closePanel();
     if (!this.popEl) { this.popEl = document.createElement("div"); this.popEl.className = "pop"; this.root.appendChild(this.popEl); }
-    this.popEl.innerHTML = controlsHtml(this._hass, d.entity, d.name, this.colour(d));
+    this.popEl.innerHTML = controlsHtml(this._hass, d.entity, d.name, this.colour(d), { where: this.roomName(d) });
     bindControls(this.popEl, () => this._hass, (e) => { this.closePanel(); this.onMoreInfo?.(e); });
     this.placePop();
   }
   placePop() {
-    const el = this.popEl, hs = this.hsMap.get(this.openId); if (!el) return;
+    const hs = this.hsMap.get(this.openId), ha = this.dock.hEl;
+    if (ha) { const W = this.root.clientWidth, H = this.root.clientHeight, p = this.engine.midOf(this.openId) || [W / 2, H / 2], kk = parseFloat(this.root.style.getPropertyValue("--dk-k")) || 1, low = (ha.offsetHeight - 88) * kk; ha.style.left = `${Math.max(100 * kk, Math.min(W - 100 * kk, p[0]))}px`; ha.style.top = `${Math.max(96 * kk, Math.min(H - low - (["top", "left", "right"].includes(this.dock.cfg.place) ? 8 : (this.dock.el?.offsetHeight || 0) + 18), p[1]))}px`; }
+    const el = this.popEl; if (!el) return;
     const W = this.root.clientWidth, H = this.root.clientHeight, w = el.offsetWidth, h = el.offsetHeight;
     const x = hs ? parseFloat(hs.style.left) : W / 2, y = hs ? parseFloat(hs.style.top) : H / 2;
-    const left = Math.max(12, Math.min(W - w - 12, x - w / 2)), top = y - h - 28 > 8 ? y - h - 28 : Math.min(H - h - 8, y + 28);
-    el.style.left = `${left}px`; el.style.top = `${Math.max(8, top)}px`;
+    // beside it when there is room, so the thing itself stays in sight; on a phone above or under it
+    const wide = W > 640, right = x + 46 + w < W - 12, left = wide ? (right ? x + 46 : x - w - 46) : Math.max(12, Math.min(W - w - 12, x - w / 2));
+    const top = wide ? Math.max(60, Math.min(H - h - 76, y - h * 0.4)) : y - h - 28 > 8 ? y - h - 28 : Math.min(H - h - 8, y + 28);
+    el.style.left = `${Math.max(12, Math.min(W - w - 12, left))}px`; el.style.top = `${Math.max(8, top)}px`;
   }
   drawSide() {
     const d = this.dev(this.openId); if (!d) return this.closePanel();

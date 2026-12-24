@@ -50,7 +50,14 @@ Turn the home in **3D**, look straight down in **Top**, or **Walk** inside a roo
 
 Press **Rooms** and tap one: it stands on its own like a model on a table. Press **Look** to see it real, drawn, as pixel art, as lines or as a floor plan. Your lamps light up in all of them.
 
-<p align="center"><img src="docs/media/rooms-look.gif" width="560" alt="Tapping Living room, then changing its look to Drawn and Pixel art, and going back to the whole home"></p>
+<p align="center"><img src="docs/media/rooms-look.jpg" width="760" alt="A living room on its own as a little model, once real with its lamps on and once as pixel art"></p>
+
+### Live on a wall screen: Roost Aerie
+
+**Roost Aerie** is your living 3D home as one dashboard card. Tap a room to fly into it, press a lamp and turn the ring that opens round it, pick a light scene, or drag the sun from dawn to night. Where the dock sits, its shape, colours and size, and what a press does are all in the card's own editor.
+
+<p align="center"><img src="docs/media/aerie-day.jpg" width="49%" alt="Roost Aerie by day: the whole home with its garden, and the dock along the bottom"> <img src="docs/media/aerie-room.jpg" width="49%" alt="One room at night: the rest of the home in the shade, a ring round the lamp set to forty percent, and the room's devices and scenes on the dock"></p>
+<p align="center"><img src="docs/media/aerie-pixel.jpg" width="49%" alt="The same home as pixel art by day, on a floating island"> <img src="docs/media/aerie-pixel-night.jpg" width="49%" alt="The pixel art home at night under the stars, the lamps on"></p>
 
 ### On your dashboard
 
@@ -71,7 +78,9 @@ Press **Rooms** and tap one: it stands on its own like a model on a table. Press
 | **See** | 3D, top and walk-through views. Tap a room in **Rooms** to see it as a little model, pick a **Look** (real, drawn, pixel art, lines, floor plan), and save your favourite views. |
 | **Render** | **Soft** pictures in seconds on any computer, or **Realistic** traced light, by day, at sunset and at night. |
 | **Control** | Tap any light, AC, curtain, TV or lock in the 3D home to switch it. In Walk, tap a door or a window to open it. |
-| **Dashboard** | **Roost Atelier Rooms** (every room as a little model with glowing lamps), **Roost Home Tour** (every room in 360°) and **Roost 3D Home** (the live 3D), all in Roost Cards. |
+| **Outside** | A green garden, a desert courtyard, a stone patio or a Nordic meadow, with a path, plants and small lights after sunset. Rain and snow follow your weather. |
+| **Scenes** | Twelve light scenes for one room or the whole home, and your own. |
+| **Dashboard** | **Roost Aerie** (the living home to fly through, in the card picker once the Atelier is installed), **Roost Atelier Rooms** (every room as a little model with glowing lamps), **Roost Home Tour** (every room in 360°) and **Roost 3D Home** (the live 3D), all in Roost Cards. |
 
 Works on computers, tablets and phones, in English, Arabic (right to left), French, Spanish, Russian and Chinese. [Everything it can do →](docs/features.md)
 

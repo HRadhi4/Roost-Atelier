@@ -132,6 +132,21 @@ with sync_playwright() as p:
     left = page.evaluate("() => Object.keys(localStorage).filter((k) => k.startsWith('roost-atelier-pending-')).length")
     check("nothing left waiting on the device after saving", left == 0, f"{left} left")
 
+    # a save that arrived but whose answer got lost is still our own: tried again, no question about another screen
+    ASK = "!!document.getElementById('panel').shadowRoot.querySelector('.dialog.ask')"
+    page.evaluate("() => { window.fail.lost = 2; const ed = document.getElementById('panel').editor; ed.snapshot(); ed.plan.name = 'Lost answer'; ed.changed(false); }")
+    page.wait_for_function("() => window.fail.lost === 1 && window.store.plan.name === 'Lost answer'", timeout=60000)
+    page.evaluate("() => { const ed = document.getElementById('panel').editor; ed.plan.name = 'Lost answer 2'; for (const s of window.subs) s({ plan_id: 'home1', updated: window.store.plan.updated }); }")
+    page.wait_for_function("() => window.fail.lost === 0 && window.store.plan.name === 'Lost answer 2' && !document.getElementById('panel').editor._unsaved || " + ASK, timeout=60000)
+    check("a save whose answer got lost is not mistaken for another screen", not page.evaluate("() => " + ASK))
+    left = page.evaluate("() => Object.keys(localStorage).filter((k) => k.startsWith('roost-atelier-pending-')).length")
+    check("nothing left waiting after a lost answer", left == 0, f"{left} left")
+    # but when another screen really did save after the lost answer, the choice is still offered
+    page.evaluate("() => { window.fail.lost = 1; window.fail.other = true; const ed = document.getElementById('panel').editor; ed.snapshot(); ed.plan.name = 'Mine too'; ed.changed(false); }")
+    page.wait_for_function("() => " + ASK, timeout=60000)
+    check("another screen's save after a lost answer still asks", page.evaluate("window.store.plan.name") == "Theirs")
+    page.evaluate("() => { const ed = document.getElementById('panel').editor; ed.root.querySelector('.dialog.ask').remove(); clearTimeout(ed._retry); window.store.plan.name = 'After restart'; ed._base = window.store.plan.updated; ed._sent = []; }")
+
     # another screen saved first: a choice is offered, nothing is overwritten
     page.evaluate("() => { window.fail.conflict = true; const ed = document.getElementById('panel').editor; ed.snapshot(); ed.plan.name = 'Mine'; ed.changed(false); }")
     page.wait_for_function("() => document.getElementById('panel').shadowRoot.querySelector('.dialog.ask')", timeout=60000)
@@ -330,6 +345,34 @@ with sync_playwright() as p:
     check("a light that is on glows on the picture", still["glowOn"], str(still))
     check("a door shows an arrow to the next room, and tapping it goes there", still["doorShown"] and still["inKitchen"] and still["doors"] == ["k"], str(still))
     check("a photo carries its camera and buttons land where 3D would draw them", still["sameCam"] and still["flatOk"], str(still))
+
+    # ---- Roost Aerie: the living home as a card, with its dock, its rooms and the ring round what you press
+    page.evaluate("""() => { for (const c of document.querySelectorAll('roost-atelier-card')) c.remove(); window.svc = [];
+      const f = store.plan.floors[0]; f.devices = [...f.devices.filter((d) => d.kind !== 'light' && d.kind !== 'lock').slice(0, 3)]; const r = f.rooms.find((x) => x.type === 'living') || f.rooms[0], xs = r.pts.map((p) => p[0]), ys = r.pts.map((p) => p[1]), x = (Math.min(...xs) + Math.max(...xs)) / 2, y = (Math.min(...ys) + Math.max(...ys)) / 2; window.liv = r.id;
+      f.devices.push({ id: 'L1', kind: 'light', look: 'pendant', name: 'Lamp', x, y, entity: 'light.a' }, { id: 'L2', kind: 'light', look: 'floor', name: 'Shy lamp', x: x + 0.6, y, entity: '' }, { id: 'K1', kind: 'lock', name: 'Door', x: x + 1, y, entity: 'lock.d' });
+      const col = { supported_color_modes: ['color_temp', 'rgb'], min_color_temp_kelvin: 2200, max_color_temp_kelvin: 6500 };
+      window.hass = { ...hass, states: { 'light.a': { entity_id: 'light.a', state: 'on', attributes: { ...col, brightness: 128, color_mode: 'color_temp', color_temp_kelvin: 2700 } }, 'lock.d': { entity_id: 'lock.d', state: 'locked', attributes: {} } }, callService: async (d, s, q) => { svc.push([d, s, q]); } };
+      const c = document.createElement('roost-aerie-card'); c.id = 'aerie'; c.style.cssText = 'display:block;width:1100px'; c.setConfig({ plan: 'home1', height: 700, quality: 'low' }); document.getElementById('slot').appendChild(c); c.hass = window.hass; }""")
+    page.wait_for_function("() => document.getElementById('aerie')?._view?.dock?.el", timeout=120000)
+    aerie = page.evaluate("""async () => { const c = document.getElementById('aerie'), v = c._view, e = v.engine, dk = v.dock, wait = (ms) => new Promise((r) => setTimeout(r, ms)), q = (s) => v.root.querySelector(s), out = {};
+      out.picker = (window.customCards || []).some((x) => x.type === 'roost-aerie-card' && x.name === 'Roost Aerie'); out.tabs = v.root.querySelectorAll('.dk button').length; out.bar = getComputedStyle(q('.bar')).display;
+      q('[data-tab=rooms]').click(); out.tiles = v.root.querySelectorAll('.rt').length; dk.enter(liv); out.inside = e.focusId === liv && !!q('.tray .hd'); await wait(300);
+      v.toggle('L1'); out.ring = !!q('.halo .kn') && q('.halo .tx b').textContent; const s = q('.halo svg'), hit = q('.halo .hit'), r = s.getBoundingClientRect(), P = (type, x, y) => hit.dispatchEvent(new PointerEvent(type, { pointerId: 1, bubbles: true, clientX: r.left + r.width * x, clientY: r.top + r.height * y }));
+      P('pointerdown', 0.5, 0.08); P('pointermove', 0.8, 0.2); P('pointerup', 0.92, 0.5); out.turned = svc.at(-1); await wait(1100);
+      q('.halo [data-i="4"]').click(); out.colour = svc.at(-1); v.closePanel();
+      const was = e.isOn('L2'); v.toggle('L2'); q('.halo .mid').click(); await wait(200); out.shy = e.isOn('L2') !== was; v.closePanel();
+      const n = svc.length; v.toggle('K1'); const mid = q('.halo .mid'); mid.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 2, bubbles: true })); await wait(150); mid.dispatchEvent(new PointerEvent('pointerup', { pointerId: 2, bubbles: true })); await wait(100); out.slip = svc.length === n;
+      q('.halo .mid').dispatchEvent(new PointerEvent('pointerdown', { pointerId: 3, bubbles: true })); await wait(2500); out.held = svc.at(-1); v.closePanel();
+      dk.go('scenes'); q('[data-sc=movie]').click(); out.scene = svc.at(-1); dk.go('sun'); const a = q('.arc svg'), b = a.getBoundingClientRect(); a.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 4, bubbles: true, clientX: b.left + b.width * 0.98, clientY: b.top + 40 })); a.dispatchEvent(new PointerEvent('pointerup', { pointerId: 4, bubbles: true })); out.night = e.skyNow.el < -5 && q('.arc b').textContent; q('[data-now]').click(); out.now = !e.viewTime;
+      dk.enter(null); out.home = !e.focusId; c.setConfig({ plan: 'home1', height: 700, quality: 'low', place: 'left', accent: [10, 200, 100], labels: false, tabs: ['rooms', 'sun'], press: 'card' }); await wait(200); out.left = q('.dock').classList.contains('left') && v.root.querySelectorAll('.dk button').length === 2 && v.root.style.getPropertyValue('--dk-a') === '#0ac864' && c._view === v; v.toggle('L1'); out.card = !!v.popEl && !q('.halo'); v.closePanel(); return out; }""")
+    check("Roost Aerie is in the card picker, with its own dock in place of the buttons", aerie["picker"] and aerie["tabs"] == 5 and aerie["bar"] == "none", str(aerie))
+    check("a room is entered from its tile, and left again", aerie["tiles"] > 1 and aerie["inside"] and aerie["home"], str(aerie))
+    check("the ring round a lamp sets its brightness and colour", aerie["ring"] == "50%" and aerie["turned"][2].get("brightness_pct", 0) > 70 and aerie["colour"][2].get("rgb_color") == [130, 80, 255], str(aerie))
+    check("a lamp with no entity can be tried out too", aerie["shy"], str(aerie))
+    check("a lock opens only when the ring is held", aerie["slip"] and aerie["held"][:2] == ["lock", "unlock"], str(aerie))
+    check("scenes set the lamps, and the sun can be dragged into the night and back to now", aerie["scene"][0] == "light" and aerie["night"] and aerie["now"], str(aerie))
+    check("the card's look changes at once, without building the home again", aerie["left"] and aerie["card"], str(aerie))
+    page.evaluate("() => document.getElementById('aerie').remove()")
 
     # the local photo reader starts in the background; with no internet here it says so plainly instead of hanging
     got = page.evaluate("""async () => { const w = new Worker('/custom_components/roost_atelier/frontend/chunks/detect-worker.js', { type: 'module' });

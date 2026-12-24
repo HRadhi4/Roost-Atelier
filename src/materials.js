@@ -334,6 +334,13 @@ export function terraceMaterial() {
   const k = "floor:terrace"; if (matCache.has(k)) return matCache.get(k);
   const m = floorMaterial("sand").clone(); m.userData.shared = true; matCache.set(k, m); useReal(m, "terrace"); return m;
 }
+// the lawn and the paving of the garden, in calmer colours than indoors
+export function groundMaterial(kind) {
+  const k = `floor:ground-${kind}`; if (matCache.has(k)) return matCache.get(k);
+  // [the texture it is made from, its colour when that is drawn, its colour when that is the real one]
+  const G = { lawn: ["grass", "#6F9A62", "#76a068"], meadow: ["grass", "#8C9A5E", "#a3a869"], sand: ["concrete", "#D8BE94", "#d9bd92"], stone: ["porcelain", "#B0A898", "#b3ab9c"], paving: ["porcelain", "#C2B8A7", "#cbc1b0"] }, [src, c0, c1] = G[kind] || G.lawn, m = floorMaterial(src).clone(); m.userData = { shared: true, tile: floorMaterial(src).userData.tile }; m.color.set(c0); m.clearcoat = 0; m.roughness = 1; matCache.set(k, m);
+  if (REAL[src]) useReal(m, null, [REAL[src][0], REAL[src][1], c1]); return m;
+}
 export function wallMaterial(name) {
   const k = `wall:${name}`;
   if (matCache.has(k)) return matCache.get(k);

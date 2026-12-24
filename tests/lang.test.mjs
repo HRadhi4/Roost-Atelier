@@ -40,6 +40,11 @@ grab("editor.js", /(?:select|room|door|window|slider|arch|furniture|devices|stai
   const M = src("materials.js"); for (const n of ["PATTERNS", "STONES"]) { const i = M.indexOf(`export const ${n}`); for (const m of M.slice(i, M.indexOf("\n", i)).matchAll(/\["([^"]+)"/g)) extra.add(m[1]); }
   for (const m of src("layers.js").matchAll(/name: "([^"]+)"/g)) extra.add(m[1]);
   for (const x of ["Body", "Detail", "Woven", "Home", "Away"]) extra.add(x); }
+// scenes, the times of day, the parts of the garden, and the settings of the living home
+grab("scenes.js", /name: "([^"]+)"/g); grab("garden.js", /[a-z]+: "([A-Z][^"]+)"/g);
+grab("livepanel.js", /\["[a-zA-Z]+", "([A-Z][^"]+)", [\d-]/g); grab("dock.js", /\["[a-z]+", "([A-Z][^"]+)"[\],]/g); grab("aerie.js", /\["[a-z]*", "([A-Z][^"]+)"\]/g); grab("aerie.js", /\bf\("[a-z_]+", "([^"]+)"/g); grab("aerie.js", /group\("([^"]+)"/g); grab("livepanel.js", /pickOne\("[a-zA-Z]+", "([^"]+)"/g); grab("livepanel.js", /tog\("[a-z]+", "[a-z]+", "([^"]+)"/g); grab("livepanel.js", /group\("[a-z]+", "[^"]+", "([^"]+)"/g); grab("livepanel.js", /\["[a-z]+", "([A-Z][^"]+)"\]/g);
+for (const x of ["Step out", "Hold to unlock", "Hold to lock", "No lights", "Whole home", "More", "Unlocked", "Locked", "Previous room", "Next room", "Door open", "Door closed", "On or off", "Colour", "Recording", "Live", "Ready", "Pause", "Clean"]) extra.add(x);
+grab("grade.js", /[a-z]+: \["([A-Z][^"]+)"/g); for (const x of ["grass", "concrete", "porcelain"]) extra.delete(x);
 const cats = [...extra].filter((x) => x.includes('"')); for (const c of cats) { extra.delete(c); for (const m of c.matchAll(/"([^"]+)"/g)) extra.add(m[1]); }
 const LL = (() => { const s = readFileSync(dir + "devices.js", "utf8"); const i = s.indexOf("LIGHT_LOOKS"); const j = s.indexOf("};", i); return [...s.slice(i, j).matchAll(/: "([^"]+)"/g)].map((m) => m[1]); })();
 for (const x of LL) extra.add(x);

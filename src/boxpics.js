@@ -20,7 +20,7 @@ export async function makeBoxPictures(engine, hass, planId, onProgress = () => {
     const res = await hass.fetchWithAuth(`/api/roost_atelier/photo/${clean(planId)}_${fi}_${key}`, { method: "POST", body });
     if (!res.ok) throw new Error("save " + res.status);
   };
-  const shot = (opt) => { e.settleLights(); e.dollWalls(); r.shadowMap.needsUpdate = true; if (e.baked) e.bakeMgr.mix?.(r); e.drawSection(opt); if (e.art) e.repaint(!!opt.evening); cx.drawImage(r.domElement, 0, 0, W, H); return cx.getImageData(0, 0, W, H); };
+  const shot = (opt) => { e.settleLights(); e.dollWalls(); r.shadowMap.needsUpdate = true; if (e.baked) e.bakeMgr.mix?.(r); if (e.art !== "pixel") e.drawSection(opt); if (e.art) e.repaint(!!opt.evening); cx.drawImage(r.domElement, 0, 0, W, H); return cx.getImageData(0, 0, W, H); };
   const lights = [...e.devices.values()].filter((d) => d.kind === "light");
   const setAll = (on) => { for (const d of lights) if (e.isOn(d.dv.id) !== on) e.pretend(d.dv.id, on); };
   let done = 0; const total = rooms.length;

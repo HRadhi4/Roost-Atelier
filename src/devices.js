@@ -96,8 +96,8 @@ export function stateOf(rec, states, editing, pretend) {
   }
   if (kind === "ac") {
     if (!st) return { on: false, label: "" };
-    const on = !OFF.includes(st.state);
-    return { on, label: on ? (a.temperature != null ? `${a.temperature}°` : "On") : "Off", current: a.current_temperature };
+    const on = !OFF.includes(st.state), fm = { low: 0.25, quiet: 0.15, medium: 0.5, mid: 0.5, high: 0.85, turbo: 1 }[String(a.fan_mode || "").toLowerCase()];
+    return { on, mode: st.state === "heat" || a.hvac_action === "heating" ? "heat" : st.state === "dry" ? "dry" : st.state === "fan_only" ? "fan" : "cool", swing: !!a.swing_mode && !/^(off|stop|none|fixed)/i.test(a.swing_mode), fan: fm ?? 0.5, label: on ? (a.temperature != null ? `${a.temperature}°` : "On") : "Off", current: a.current_temperature };
   }
   if (kind === "tv" || kind === "speaker") { if (!st) return { on: false, label: "" }; const on = !OFF.includes(st.state); return { on, label: on ? "On" : "Off", title: a.media_title }; }
   if (kind === "fan") { if (!st) return { on: false, label: "" }; const on = st.state === "on"; return { on, speed: (a.percentage ?? 70) / 100, label: on ? `${a.percentage ?? ""}%` : "Off" }; }
@@ -186,6 +186,9 @@ export const LIGHT_SUBS = {
   bollard: ["bollard", {}, "Garden bollard", "mdi:coach-lamp"],
   uplight: ["uplight", {}, "Ground uplight", "mdi:spotlight"],
   flood: ["flood", {}, "Floodlight", "mdi:light-flood-down"],
+  lantern: ["wall", { style: "lantern", lumens: 450, kelvin: 2700 }, "Wall lantern", "mdi:wall-sconce-round-outline"],
+  spike: ["uplight", { style: "spike", tilt: 25 }, "Spike light", "mdi:spotlight-beam"],
+  festoon: ["linear", { style: "festoon", len: 4, lumens: 400, kelvin: 2400 }, "String lights", "mdi:string-lights"],
 };
 export const LIGHT_GROUPS = [
   ["Ceiling lights", ["downlight", "twin", "deepspot", "squarespot", "surfacespot", "panel", "roundpanel", "flush", "focus"]],
@@ -193,5 +196,5 @@ export const LIGHT_GROUPS = [
   ["Hidden light", ["ringcove", "cabinet", "toekick", "tvhalo", "mirrorhalo", "bedglow", "shelf", "curtainlight", "skirting", "handrail"]],
   ["Hanging lights", ["pendant", "bulbpendant", "globe", "chandelier"]],
   ["Wall, table and floor", ["wall", "reading", "table", "desk", "floor", "washer"]],
-  ["Outdoor", ["step", "bollard", "uplight", "flood"]],
+  ["Outdoor", ["step", "bollard", "uplight", "spike", "lantern", "festoon", "flood"]],
 ];

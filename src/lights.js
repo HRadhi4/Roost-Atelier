@@ -64,6 +64,7 @@ export function anchorOf(dv, look, H) {
   if (look === "table") return { y: dv.z ?? (dv.style === "desk" ? 0.75 : 0.55), mount: "floor", turn: true };
   if (look === "bollard" || look === "uplight") return { y: 0, mount: "floor", turn: true };
   if (look === "linear" && (HIDDEN[dv.style] || dv.style === "ringcove")) return { y: 0, mount: "hidden", turn: false };
+  if (look === "linear" && dv.style === "festoon") return { y: dv.z ?? 2.5, mount: "wall", turn: true };
   if (look === "linear" && dv.style === "washer") return { y: 0, mount: "floor", turn: true };
   return { y: H, mount: "ceiling", turn: ["track", "linear", "panel", "downlight"].includes(look) };
 }
@@ -76,6 +77,7 @@ export function emittersFor(dv, look, H, room) {
     if (look === "step") return [{ p: at(0.02, 0), dir: norm([f[0] * 0.55, -0.8, f[2] * 0.55]), cone: 0.75, r: 0.03, w: 1 }];
     if (look === "flood") return [{ p: at(0.16, -0.05), dir: norm([f[0] * 0.75, -0.65, f[2] * 0.75]), cone: 0.5, r: 0.05, w: 1 }];
     if (dv.style === "reading") return [{ p: at(0.28, 0.12), dir: norm([f[0] * 0.15, -1, f[2] * 0.15]), cone: 0.45, r: 0.025, w: 1 }];
+    if (dv.style === "lantern") return [{ p: at(0.15, 0), dir: [f[0], 0, f[2]], down: 1, r: 0.05, w: 0.5 }, { p: at(0.15, -0.04), dir: [0, -1, 0], down: 1, r: 0.05, w: 0.5 }];
     const up = { p: at(0.07, 0.1), dir: [0, 1, 0], cone: 0.5, r: 0.03, w: 0.5 }, down = { p: at(0.07, -0.1), dir: [0, -1, 0], cone: 0.5, r: 0.03, w: 0.5 };
     return dv.style === "up" ? [{ ...up, w: 1 }] : dv.style === "down" ? [{ ...down, w: 1 }] : [up, down];
   }
@@ -89,7 +91,7 @@ export function emittersFor(dv, look, H, room) {
   if (look === "uplight") {
     // set in the ground, shining up a wall, a tree or a column (tilt leans it toward where it faces)
     const f = facing(dv.rot || 0), tl = (dv.tilt ?? 10) * D2R;
-    return [{ p: [x, 0.02, z], dir: norm([f[0] * Math.sin(tl), Math.cos(tl), f[2] * Math.sin(tl)]), cone: 0.32, r: 0.04, w: 1 }];
+    return [{ p: [x, dv.style === "spike" ? 0.24 : 0.02, z], dir: norm([f[0] * Math.sin(tl), Math.cos(tl), f[2] * Math.sin(tl)]), cone: 0.32, r: 0.04, w: 1 }];
   }
   if (look === "downlight") {
     // one spot, or a twin fitting (two spots side by side in one frame); surface cans hang a little lower,
@@ -122,6 +124,8 @@ export function emittersFor(dv, look, H, room) {
     if (dv.style === "slot") return slotBars(dv, len).map(([s, l]) => ({ p: [x + u[0] * s, H - 0.01, z + u[2] * s], dir: [0, -1, 0], down: 1, r: 0.02, u, hl: l / 2, w: l }));
     const k = Math.max(2, Math.round(len / 0.3));
     let dir = [0, -1, 0];
+    // small bulbs on a wire that hangs in a soft curve between its two ends
+    if (dv.style === "festoon") return Array.from({ length: k }, (_, i) => { const q = (i + 0.5) / k, s = (q - 0.5) * len; return { p: [x + u[0] * s, (dv.z ?? 2.5) - 4 * (dv.sag ?? 0.3) * q * (1 - q) - 0.05, z + u[2] * s], dir: [0, -1, 0], down: 1, r: 0.03, u, hl: len / k / 2, w: len / k }; });
     // a wall washer on the floor grazing light up the wall behind it
     if (dv.style === "washer") { const f = facing(dv.rot || 0); return Array.from({ length: k }, (_, i) => { const s = ((i + 0.5) / k - 0.5) * len; return { p: [x + u[0] * s, 0.06, z + u[2] * s], dir: norm([-f[0] * 0.18, 1, -f[2] * 0.18]), cone: 0.5, r: 0.03, u, hl: len / k / 2, w: len / k }; }); }
     // a linear pendant hangs below the ceiling: mostly down, a little up
@@ -161,6 +165,12 @@ export function lampModel(dv, look, H = 2.8, room = null) {
       const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.3, 8), mat); arm.rotation.x = Math.PI / 2; arm.rotation.z = 0.0; arm.position.set(0, 0.06, 0.15); arm.rotation.x = Math.PI / 2 - 0.4; g.add(arm);
       const head = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.026, 0.06, 16), mat); head.position.set(0, 0.12, 0.28); g.add(head);
       const lens = disc(0.02, 0.089, glow(), "glow"); lens.position.set(0, 0.089, 0.28); g.add(lens);
+    } else if (dv.style === "lantern") {
+      // a coach lantern: a bracket, a roof, four glass sides in a slim frame, and the flame inside
+      const M = dv.finish ? mat : black, add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); g.add(o); return o; };
+      add(new THREE.BoxGeometry(0.07, 0.2, 0.012), M, 0, 0.02, 0.006); add(new THREE.BoxGeometry(0.014, 0.014, 0.13), M, 0, 0.13, 0.07); add(new THREE.BoxGeometry(0.014, 0.03, 0.014), M, 0, 0.12, 0.15);
+      const roof = add(new THREE.CylinderGeometry(0.018, 0.092, 0.05, 4), M, 0, 0.09, 0.15); roof.rotation.y = Math.PI / 4; add(new THREE.BoxGeometry(0.105, 0.01, 0.105), M, 0, -0.1, 0.15); for (const a of [-1, 1]) for (const b of [-1, 1]) add(new THREE.BoxGeometry(0.008, 0.17, 0.008), M, a * 0.048, -0.015, 0.15 + b * 0.048);
+      add(new THREE.CapsuleGeometry(0.022, 0.05, 6, 16), glow(), 0, -0.03, 0.15).name = "glow";
     } else {
       const body = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.22, 24), mat); body.position.z = 0.07; g.add(body);
       const back = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.03), mat); back.position.z = 0.015; g.add(back);
@@ -189,6 +199,10 @@ export function lampModel(dv, look, H = 2.8, room = null) {
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.68, 24), black); post.position.y = 0.34; g.add(post);
     const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.065, 0.05, 24), black); cap.position.y = 0.78; g.add(cap);
     const band = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.07, 24, 1, true), glow()); band.position.y = 0.72; band.name = "glow"; g.add(band);
+  } else if (look === "uplight" && dv.style === "spike") {
+    // a small head on a spike in the soil, leaning toward what it lights
+    const st = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.004, 0.2, 10), black); st.position.y = 0.09; g.add(st); const h = new THREE.Group(); h.position.y = 0.2; h.rotation.x = ((dv.tilt ?? 10) * Math.PI) / 180; g.add(h);
+    const can = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.03, 0.09, 22, 1, true), black); can.material = black.clone(); can.material.side = THREE.DoubleSide; can.position.y = 0.02; h.add(can); const l = new THREE.Mesh(new THREE.CircleGeometry(0.032, 22), glow()); l.rotation.x = -Math.PI / 2; l.position.y = 0.045; l.name = "glow"; h.add(l);
   } else if (look === "uplight") {
     const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.01, 24), new THREE.MeshStandardMaterial({ color: "#8A8D93", roughness: 0.3, metalness: 0.8 })); ring.position.y = 0.005; g.add(ring);
     const lens = disc(0.045, 0.0105, glow(), "glow"); lens.rotation.x = -Math.PI / 2; g.add(lens);
@@ -247,6 +261,10 @@ export function lampModel(dv, look, H = 2.8, room = null) {
       // a thin black channel set into the ceiling, with lit bars along it
       const ch = new THREE.Mesh(new THREE.BoxGeometry(len, 0.004, 0.03), black); ch.position.y = -0.002; g.add(ch);
       for (const [s, l] of slotBars(dv, len)) { const bar = new THREE.Mesh(new THREE.BoxGeometry(l, 0.004, 0.022), glow()); bar.position.set(s, -0.0045, 0); bar.name = "glow"; g.add(bar); }
+    } else if (dv.style === "festoon") {
+      const sag = dv.sag ?? 0.3, at = (q) => new THREE.Vector3((q - 0.5) * len, -4 * sag * q * (1 - q), 0), n = Math.max(3, Math.round(len / 0.4));
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 17 }, (_, i) => at(i / 16))), 48, 0.005, 6), black));
+      for (let i = 0; i < n; i++) { const p = at((i + 0.5) / n), c = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.035, 10), black), b = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 12), glow()); c.position.copy(p).y -= 0.02; b.position.copy(p).y -= 0.062; b.scale.y = 1.2; b.name = "glow"; g.add(c, b); }
     } else if (dv.style === "neon") {
       // a soft glowing neon flex tube: the whole tube lights up
       const tube = new THREE.Mesh(new THREE.CapsuleGeometry(0.008, len, 4, 10), glow()); tube.rotation.z = Math.PI / 2; tube.position.y = -0.012; tube.name = "glow"; g.add(tube);

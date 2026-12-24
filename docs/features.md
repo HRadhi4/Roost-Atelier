@@ -30,6 +30,15 @@
 - **Renders:** realistic pictures and walk-throughs traced on a computer once, then shown on any screen by day, at sunset or at night, with the lamps as they really are in Home Assistant. See [Renders](tutorials/06-renders.md).
 - **Real furniture:** chairs, armchairs, poufs, tables, sideboards and shelves are real scanned pieces made to the size you set (legs and frames keep their real thickness). Sofas and beds have soft, filled cushions. Choose *My own colours* in a piece's settings to use your own fabric and wood.
 
+### Live in it
+- **Roost Aerie** (in the card picker): the living 3D home as one card. Tap a room to fly in, tap beside the home to fly out. The dock holds Rooms, Scenes, Sun, Walk and More, and can sit on any side.
+- **The ring:** press a lamp, curtain, fan, AC or speaker and turn the ring round it. A lock opens only while its ring is held. Prefer a card beside it, or a plain on and off? Pick that instead.
+- **Scenes:** twelve ready-made ones for a room or the whole home. Set your lamps and keep them as your own scene in the home's settings (*On the dashboard*).
+- **The sun:** drag it along its day, or let the home follow the real one.
+- **Look of the picture:** Natural, Warm, Cinema, Crisp, Soft or Vivid, with warmth, contrast and colour.
+- **Light and movement:** how dark other rooms get, how fast the sky changes, sunbeams, AC air, rain and snow, slow turning and soft sounds. Each can be turned up, down or off.
+- **Garden:** four kinds of place, and every part (path, plants, hedge, fence, trees, drive, lights) can be left out.
+
 ### Your work is safe
 - **Saves never get lost:** if Home Assistant restarts or the Wi-Fi drops, the Atelier keeps trying and keeps your changes on the device meanwhile. Closing the page with unsaved changes asks first.
 - **Earlier versions:** the last 10 versions of each home are kept (Homes menu → Earlier versions), and **deleted homes** can be brought back.

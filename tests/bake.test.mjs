@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import { sunKeys, sunDir, encode, decode } from "../src/bake/index.js";
+import { sunKeys, sunDir, encode, decode, balance } from "../src/bake/index.js";
 import { bakeHash } from "../src/bake/prepare.js";
 import { SAMPLES } from "../src/samples.js";
 // the sun's path in Bahrain in June and December: rises in the east, highest at noon in the south
@@ -39,3 +39,14 @@ f.items[0].x += 0.5; assert.notEqual(bakeHash(f, {}), h0, "moving furniture need
   assert.equal(decode(new Uint8Array([1, 2, 3, 4, 0, 0, 0, 0]).buffer), null, "not a light file");
 }
 console.log("bake: all passed");
+
+// a sunny room seen from a dim one: brought most of the way to its own brightness, the room you stand in untouched
+{
+  const kitchen = 0.00899, living = 0.00208, golden = 0.02996, livingG = 0.00425; // measured in the sample home at noon and golden hour
+  assert.equal(balance(kitchen, kitchen), 1, "the room you stand in stays as it is");
+  for (const [here, there] of [[kitchen, living], [golden, livingG]]) {
+    const before = here / there, now = before * balance(there, here);
+    assert(before > 4 && now < 1.85 && now > 1, `a sunny room is ${before.toFixed(1)}x too bright without it, ${now.toFixed(2)}x with it`);
+  }
+  assert.equal(balance(0.03, 0.0003), 2.5, "a dim room is only lifted so far"); assert.equal(balance(0, 1), 1); assert.equal(balance(1, 0), 1);
+}

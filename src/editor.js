@@ -1,5 +1,6 @@
 // The Atelier: draw your home on the left, see it in 3D on the right. Everything is drag and drop,
 // sliders and switches; nothing needs typing except names.
+import { livePanel } from "./livepanel.js";
 import { t, isRtl, LANGS, savedLang, saveLang } from "./i18n.js";
 import { ROOM_TYPES, uid, clone, snap, round, rect, area, centroid, bounds, inside, walls, openingsOn, nearestWall, snapTargets, snapTo, planBounds, validate, newPlan } from "./model.js";
 import { SAMPLES } from "./samples.js";
@@ -335,7 +336,10 @@ export class AtelierEditor {
     const p = await ws(this._hass, { type: "roost_atelier/plan", plan_id: id });
     // changes that never reached Home Assistant (closed tab, lost connection) are kept on this device
     const left = readPending(id);
-    if (left && left.base === p.updated) { this.load(validate(left.plan)); this._base = p.updated; this.markUnsaved(); this.save(); this.toast(t("Brought back changes that were not saved")); return; }
+    // the answer to our last save got lost but the save itself arrived: the saved home is this device's own
+    const ours = !!left && !!p.save_id && (left.sent || []).includes(p.save_id);
+    if (ours && left.plan.save_id === p.save_id) { clearPending(id); this.load(validate(p)); return; }
+    if (left && (ours || left.base === p.updated)) { this.load(validate(left.plan)); this._base = p.updated; this.markUnsaved(); this.save(); this.toast(t("Brought back changes that were not saved")); return; }
     this.load(validate(p));
     if (left) this.ask(t("This device has changes to this home that were not saved, but it was changed elsewhere since."), [
       [t("Keep the saved home"), () => clearPending(id)],
@@ -345,7 +349,7 @@ export class AtelierEditor {
   load(plan, unsaved = false) {
     setOwnMaterials(plan.materials || []);
     this.plan = plan; this.fi = 0; this.floor = plan.floors[0]; this.sel = null; this.measure = null; this.edgePick = null; this.undoStack = []; this.redoStack = []; this._fitted = false; this._userView = false;
-    this._base = plan.updated ?? null; this._unsaved = false; this._tries = 0; clearTimeout(this._retry); this.ed.classList.remove("unsaved");
+    this._base = plan.updated ?? null; this._sent = []; this._unsaved = false; this._tries = 0; clearTimeout(this._retry); this.ed.classList.remove("unsaved");
     this.root.querySelector("h1").textContent = plan.name;
     if (plan.id) localStorage.setItem("roost-atelier-last", plan.id);
     this.drawFloors(); this.view.setPlan(plan, 0); this.view.engine._framed = false; this.view.engine.frame("3d", true);
@@ -431,14 +435,21 @@ export class AtelierEditor {
     if (this._saving) { this._again = true; return; }
     this._saving = true;
     const plan = this.plan, base = this._base;
-    if (plan.id) writePending(plan.id, { base, plan });
+    // every try carries its own mark. When an answer gets lost we can tell later whether that save arrived after all
+    // (see isOurs), instead of taking our own save for a change from another screen
+    const sent = (this._sent ||= []); plan.save_id = uid("sv"); sent.push(plan.save_id); if (sent.length > 20) sent.shift();
+    if (plan.id) writePending(plan.id, { base, plan, sent });
     try {
       const res = await ws(this._hass, { type: "roost_atelier/save", plan, base: plan.id ? base : null, force });
       if (!plan.id) { plan.id = res.id; localStorage.setItem("roost-atelier-last", res.id); this.plans = await ws(this._hass, { type: "roost_atelier/plans" }); }
-      plan.updated = res.updated; this._base = res.updated; this._mine = res.updated; this._tries = 0;
+      plan.updated = res.updated; this._base = res.updated; this._mine = res.updated; this._tries = 0; if (this._sent === sent) this._sent = [];
       if (plan === this.plan && !this._again) { this._unsaved = false; this.ed.classList.remove("unsaved"); clearPending(plan.id); this.setStatus(t("Saved")); }
     } catch (e) {
-      if (e?.code === "conflict") { this.setStatus(t("Not saved")); this.conflict(); }
+      // refused because the home changed: by another screen, or by our own earlier try whose answer never came back?
+      const ours = e?.code === "conflict" ? await this.isOurs(plan, sent) : null;
+      if (plan !== this.plan) { /* another home was opened meanwhile: this one waits on the device */ }
+      else if (ours) this._again = true;
+      else if (ours === false) { this.setStatus(t("Not saved")); this.conflict(); }
       else {
         // Home Assistant restarting or the connection dropped: keep trying, the changes are safe on this device meanwhile
         this._tries = (this._tries || 0) + 1;
@@ -451,6 +462,16 @@ export class AtelierEditor {
       if (this._again) { this._again = false; this.save(force); }
     }
   }
+  // is the saved home our own work? true: yes, and the next save builds on it. false: another screen's. null: can't tell now
+  async isOurs(plan, sent = this._sent || []) {
+    if (!plan?.id || !sent.length) return false;
+    try {
+      const now = await ws(this._hass, { type: "roost_atelier/plan", plan_id: plan.id });
+      if (!now?.save_id || !sent.includes(now.save_id)) return false;
+      if (plan === this.plan) this._base = this._mine = now.updated;
+      return true;
+    } catch (e) { return null; }
+  }
   conflict() {
     this.ask(t("This home was changed on another screen after you opened it."), [
       [t("Load the other screen's version"), () => { clearPending(this.plan.id); this.open(this.plan.id); }],
@@ -460,11 +481,13 @@ export class AtelierEditor {
   // another screen saved this home while it is open here
   async watch() {
     try {
-      this._unwatch = await this._hass.connection.subscribeMessage((m) => {
+      this._unwatch = await this._hass.connection.subscribeMessage(async (m) => {
         if (!this.plan?.id || m.plan_id !== this.plan.id || !m.updated || m.updated === this._mine || m.updated === this._base) return;
         // Home Assistant announces a save a moment before it answers it: our own save in flight is not "another screen"
         // (if another screen really saved in between, the next save is refused and the choice is offered then)
         if (this._saving) return;
+        // a save of ours whose answer was lost can be announced later
+        if (this._sent?.length && (await this.isOurs(this.plan)) !== false) return;
         if (!this._unsaved) { this.open(this.plan.id); this.toast(t("Updated from another screen")); }
         else this.conflict();
       }, { type: "roost_atelier/subscribe" });
@@ -637,7 +660,7 @@ export class AtelierEditor {
   setTesting(on) {
     this.testing = on; this.ed.classList.toggle("testing", on);
     this.root.querySelector('[data-a="test"]').classList.toggle("on", on);
-    this.view.testing = on; this.view.engine.liveTime = on; this.view.engine.testing = on; this.view.engine.fitSun(); this.view.engine.request(true);
+    this.view.testing = on; this.view.engine.liveTime = on; this.view.engine.testing = on; if (!on) { this.view.engine.viewTime = null; this.view.engine.nowTime = false; this.view.dock.tab = null; this.view.engine.focusRoom(null); this.view.closePanel(); this.view.engine.pointAt(null); } this.view.dock.draw(); this.view.engine.fitSun(); this.view.engine.request(true);
     if (on) { this.tool = "select"; this.stairPick = null; this.sel = null; this.drawNav(); }
     this.draw(); this.inspector();
   }
@@ -1400,6 +1423,7 @@ export class AtelierEditor {
         if (["fabric", "wood"].includes(obj.ctop)) h += tint("ctopFab", obj.ctop === "wood" ? "Wood" : "Pelmet cloth", obj.ctop === "wood" ? Object.entries(WOODS).map(([k, w]) => [`wood:${k}`, t(w[0]), w[1]]) : [["", t("Same as the curtain"), c1 && c1.startsWith("#") ? c1 : "#E6DCCB"], ...dyes], obj.ctopFab) + choose("ctopShape", "Lower edge", [["", "Straight"], ["scallop", "Scalloped"]], obj.ctopShape);
       }
       if (kind === "ac") h += `<div class="field"><h3>${t("Rotate")}</h3><div class="row"><button data-rotby="-90"><ra-icon icon="mdi:rotate-left"></ra-icon></button><b>${obj.rot || 0}°</b><button data-rotby="90"><ra-icon icon="mdi:rotate-right"></ra-icon></button></div></div>`;
+      if (kind === "ac") h += slider("airDown", "Air: out or down", 0.1, 1, 0.05, obj.airDown ?? 0.55, "") + slider("airTurn", "Air: left or right", -60, 60, 5, obj.airTurn || 0, "°");
       if (THINGS[kind] && THINGS[kind].mount !== "opening" && !obj.item) h += (["wall", "table"].includes(THINGS[kind].mount) ? slider("z", "Height", 0, 3, 0.05, obj.z ?? THINGS[kind].z) : "") + (kind === "garage" ? slider("len", "Width", 0.9, 6, 0.05, obj.len || 2.6) : kind === "projector" ? slider("throw", "Distance to the picture", 1, 6, 0.1, obj.throw || 2.8) : "") + `<div class="field"><h3>${t("Turn")}</h3><div class="row"><button data-rotby="-90"><ra-icon icon="mdi:rotate-left"></ra-icon></button><button data-rotby="-15">−15°</button><b>${obj.rot || 0}°</b><button data-rotby="15">+15°</button><button data-rotby="90"><ra-icon icon="mdi:rotate-right"></ra-icon></button></div></div>`;
       if (kind === "radar") h += `<div class="field"><h3>${t("Facing")}</h3><div class="row"><button data-rotby="-15">−15°</button><b>${obj.rot || 0}°</b><button data-rotby="15">+15°</button><button data-rotby="180">${t("Turn round")}</button></div><p class="note">${t("The arrow on the plan shows where the sensor looks. Walk in front of it: if the person moves the wrong way, flip left and right.")}</p><div class="row"><button data-tog="flip" class="${obj.flip ? "on" : ""}"><ra-icon icon="mdi:swap-horizontal"></ra-icon>${t("Flip left and right")}</button></div></div>`;
       if (kind === "person" || kind === "radar") h += `<div class="field"><h3>${t("Colour")}</h3><div class="sw">${["#6D4BFF", "#4E8CFF", "#E86FB0", "#FF7A59", "#2EC4B6", "#F5B041"].map((c) => `<button data-color="${c}" class="${obj.color === c ? "on" : ""}" style="background:${c}"></button>`).join("")}</div></div>`;
@@ -1542,16 +1566,17 @@ export class AtelierEditor {
       h += `<div class="field"><h3>${t("Point the heads")}</h3><div class="row"><button data-aimby="-45"><ra-icon icon="mdi:rotate-left"></ra-icon></button><button data-aimby="180"><ra-icon icon="mdi:swap-horizontal"></ra-icon></button><button data-aimby="45"><ra-icon icon="mdi:rotate-right"></ra-icon></button></div></div>`;
     }
     if (look === "linear") {
-      h += styles([["strip", "Strip"], ["slot", "Magnetic slot"], ["cove", "Hidden cove"], ["profile", "Aluminium profile"], ["neon", "Neon flex"], ["pendant", "Hanging bar"], ["washer", "Wall washer"], ["ringcove", "Cove all round the room"], ["cabinet", "Under wall cabinets"], ["toekick", "Under kitchen units"], ["tvhalo", "Behind the TV"], ["mirrorhalo", "Behind a mirror"], ["bedglow", "Under the bed"], ["shelf", "Under a shelf"], ["curtainlight", "Above the curtains"], ["skirting", "Along the skirting"], ["handrail", "Inside a handrail"]], "strip");
+      h += styles([["strip", "Strip"], ["slot", "Magnetic slot"], ["cove", "Hidden cove"], ["profile", "Aluminium profile"], ["neon", "Neon flex"], ["pendant", "Hanging bar"], ["washer", "Wall washer"], ["ringcove", "Cove all round the room"], ["cabinet", "Under wall cabinets"], ["toekick", "Under kitchen units"], ["tvhalo", "Behind the TV"], ["mirrorhalo", "Behind a mirror"], ["bedglow", "Under the bed"], ["shelf", "Under a shelf"], ["curtainlight", "Above the curtains"], ["skirting", "Along the skirting"], ["handrail", "Inside a handrail"], ["festoon", "String lights"]], "strip");
+      if (obj.style === "festoon") h += slider("z", "Height", 1.2, 4, 0.05, obj.z ?? 2.5) + slider("sag", "Hangs down", 0, 1, 0.05, obj.sag ?? 0.3);
       if (HIDDEN[obj.style]) h += slider("z", "Height", 0, 3, 0.02, obj.z ?? HIDDEN[obj.style].z ?? 2.7) + (HIDDEN[obj.style].frame ? slider("dep", "Other side", 0.2, 3, 0.05, obj.dep || 1) : "");
       if (obj.style === "pendant") h += slider("drop", "Hangs down", 0.2, 1.6, 0.05, obj.drop ?? 0.7);
       h += slider("len", "Length", 0.3, 10, 0.05, obj.len || 1.2) + (obj.style === "slot" ? slider("bars", "Lit bars", 0, 12, 1, obj.bars ?? 3, "") : "") + rot;
     }
     if (look === "downlight") h += styles([["recessed", "Recessed"], ["deep", "Anti-glare"], ["square", "Square frame"], ["surface", "Surface can"]], "recessed");
-    if (look === "wall") h += styles([["updown", "Up and down"], ["up", "Up"], ["down", "Down"], ["reading", "Reading arm"]], "updown") + slider("z", "Height", 0.3, 2.6, 0.05, obj.z ?? (obj.style === "reading" ? 1.1 : 1.8)) + rot;
+    if (look === "wall") h += styles([["updown", "Up and down"], ["up", "Up"], ["down", "Down"], ["reading", "Reading arm"], ["lantern", "Lantern"]], "updown") + slider("z", "Height", 0.3, 2.6, 0.05, obj.z ?? (obj.style === "reading" ? 1.1 : 1.8)) + rot;
     if (look === "table") h += styles([["table", "Table lamp"], ["desk", "Desk lamp"]], "table") + slider("z", "Table height", 0, 1.2, 0.05, obj.z ?? (obj.style === "desk" ? 0.75 : 0.55)) + rot;
     if (look === "step" || look === "flood") h += slider("z", "Height", 0.1, 4, 0.05, obj.z ?? (look === "step" ? 0.3 : 2.6)) + rot;
-    if (look === "uplight") h += slider("tilt", "Lean", 0, 40, 1, obj.tilt ?? 10, "°") + rot;
+    if (look === "uplight") h += styles([["ground", "In the ground"], ["spike", "On a spike"]], "ground") + slider("tilt", "Lean", 0, 40, 1, obj.tilt ?? 10, "°") + rot;
     if (["wall", "table", "bollard", "step", "flood", "downlight", "track", "linear"].includes(look)) h += styles([["white", "White"], ["black", "Black"], ["gold", "Brass"]], "white", "finish");
     if (look === "downlight") h += `<div class="seg"><button data-heads="1" class="${obj.heads !== 2 ? "on" : ""}">${t("Single")}</button><button data-heads="2" class="${obj.heads === 2 ? "on" : ""}">${t("Twin")}</button></div>` + (obj.heads === 2 ? rot : "");
     if (look === "panel") h += `<div class="seg"><button data-shape="square" class="${obj.shape !== "round" ? "on" : ""}">${t("Square")}</button><button data-shape="round" class="${obj.shape === "round" ? "on" : ""}">${t("Round")}</button></div>` + slider("size", "Size", 0.15, 1.2, 0.05, obj.size || 0.3) + (obj.shape !== "round" ? rot : "");
@@ -1669,7 +1694,8 @@ export class AtelierEditor {
       <div class="field"><h3>${t("360° tour of the home")}</h3><p class="tip">${t("Pictures of the whole floor and every room in 360°, for the Roost Home Tour card in Roost Cards. Make them again after changing the home. Made on this computer; it takes a few minutes per room.")}</p><div class="row"><button class="primary" data-publish ${this.view.engine.baked ? "" : "disabled"}><ra-icon icon="mdi:image-multiple-outline"></ra-icon>${t("Make dashboard pictures")}</button><button data-preview><ra-icon icon="mdi:eye-outline"></ra-icon>${t("Preview")}</button></div>${this.view.engine.baked ? "" : `<span class="tip">${t("Waiting for the light to be ready")}</span>`}<div class="shots" data-panos></div></div>
       <div class="field"><h3>${t("Name")}</h3><input type="text" data-name value="${esc(p.name)}"></div>
       <div class="field"><h3>${t("Walls")}</h3><div class="seg"><button data-walls="cut" class="${st.walls !== "full" ? "on" : ""}">${t("Cut walls")}</button><button data-walls="full" class="${st.walls === "full" ? "on" : ""}">${t("Full walls")}</button></div></div>
-      <div class="field"><h3>${t("Time of day")}</h3><div class="chips">${[["", "Now"], ["morning", "Morning"], ["noon", "Noon"], ["golden", "Golden hour"], ["night", "Night"]].map(([k, l]) => `<button data-time="${k}" class="${(st.time || "") === k ? "on" : ""}">${t(l)}</button>`).join("")}</div><p class="tip">${t("While you design, the 3D view shows the home by day. Try it, the dashboard and the pictures follow this choice.")}</p></div>
+      <div class="field"><h3>${t("Time of day")}</h3><div class="chips">${[["", "Now"], ["sunrise", "Sunrise"], ["morning", "Morning"], ["noon", "Noon"], ["afternoon", "Afternoon"], ["golden", "Golden hour"], ["sunset", "Sunset"], ["blue", "Blue hour"], ["night", "Night"]].map(([k, l]) => `<button data-time="${k}" class="${(st.time || "") === k ? "on" : ""}">${t(l)}</button>`).join("")}</div><p class="tip">${t("While you design, the 3D view shows the home by day. Try it, the dashboard and the pictures follow this choice.")}</p></div>
+      <div data-live style="display:contents"></div>
       <div class="field"><h3>${t("Devices from Home Assistant")}</h3><p class="tip">${t("Each device goes into the room with the same name as its area in Home Assistant. New ones are placed by themselves.")}</p><div class="row"><button class="primary" data-ha-place><ra-icon icon="mdi:home-import-outline"></ra-icon>${t("Place them now")}</button></div><div data-ha-areas></div></div>
       ${(st.views || []).length ? `<div class="field"><h3>${t("Saved views")}</h3><p class="tip">${t("Open them from Rooms on the dashboard. The 3D Home card can start on one.")}</p>${st.views.map((v, i) => `<div class="row between"><span>${esc(v.name)}</span><span class="row"><button data-goview="${i}" title="${t("Show")}"><ra-icon icon="mdi:eye-outline"></ra-icon></button><button data-delview="${i}" title="${t("Delete")}"><ra-icon icon="mdi:delete-outline"></ra-icon></button></span></div>`).join("")}</div>` : ""}
       <details class="more" ${this._moreOpen ? "open" : ""}><summary><ra-icon icon="mdi:tune-variant"></ra-icon>${t("More settings")}</summary>
@@ -1691,7 +1717,8 @@ export class AtelierEditor {
       <div class="field"><h3>${t("Room photos")}</h3><div class="shots" data-shots><span class="tip">${t("Made when you press Make dashboard pictures")}</span></div></div>
       </details>
       <p class="tip">${t("Drag to move. Pull a corner or a wall to resize.")}</p>`;
-    a.querySelector("details.more")?.addEventListener("toggle", (e) => (this._moreOpen = e.target.open));
+    livePanel(this, a.querySelector("[data-live]"));
+    a.querySelector(":scope > details.more")?.addEventListener("toggle", (e) => (this._moreOpen = e.target.open));
     a.querySelectorAll("[data-goview]").forEach((b) => (b.onclick = () => this.view.engine.useView(st.views[+b.dataset.goview])));
     a.querySelectorAll("[data-delview]").forEach((b) => (b.onclick = () => { this.snapshot(); st.views.splice(+b.dataset.delview, 1); this.changed(false); this.homePanel(); }));
     this.drawShots(a.querySelector("[data-shots]"));
