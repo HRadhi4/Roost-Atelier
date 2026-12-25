@@ -9,7 +9,16 @@ jobs:
   hacs:
     runs-on: ubuntu-latest
     steps:
+      # right after a push GitHub now and then cannot hand out hacs.json yet: a second look a minute later settles it
       - uses: hacs/action@main
+        id: first
+        continue-on-error: true
+        with:
+          category: integration
+      - if: steps.first.outcome == 'failure'
+        run: sleep 60
+      - if: steps.first.outcome == 'failure'
+        uses: hacs/action@main
         with:
           category: integration
 

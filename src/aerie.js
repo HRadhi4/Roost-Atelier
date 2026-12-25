@@ -7,8 +7,8 @@ import { SCENES } from "./scenes.js";
 import { FINISH } from "./grade.js";
 
 const LOOKS = [["real", "Real"], ["story", "Drawn"], ["pixel", "Pixel art"], ["lines", "Lines"], ["plan", "Floor plan"]];
-const SKINS = [["glass", "Glass"], ["solid", "Solid"], ["bare", "No background"]], TONES = [["dark", "Dark"], ["light", "Light"], ["sky", "Follows the sky"]], PRESS = [["halo", "A ring round it"], ["card", "A card beside it"], ["toggle", "Switches it at once"]], SCENE_LOOKS = [["tiles", "Colour tiles"], ["dots", "Dots"], ["words", "Words only"]], BUTTONS = [["rooms", "Only inside a room"], ["all", "Always"], ["off", "Never"]], TIMES = [["", "As the home is set"], ["now", "Now"], ["sunrise", "Sunrise"], ["noon", "Noon"], ["golden", "Golden hour"], ["sunset", "Sunset"], ["blue", "Blue hour"], ["night", "Night"]];
-export const AERIE = { height: 560, look: "real", place: "bottom", skin: "glass", tone: "dark", press: "halo", scene_look: "tiles", buttons: "rooms", labels: true, tap_rooms: true, dock: true, outline: true, size: 1, round: 22, clear: 0.28, shade: 0.62, turn: 0, sound: 0 };
+const SKINS = [["glass", "Glass"], ["solid", "Solid"], ["bare", "No background"]], TONES = [["dark", "Dark"], ["light", "Light"], ["sky", "Follows the sky"]], PRESS = [["halo", "A ring round it"], ["card", "A card beside it"], ["toggle", "Switches it at once"]], SCENE_LOOKS = [["buttons", "Buttons"], ["tiles", "Colour tiles"], ["dots", "Dots"], ["words", "Words only"]], BUTTONS = [["rooms", "Only inside a room"], ["all", "Always"], ["off", "Never"]], TIMES = [["", "As the home is set"], ["now", "Now"], ["sunrise", "Sunrise"], ["noon", "Noon"], ["golden", "Golden hour"], ["sunset", "Sunset"], ["blue", "Blue hour"], ["night", "Night"]];
+export const AERIE = { height: 560, look: "real", place: "bottom", skin: "glass", tone: "dark", press: "halo", scene_look: "buttons", buttons: "rooms", labels: true, tap_rooms: true, dock: true, outline: true, size: 1, round: 24, clear: 0.14, scroll: "page", shade: 0.62, turn: 0, sound: 0 };
 
 // what the dock reads, from the card's settings; anything left out falls back to the home's own choices
 export function uiOf(c) {
@@ -25,7 +25,7 @@ export function defineAerie(Base, { listPlans, fire }) {
     setConfig(c) { super.setConfig({ ...AERIE, ...c, toolbar: true, hotspots: c.buttons !== "off", tap: "controls" }); this.dress(); }
     viewOptions() { return { ui: uiOf(this._config) }; }
     // a change in the editor shows at once, without building the home again
-    dress() { const v = this._view, c = this._config; if (!v) return; v.ui = uiOf(c); v.engine.fxOver = fxOf(c); v.engine.finishOver = c.finish || null; v.engine.setTime(c.time || null); v.dock._dh = null; v.dock.draw(); v.engine.updateHot(); v.engine.request(true); }
+    dress() { const v = this._view, c = this._config; if (!v) return; v.ui = uiOf(c); v.keepTouch = c.scroll === "home"; v.scrollGuard(); v.engine.fxOver = fxOf(c); v.engine.finishOver = c.finish || null; v.engine.setTime(c.time || null); v.dock._dh = null; v.dock.draw(); v.engine.updateHot(); v.engine.request(true); }
     ready() { this.dress(); if (this._config.room) this._view.dock.enter(this._config.room, false); }
   }
   class RoostAerieEditor extends HTMLElement {
@@ -40,7 +40,7 @@ export function defineAerie(Base, { listPlans, fire }) {
         f("plan", "Home", drop([["", "First home"], ...(this._plans || []).map((p) => [p.id, p.name])])), f("look", "Look", drop(LOOKS)), f("height", "Height", num(320, 1200, 20, "px")),
         group("The dock", "mdi:dock-bottom", [f("dock", "Show the dock", yes), f("place", "Where it sits", drop(PLACES)), f("tabs", "What is on it", many(TABS.map(([k, n]) => [k, n]))), f("labels", "Words under the icons", yes), f("scenes", "Scenes to show", many(SCENES.map((s) => [s.id, s.name]))), f("scene_look", "How scenes look", drop(SCENE_LOOKS))]),
         group("Shape and colour", "mdi:palette-outline", [f("skin", "Material", drop(SKINS)), f("tone", "Light or dark", drop(TONES)), f("accent", "Highlight colour", { color_rgb: {} }), f("size", "Size", num(0.7, 1.6, 0.05, "×")), f("round", "Round corners", num(6, 34, 1, "px")), f("clear", "How see-through", num(0, 0.8, 0.02))]),
-        group("Pressing things", "mdi:gesture-tap", [f("press", "A pressed device shows", drop(PRESS)), f("buttons", "Device buttons", drop(BUTTONS)), f("tap_rooms", "Tap a room to fly into it", yes), f("outline", "Outline and name of what you point at", yes), f("sound", "Soft sounds when you press", num(0, 1, 0.05))]),
+        group("Pressing things", "mdi:gesture-tap", [f("press", "A pressed device shows", drop(PRESS)), f("buttons", "Device buttons", drop(BUTTONS)), f("scroll", "A finger moving up or down on a phone", drop([["page", "Scrolls the page"], ["home", "Turns the home"]])), f("tap_rooms", "Tap a room to fly into it", yes), f("outline", "Outline and name of what you point at", yes), f("sound", "Soft sounds when you press", num(0, 1, 0.05))]),
         group("The view", "mdi:rotate-3d-variant", [f("time", "Time of day", drop(TIMES)), f("finish", "Look of the picture", drop([["", "As the home is set"], ...Object.entries(FINISH).map(([k, v]) => [k, v[0]])])), f("shade", "How dark the other rooms get", num(0, 0.9, 0.02)), f("turn", "Turns slowly when left alone", num(0, 3, 0.25)), f("floor", "Level", { number: { min: 0, max: 9, step: 1, mode: "box" } }), f("quality", "Quality", drop([["auto", "Auto"], ["low", "Low"], ["medium", "Medium"], ["high", "High"]]))]),
       ];
     }

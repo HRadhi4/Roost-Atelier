@@ -78,4 +78,11 @@ export const LIVE = {
   "Crisp": ["واضح", "Net", "Nítido", "Чёткий", "清晰"],
   "Soft": ["ناعم", "Doux", "Suave", "Мягкий", "柔和"],
   "Vivid": ["زاهٍ", "Vif", "Vivo", "Яркий", "鲜艳"],
+  "Buttons": ["أزرار", "Boutons", "Botones", "Кнопки", "按钮"],
+  "Lower": ["أقل", "Moins", "Menos", "Меньше", "降低"],
+  "Higher": ["أكثر", "Plus haut", "Más", "Больше", "升高"],
+  "A finger moving up or down on a phone": ["إصبع يتحرك لأعلى أو لأسفل على الهاتف", "Un doigt qui monte ou descend sur un téléphone", "Un dedo que sube o baja en el móvil", "Палец вверх или вниз на телефоне", "手机上手指上下滑动时"],
+  "Scrolls the page": ["يمرّر الصفحة", "Fait défiler la page", "Desplaza la página", "Прокручивает страницу", "滚动页面"],
+  "Turns the home": ["يدير المنزل", "Tourne la maison", "Gira la casa", "Поворачивает дом", "转动家"],
+  "Tap a piece to add it, or hold it and drag it onto the plan.": ["انقر قطعة لإضافتها، أو اضغط عليها مطولًا واسحبها إلى المخطط.", "Touchez une pièce pour l’ajouter, ou maintenez-la et glissez-la sur le plan.", "Toca una pieza para añadirla, o mantenla pulsada y arrástrala al plano.", "Коснитесь предмета, чтобы добавить его, или удерживайте и перетащите на план.", "点一下即可添加，或按住后拖到平面图上。"],
 };

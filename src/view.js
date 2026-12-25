@@ -4,7 +4,7 @@ import { setTextureSource, setOwnMaterials } from "./materials.js";
 import { AtelierEngine } from "./engine.js";
 import { KINDS, THINGS, tapAction } from "./devices.js";
 import { t, isRtl } from "./i18n.js";
-import { CONTROLS_CSS, controlsHtml, bindControls } from "./controls.js";
+import { CONTROLS_CSS, controlsHtml, bindControls, duo } from "./controls.js";
 import { inside, ROOM_TYPES } from "./model.js";
 import { LOOK_PICS } from "./looks.js";
 import { RenderViewer, RENDER_CSS } from "./renderview.js";
@@ -15,7 +15,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 
 // the ways a home can look, in the order they are offered
 const LOOKS = [["real", "Real"], ["story", "Drawn"], ["pixel", "Pixel art"], ["lines", "Lines"], ["plan", "Floor plan"]];
-const COLORS = { light: "#F5B041", ac: "#2EC4B6", curtain: "#4E8CFF", tv: "#8B6CFF", door: "#FF7A59", lock: "#FF7A59", fan: "#2EC4B6", person: "#E86FB0", speaker: "#8B6CFF", vacuum: "#5FBF77", sensor: "#7C86B8", ...Object.fromEntries(Object.entries(THINGS).map(([k, T]) => [k, T.col])) };
+const COLORS = { light: "#F5A623", ac: "#38BDF8", curtain: "#FF8F6B", tv: "#8B6CFF", door: "#FF8F6B", lock: "#34D399", fan: "#2BC4A8", person: "#F9A8D4", speaker: "#8B6CFF", vacuum: "#34D399", sensor: "#94A3B8", ...Object.fromEntries(Object.entries(THINGS).map(([k, T]) => [k, T.col])) };
 
 export const VIEW_CSS = `
 .pcover{position:absolute;inset:0;z-index:4;pointer-events:none}.pcover img{width:100%;height:100%;object-fit:cover;display:block}.pcover span{position:absolute;left:50%;top:14px;transform:translateX(-50%);padding:6px 12px;border-radius:12px;background:rgba(11,13,23,.7);color:#fff;font:500 12px Inter,-apple-system,'Segoe UI',Roboto,sans-serif;white-space:nowrap}
@@ -25,14 +25,14 @@ export const VIEW_CSS = `
 .av .hot{position:absolute;inset:0;pointer-events:none}
 .av .hs{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;display:flex;flex-direction:column;align-items:center;gap:3px;transition:opacity .12s;-webkit-tap-highlight-color:transparent}
 .av .hs.hide{opacity:0;pointer-events:none}
-.av .hs button{all:unset;cursor:pointer;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:#fff;background:rgba(20,24,49,.62);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.16);box-shadow:0 4px 14px rgba(0,0,0,.25);transition:transform .12s,background .12s}
+.av .hs button{all:unset;cursor:pointer;width:36px;height:36px;border-radius:13px;display:grid;place-items:center;color:#fff;background:rgba(20,24,49,.78);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.16);box-shadow:0 4px 14px rgba(0,0,0,.25);transition:transform .12s,background .12s}
 .av .hs button:active{transform:scale(.9)}
-.av .hs.on button{background:linear-gradient(135deg,var(--c),color-mix(in srgb,var(--c) 70%,#fff));border-color:transparent;box-shadow:0 0 18px color-mix(in srgb,var(--c) 70%,transparent)}
+.av .hs.on button{background:linear-gradient(135deg,var(--c0),var(--c));border-color:transparent;box-shadow:0 8px 18px -6px var(--c)}
 .av .hs ra-icon{--mdc-icon-size:18px}
 .av .hs span{pointer-events:none;font:600 10px/1.2 Inter,var(--paper-font-body1_-_font-family,sans-serif);color:#fff;background:rgba(11,13,23,.55);padding:2px 6px;border-radius:8px;white-space:nowrap}
 .av .hs span:empty{display:none}
 .av .hs.stack button{width:40px;height:40px;background:rgba(109,75,255,.78);border-color:rgba(255,255,255,.3)}
-.av .hs.stack.on button{background:linear-gradient(135deg,#F5B041,#ffcf7a)}
+.av .hs.stack.on button{background:linear-gradient(135deg,#E07B00,#F5A623)}
 .av .bar{position:absolute;left:12px;right:12px;bottom:12px;display:flex;gap:8px;justify-content:center;pointer-events:none}
 .av .bar .grp{display:flex;gap:4px;padding:4px;border-radius:16px;background:rgba(20,24,49,.62);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.1);pointer-events:auto}
 .av .bar button{all:unset;cursor:pointer;height:36px;min-width:36px;padding:0 10px;border-radius:12px;display:flex;align-items:center;justify-content:center;gap:6px;color:#C9CEF0;font:600 12px Inter,-apple-system,'Segoe UI',Roboto,sans-serif;transition:background .12s,color .12s}
@@ -47,11 +47,13 @@ export const VIEW_CSS = `
 .av .prog i{display:block;width:60px;height:4px;border-radius:2px;background:rgba(255,255,255,.2);overflow:hidden}
 .av .prog i b{display:block;height:100%;background:linear-gradient(90deg,#6D4BFF,#8B6CFF);width:0}
 .av .prog.hide{opacity:0}
-.av .pop{position:absolute;z-index:6;width:min(284px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;padding:14px;border-radius:20px;background:rgba(20,24,49,.9);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.12);box-shadow:0 18px 40px rgba(0,0,0,.4);box-sizing:border-box;animation:avin .12s ease-out}
+.av .pop{position:absolute;z-index:6;width:min(284px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;overscroll-behavior:contain;padding:16px;border-radius:24px;background:linear-gradient(180deg,rgba(109,75,255,.12),transparent 60%),rgba(20,24,49,.92);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid #333A6B;box-shadow:0 18px 40px rgba(0,0,0,.4);box-sizing:border-box;scrollbar-width:none}
+.av .pop.sheet{width:calc(100% - 24px);max-height:62%}.av .pop .hd .x{width:44px;padding:0;flex:none;margin-inline-start:2px}
 .av .side{position:absolute;z-index:6;top:10px;bottom:62px;inset-inline-end:10px;width:min(320px,calc(100% - 20px));padding:14px;border-radius:22px;background:rgba(20,24,49,.9);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.12);box-shadow:0 18px 40px rgba(0,0,0,.4);overflow:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:12px;color:#EEF0FF;font:500 13px Inter,-apple-system,'Segoe UI',Roboto,sans-serif}
+.av.docked .side{bottom:calc(92px*var(--dk-k,1))}.av.docked .secpop{bottom:calc(92px*var(--dk-k,1));max-height:calc(100% - 108px*var(--dk-k,1))}.av.low .side,.av.low .secpop{bottom:12px;max-height:calc(100% - 24px)}
 .av .side .top{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .av .side .top b{font:600 16px "Space Grotesk",Inter,-apple-system,'Segoe UI',Roboto,sans-serif}
-.av .side .top button{all:unset;cursor:pointer;width:32px;height:32px;border-radius:10px;display:grid;place-items:center;background:rgba(255,255,255,.08)}
+.av .side .top button{all:unset;cursor:pointer;width:44px;height:44px;border-radius:15px;display:grid;place-items:center;background:rgba(255,255,255,.08)}
 .av .side h4{all:unset;font:600 11px Inter,-apple-system,'Segoe UI',Roboto,sans-serif;color:#9AA3D9;text-transform:uppercase;letter-spacing:.06em}
 .av .side .card{padding:12px;border-radius:16px;background:rgba(255,255,255,.05)}
 .av .side .card.pick{cursor:pointer}
@@ -128,7 +130,7 @@ export class AtelierView {
     this.engine.on("section", () => this.drawBar());
     this.engine.on("built", () => { if (this.box && !this._boxed) { this._boxed = true; this.engine.cutRoom(...[].concat(this.box)); } if (this.look0) { const k = this.look0; this.look0 = null; this.engine.setLook(k); } });
     this.engine.on("built", () => { if (this.startView && !this._started) { this._started = true; const v = (this.plan?.settings?.views || []).find((x) => x.name === this.startView); if (v) this.engine.useView(v); } });
-    this.engine.on("view", () => { this.drawBar(); if (this.openId) this.open(this.openId); });
+    this.engine.on("view", () => { this.scrollGuard(); this.drawBar(); if (this.openId) this.open(this.openId); });
     // a tap anywhere else closes the pop-up (the side panel stays until closed)
     // a press anywhere else closes what is open; the bar's own buttons see to that themselves (redrawing the bar under a
     // finger would swallow the press)
@@ -140,6 +142,7 @@ export class AtelierView {
     this.toolbar = toolbar; this.photoOn = photo; this.dock = new Dock(this);
     this.drawBar();
     this.io = new IntersectionObserver(([e]) => this.engine.setVisible(e.isIntersecting)); this.io.observe(this.root);
+    this.root.addEventListener("pointerdown", () => this.scrollGuard(), true);
   }
   set hass(h) {
     // real textures come from Home Assistant (downloaded there once)
@@ -369,7 +372,7 @@ export class AtelierView {
       }
       const on = h.state.on || h.state.open > 0.05 && h.kind === "curtain" || h.state.open === true;
       el.classList.toggle("on", !!on); el.classList.toggle("lead", !!this.engine.focusId); el.classList.toggle("hide", !h.visible || (few && !this.engine.focusId && (!this.engine.section || this.engine.wholeBox) && this.engine.view !== "walk"));
-      el.style.setProperty("--c", COLORS[h.kind] || "#8B6CFF");
+      { const c = COLORS[h.kind] || "#8B6CFF"; if (el._c !== c) { el._c = c; el.style.setProperty("--c", c); el.style.setProperty("--c0", duo(c)); } }
       el.style.left = `${h.x}px`; el.style.top = `${h.y}px`;
       const icon = h.kind === "curtain" ? (on ? "mdi:curtains" : "mdi:curtains-closed") : h.kind === "door" ? (on ? "mdi:door-open" : "mdi:door-closed") : h.kind === "lock" ? (h.state.locked ? "mdi:lock" : "mdi:lock-open-variant") : h.kind === "light" ? (on ? "mdi:lightbulb-on" : "mdi:lightbulb-outline") : KINDS[h.kind]?.icon || "mdi:circle";
       const ic = el.querySelector("ra-icon"); if (ic.getAttribute("icon") !== icon) ic.setAttribute("icon", icon);
@@ -378,7 +381,15 @@ export class AtelierView {
       const sp = el.querySelector("span"); if (sp.textContent !== lbl) sp.textContent = lbl;
     }
     for (const [id, el] of this.hsMap) if (!seen.has(id)) { el.remove(); this.hsMap.delete(id); }
+    if (this.dock.live) this.spread();
     if (this.popEl || this.dock.hEl) this.placePop();
+  }
+  // buttons of things close together step aside, so each can be read and pressed (their words sit over them on wide screens)
+  spread() {
+    const W = this.root.clientWidth, nar = this.root.classList.contains("nar"), S = W >= 1000 ? 46 : 36, X = S + 6, Y = nar ? X : S + 26, P = [];
+    for (const el of this.hsMap.values()) if (!el.classList.contains("hide")) P.push({ el, x: parseFloat(el.style.left), y: parseFloat(el.style.top) });
+    for (let n = 0; n < 8; n++) for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) { const a = P[i], b = P[j]; let dx = (b.x - a.x) / X, dy = (b.y - a.y) / Y, d = Math.hypot(dx, dy); if (d >= 1) continue; if (d < 0.02) { dx = 1; dy = 0; d = 1; } const m = (1 - Math.min(d, 0.98)) / 2 / d; a.x -= dx * m * X; a.y -= dy * m * Y; b.x += dx * m * X; b.y += dy * m * Y; }
+    for (const p of P) { p.el.style.left = `${Math.max(22, Math.min(W - 22, p.x))}px`; p.el.style.top = `${p.y}px`; }
   }
   dev(id) { return this.plan?.floors.flatMap((f) => f.devices).find((d) => d.id === id); }
   toggle(id) {
@@ -423,7 +434,7 @@ export class AtelierView {
     if (this.engine.view === "walk") { this.popEl?.remove(); this.popEl = null; this.drawSide(); }
     else { this.sideEl?.remove(); this.sideEl = null; this.drawPop(); }
   }
-  closePanel() { this.dock.closeHalo(); this.popEl?.remove(); this.sideEl?.remove(); this.popEl = this.sideEl = null; if (this.openId) { this.openId = null; this.engine.select(null); this.engine.holdStill = !!this.dock.tab; } }
+  closePanel() { this.root.classList.remove("open"); this.dock.closeHalo(); this.popEl?.remove(); this.sideEl?.remove(); this.popEl = this.sideEl = null; if (this.openId) { this.openId = null; this.engine.select(null); this.engine.holdStill = !!this.dock.tab; } }
   refreshPanel() {
     const el = this.popEl || this.sideEl; if (!el || el.querySelector(".ctl[data-busy]")) return;
     if (this.popEl) this.drawPop(); else this.drawSide();
@@ -433,14 +444,28 @@ export class AtelierView {
   drawPop() {
     const d = this.dev(this.openId); if (!d) return this.closePanel();
     if (!this.popEl) { this.popEl = document.createElement("div"); this.popEl.className = "pop"; this.root.appendChild(this.popEl); }
-    this.popEl.innerHTML = controlsHtml(this._hass, d.entity, d.name, this.colour(d), { where: this.roomName(d) });
+    const at = this.popEl.scrollTop; this.popEl.innerHTML = controlsHtml(this._hass, d.entity, d.name, this.colour(d), { where: this.roomName(d) });
+    const x = document.createElement("button"); x.className = "x"; x.setAttribute("aria-label", t("Close")); x.innerHTML = `<ra-icon icon="mdi:close"></ra-icon>`; x.onclick = () => this.closePanel(); this.popEl.querySelector(".hd")?.appendChild(x); this.popEl.scrollTop = at;
     bindControls(this.popEl, () => this._hass, (e) => { this.closePanel(); this.onMoreInfo?.(e); });
     this.placePop();
   }
+  // a phone with the dock along its bottom: what you open sits there too, in the place of the tray
+  phone() { return this.root.classList.contains("nar") && this.dock.place === "bottom"; }
+  footer() { return (this.dock.dk?.offsetHeight || 0) + (this.dock.el ? 12 : 4); }
+  // a finger that moves up or down over the home scrolls the page, when there is a page to scroll; sideways turns the home
+  // and two fingers zoom. Walking, or when the card is set to, every movement belongs to the home.
+  scrollGuard() {
+    const c = this.engine.renderer?.domElement; if (!c) return; let page = false;
+    if (!this.editing && !this.keepTouch && this.engine.view !== "walk") for (let n = this.root; n && !page; n = n.assignedSlot || n.parentNode || n.host) { if (n === document) n = document.scrollingElement; if (n?.nodeType === 1 && n !== this.root && n.clientHeight && n.scrollHeight > n.clientHeight + 24) page = n === document.scrollingElement || /auto|scroll/.test(getComputedStyle(n).overflowY); if (n === document.scrollingElement) break; }
+    c.style.touchAction = page ? "pan-y" : "none";
+  }
   placePop() {
+    if (this.root.classList.contains("low")) this.root.classList.add("open");
     const hs = this.hsMap.get(this.openId), ha = this.dock.hEl;
-    if (ha) { const W = this.root.clientWidth, H = this.root.clientHeight, p = this.engine.midOf(this.openId) || [W / 2, H / 2], kk = parseFloat(this.root.style.getPropertyValue("--dk-k")) || 1, low = (ha.offsetHeight - 88) * kk; ha.style.left = `${Math.max(100 * kk, Math.min(W - 100 * kk, p[0]))}px`; ha.style.top = `${Math.max(96 * kk, Math.min(H - low - (["top", "left", "right"].includes(this.dock.cfg.place) ? 8 : (this.dock.el?.offsetHeight || 0) + 18), p[1]))}px`; }
-    const el = this.popEl; if (!el) return;
+    if (ha) { const W = this.root.clientWidth, H = this.root.clientHeight, p = this.engine.midOf(this.openId) || [W / 2, H / 2], kk = parseFloat(this.root.style.getPropertyValue("--dk-k")) || 1, tx = ha.querySelector(".tx"), low = (ha.offsetHeight - 88) * kk, x = Math.max(108 * kk, Math.min(W - 108 * kk, p[0])); ha.style.left = `${x}px`;
+      if (this.phone()) { this.root.classList.add("open"); const foot = this.footer() + 8, w = (W - 24) / kk, th = tx.offsetHeight, y = Math.max(112 * kk, Math.min(H - foot - th * kk - 104 * kk, p[1])); ha.style.top = `${y}px`; tx.style.width = `${w}px`; tx.style.transform = `translate(${((W / 2 - x) / kk).toFixed(1)}px,${((H - foot - th * kk - y) / kk + 88 - 150).toFixed(1)}px)`; return; }
+      const half = (tx.offsetWidth / 2 + 10) * kk; tx.style.width = ""; tx.style.transform = `translateX(${((Math.max(half, Math.min(W - half, x)) - x) / kk).toFixed(1)}px)`; ha.style.top = `${Math.max(96 * kk, Math.min(H - low - (this.dock.place !== "bottom" ? 8 : (this.dock.el?.offsetHeight || 0) + 18), p[1]))}px`; }
+    const el = this.popEl; if (!el) return; const sheet = this.phone(); el.classList.toggle("sheet", sheet); if (sheet) { this.root.classList.add("open"); el.style.left = "12px"; el.style.top = "auto"; el.style.bottom = `${this.footer() + 8}px`; return; } el.style.bottom = "";
     const W = this.root.clientWidth, H = this.root.clientHeight, w = el.offsetWidth, h = el.offsetHeight;
     const x = hs ? parseFloat(hs.style.left) : W / 2, y = hs ? parseFloat(hs.style.top) : H / 2;
     // beside it when there is room, so the thing itself stays in sight; on a phone above or under it

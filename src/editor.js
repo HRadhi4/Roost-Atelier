@@ -35,7 +35,7 @@ function clearPending(id) { try { localStorage.removeItem(PENDING + id); } catch
 function when(ms) { if (!ms) return ""; const d = new Date(ms < 1e12 ? ms * 1000 : ms); return d.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); }
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const ICON_ROOM = Object.fromEntries(Object.entries(ROOM_TYPES).map(([k, v]) => [k, v.icon]));
-const DEV_COL = { light: "#F5B041", ac: "#2EC4B6", curtain: "#4E8CFF", tv: "#8B6CFF", door: "#FF7A59", lock: "#FF7A59", fan: "#2EC4B6", person: "#E86FB0", speaker: "#8B6CFF", vacuum: "#5FBF77", sensor: "#7C86B8", ...Object.fromEntries(Object.entries(THINGS).map(([k, T]) => [k, T.col])) };
+const DEV_COL = { light: "#F5A623", ac: "#38BDF8", curtain: "#FF8F6B", tv: "#8B6CFF", door: "#FF8F6B", lock: "#34D399", fan: "#2BC4A8", person: "#E86FB0", speaker: "#8B6CFF", vacuum: "#34D399", sensor: "#7C86B8", ...Object.fromEntries(Object.entries(THINGS).map(([k, T]) => [k, T.col])) };
 // which fitting from the library a light on the plan is (for its icon)
 function lightSub(d) {
   const look = d.look || "flush";
@@ -123,6 +123,7 @@ aside h3{all:unset;font:600 11px Inter,-apple-system,'Segoe UI',Roboto,sans-seri
 input[type=text],input[type=number],input[type=search],input:not([type]),textarea,select{all:unset;box-sizing:border-box;height:40px;padding:0 12px;border-radius:12px;background:var(--inset);color:var(--text);border:1px solid var(--border);width:100%;font:inherit;font-weight:600}
 input[type=number]{-moz-appearance:textfield;text-align:center}input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 input:focus-visible,textarea:focus-visible,select:focus-visible{border-color:var(--acc2);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc1) 30%,transparent)}
+select{line-height:38px}
 textarea{height:auto;min-height:80px;padding:10px 12px}
 input[type=range]{width:100%;accent-color:var(--acc1);height:28px}
 .sl{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center}
@@ -189,7 +190,7 @@ h3.sub{margin:8px 0 0;font-size:12px;color:var(--muted);text-transform:uppercase
 .menu .muted{color:var(--muted);font-size:13px;margin:0}
 /* sizes like "3.50 m" keep their order in Arabic; Arabic names still read right to left */
 .plan svg text,aside b,.lib .tile,.guide small{unicode-bidi:plaintext}
-.guide{position:absolute;z-index:25;inset-inline-start:50%;bottom:20px;transform:translateX(-50%);width:min(440px,calc(100% - 24px));display:flex;gap:14px;padding:16px;border-radius:20px;background:var(--panel);border:1px solid var(--border);box-shadow:0 18px 50px rgba(0,0,0,.35)}
+.guide{box-sizing:border-box;position:absolute;z-index:25;inset-inline-start:50%;bottom:20px;transform:translateX(-50%);width:min(440px,calc(100% - 24px));display:flex;gap:14px;padding:16px;border-radius:20px;background:var(--panel);border:1px solid var(--border);box-shadow:0 18px 50px rgba(0,0,0,.35)}
 .ed[dir=rtl] .guide{transform:translateX(50%)}
 .guide.at,.ed[dir=rtl] .guide.at{inset-inline-start:auto;bottom:auto;transform:none}
 .guide .gi{flex:none;width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:linear-gradient(135deg,var(--acc1),var(--acc2));color:#fff;--mdc-icon-size:24px}
@@ -235,6 +236,19 @@ aside details.more>*:not(summary){margin-top:12px}
  .plan .zoom{flex-direction:row}
  .studio{bottom:84px;inset-inline-start:10px;max-width:calc(100% - 20px)}
 }
+/* one thing at a time on a phone: with a panel open only the plan stays above it (the 3D view while you choose settings),
+   the pieces carry their names, and the panel scrolls under a finger */
+@media (max-width:900px){
+ .ed.sheet[data-layout=split] main{grid-template-rows:minmax(0,1fr) 0}.ed.sheet.set[data-layout=split] main{grid-template-rows:0 minmax(0,1fr)}
+ .ed.testing[data-layout=split] main{grid-template-rows:0 minmax(0,1fr)}.ed.testing{grid-template-rows:56px minmax(0,1fr) auto 0}.ed.testing nav{display:none}.ed.testing .plan{min-height:0;overflow:hidden}
+ .ed.sheet .three,.ed.sheet .plan{min-height:0;overflow:hidden}.ed.sheet .plan .hint{display:none}
+ .ed.sheet aside{max-height:46vh;overscroll-behavior:contain}
+ .lib.icons{grid-template-columns:repeat(auto-fill,minmax(84px,1fr))}
+ .lib.icons .tile{aspect-ratio:auto;touch-action:pan-y;justify-content:flex-start;gap:7px;padding:10px 4px;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+ .lib.icons .tile::after{content:attr(aria-label);font:600 11px/1.2 Inter,-apple-system,'Segoe UI',Roboto,sans-serif;overflow-wrap:anywhere}
+ .tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -14px;padding:0 14px 2px}.tabs::-webkit-scrollbar{display:none}.tabs button{height:42px;padding:0 15px;border-radius:14px}
+}
+@media (max-width:600px){nav{overflow:hidden}nav button{flex:1 1 0;min-width:0;max-width:none}nav .sep{display:none}}
 header .compact{display:none;align-items:center;gap:2px;padding:0 8px;font-weight:700}
 header .compact ra-icon{--mdc-icon-size:16px}
 header [data-a="layoutpick"] ra-icon{--mdc-icon-size:22px}
@@ -710,10 +724,10 @@ export class AtelierEditor {
   toPlan(cx, cy) { const r = this.svg.getBoundingClientRect(); return [(cx - r.left - this.px) / this.z, (cy - r.top - this.py) / this.z]; }
   toScreen(x, y) { return [x * this.z + this.px, y * this.z + this.py]; }
   fit() {
-    const w = this.planEl.clientWidth, h = this.planEl.clientHeight; if (!w || !this.floor) return;
+    const w = this.planEl.clientWidth, h = this.planEl.clientHeight; if (!w || h < 60 || !this.floor) return; // (put away on a phone while something else is shown)
     // on a phone the plan's buttons sit in a row along the bottom, so the plan is fitted above them
     const b = planBounds(this.floor), pad = Math.min(48, w * 0.06), below = this.ed.clientWidth <= 900 ? 58 : 0;
-    this.z = Math.min((w - pad * 2) / Math.max(1, b.x1 - b.x0), (h - pad * 2 - below) / Math.max(1, b.y1 - b.y0));
+    this.z = Math.max(4, Math.min((w - pad * 2) / Math.max(1, b.x1 - b.x0), (h - pad * 2 - below) / Math.max(1, b.y1 - b.y0)));
     this.px = (w - (b.x1 - b.x0) * this.z) / 2 - b.x0 * this.z; this.py = (h - below - (b.y1 - b.y0) * this.z) / 2 - b.y0 * this.z;
     this._fitted = true; this.draw();
   }
@@ -911,7 +925,7 @@ export class AtelierEditor {
     }
     this.devsEl.querySelectorAll(".dv").forEach((el) => { if (!seen.has(el.dataset.dev)) el.remove(); });
     const touch = matchMedia?.("(pointer: coarse)")?.matches;
-    const hints = { select: touch ? "Drag a piece to move it. Drag with two fingers to move the plan, pinch to zoom." : "Drag a piece to move it. Drag on an empty spot to pick several. Right-drag or Space + drag moves the plan.", room: "Tap and drag on the plan to draw a room.", door: "Tap a wall to add it.", window: "Tap a wall to add it.", slider: "Tap a wall to add it.", arch: "Tap a wall to add it.", opening: "Tap a wall to open part of it, floor to ceiling.", furniture: "Drag a piece onto the plan.", devices: "Drag a piece onto the plan." };
+    const hints = { select: touch ? "Drag a piece to move it. Drag with two fingers to move the plan, pinch to zoom." : "Drag a piece to move it. Drag on an empty spot to pick several. Right-drag or Space + drag moves the plan.", room: "Tap and drag on the plan to draw a room.", door: "Tap a wall to add it.", window: "Tap a wall to add it.", slider: "Tap a wall to add it.", arch: "Tap a wall to add it.", opening: "Tap a wall to open part of it, floor to ceiling.", furniture: this.dragSay, devices: this.dragSay };
     const hint = this.root.querySelector(".hint"); hint.textContent = t(hints[this.tool] || "");
     // on touch screens the tip for a tool shows for a few seconds after picking it, then gets out of the way
     if (this._hintTool !== this.tool) { this._hintTool = this.tool; this._hintAt = performance.now(); clearTimeout(this._hintT); if (touch) this._hintT = setTimeout(() => this.draw(), 6100); }
@@ -1287,8 +1301,9 @@ export class AtelierEditor {
   }
   inspector(mode) {
     const a = this.aside, s = this.sel, obj = this.find(s);
+    if (s?.t === "room") this._room = s.id;
     // on narrow screens the panel is a sheet that opens only for a selection, a tool or the settings
-    this.ed.classList.toggle("sheet", !!obj || this.tool !== "select" || mode === "settings");
+    this.ed.classList.toggle("sheet", !!obj || this.tool !== "select" || mode === "settings"); this.ed.classList.toggle("set", mode === "settings");
     requestAnimationFrame(() => this.view?.engine.resize());
     if (this.tool === "more") { a.innerHTML = `<h2><ra-icon icon="mdi:dots-horizontal"></ra-icon>${t("More tools")}</h2>${this.toolList(EXTRA)}`; this.bindTools(a); return; }
     if (this.tool === "furniture") return this.library();
@@ -1598,6 +1613,7 @@ export class AtelierEditor {
     const key = `roost-atelier-recent-${kind}`;
     try { localStorage.setItem(key, JSON.stringify([k, ...this.recent(kind).filter((x) => x !== k)].slice(0, 8))); } catch { /* no storage */ }
   }
+  get dragSay() { return matchMedia?.("(pointer: coarse)")?.matches ? "Tap a piece to add it, or hold it and drag it onto the plan." : "Drag a piece onto the plan."; }
   itemTile(k) { const L = LIBRARY[k]; return `<div class="tile" data-kind="${k}" data-tip="${esc(t(L[0]))} · ${L[3]} × ${L[4]} m" aria-label="${esc(t(L[0]))}" role="button"><ra-icon icon="item:${k}"></ra-icon></div>`; }
   library() {
     const a = this.aside;
@@ -1616,13 +1632,13 @@ export class AtelierEditor {
       // every piece whose name (in this language or in English) or group has the words typed
       const words = q.split(/\s+/);
       const hits = Object.entries(LIBRARY).filter(([k, L]) => k !== "stairs" && words.every((w) => [t(L[0]), L[0], t(L[1]), L[1]].some((x) => String(x).toLowerCase().includes(w))));
-      box.innerHTML = hits.length ? `<p class="tip">${hits.length} · ${t("Drag a piece onto the plan.")}</p><div class="lib icons">${hits.map(([k]) => this.itemTile(k)).join("")}</div>` : `<p class="tip">${t("Nothing found. Try another word.")}</p>`;
+      box.innerHTML = hits.length ? `<p class="tip">${hits.length} · ${t(this.dragSay)}</p><div class="lib icons">${hits.map(([k]) => this.itemTile(k)).join("")}</div>` : `<p class="tip">${t("Nothing found. Try another word.")}</p>`;
     } else {
       const items = Object.entries(LIBRARY).filter(([k, L]) => L[1] === this.cat && k !== "stairs"), recent = this.recent("item");
       box.innerHTML = `${recent.length ? `<h3 class="sub">${t("Recently used")}</h3><div class="lib icons recent">${recent.map((k) => this.itemTile(k)).join("")}</div>` : ""}
         <div class="tabs">${CATEGORIES.map((c) => `<button data-cat="${c}" class="${this.cat === c ? "on" : ""}">${t(c)}</button>`).join("")}</div>
-        <p class="tip">${t("Drag a piece onto the plan.")}</p><div class="lib icons main">${items.map(([k]) => this.itemTile(k)).join("")}</div>`;
-      box.querySelectorAll("[data-cat]").forEach((b) => (b.onclick = () => { this.cat = b.dataset.cat; this.libraryList(); }));
+        <p class="tip">${t(this.dragSay)}</p><div class="lib icons main">${items.map(([k]) => this.itemTile(k)).join("")}</div>`;
+      { const on = box.querySelector(".tabs .on"), bar = on?.parentElement; if (bar) bar.scrollLeft = on.offsetLeft - bar.clientWidth / 2 + on.offsetWidth / 2; } box.querySelectorAll("[data-cat]").forEach((b) => (b.onclick = () => { this.cat = b.dataset.cat; this.libraryList(); }));
       if (this.cat === "Building") {
         const lib = box.querySelector(".lib.main"); lib.insertAdjacentHTML("afterbegin", Object.entries(STAIR_STYLES).map(([k, S]) => `<div class="tile" data-stair="${k}" data-tip="${esc(t(S[0]))} · ${esc(t("Joins two levels"))}" aria-label="${esc(t(S[0]))}" role="button"><ra-icon icon="stair:${k}"></ra-icon></div>`).join(""));
         lib.querySelectorAll("[data-stair]").forEach((el) => (el.onclick = () => this.startStairs(el.dataset.stair)));
@@ -1642,11 +1658,12 @@ export class AtelierEditor {
     const tiles = (list) => `<div class="lib icons">${list.map((k) => `<div class="tile" data-kind="light:${k}" data-name="${LIGHT_SUBS[k][2]}" data-tip="${esc(t(LIGHT_SUBS[k][2]))}" aria-label="${esc(t(LIGHT_SUBS[k][2]))}" role="button"><ra-icon icon="light:${k}" style="color:#F5B041"></ra-icon></div>`).join("")}</div>`;
     const recent = this.recent("dev").filter((k) => (k.startsWith("light:") ? LIGHT_SUBS[k.slice(6)] : KINDS[k] && k !== "lock"));
     const recentTile = (k) => (k.startsWith("light:") ? `<div class="tile" data-kind="${k}" data-name="${LIGHT_SUBS[k.slice(6)][2]}" data-tip="${esc(t(LIGHT_SUBS[k.slice(6)][2]))}" aria-label="${esc(t(LIGHT_SUBS[k.slice(6)][2]))}" role="button"><ra-icon icon="light:${k.slice(6)}" style="color:#F5B041"></ra-icon></div>` : `<div class="tile" data-kind="${k}" data-tip="${esc(t(KINDS[k].name))}" aria-label="${esc(t(KINDS[k].name))}" role="button"><ra-icon icon="dev:${k}" style="color:${DEV_COL[k]}"></ra-icon></div>`);
-    a.innerHTML = `<h2><ra-icon icon="mdi:lightbulb-group-outline"></ra-icon>${t("Devices")}</h2>${recent.length ? `<h3 class="sub">${t("Recently used")}</h3><div class="lib icons recent">${recent.map(recentTile).join("")}</div>` : ""}<p class="tip">${t("Drag a piece onto the plan.")}</p>${LIGHT_GROUPS.map(([title, list]) => `<h3 class="sub">${t(title)}</h3>${tiles(list)}`).join("")}${[["Devices", Object.keys(KINDS).filter((k) => !KINDS[k].thing && k !== "lock" && k !== "sensor")], ...THING_GROUPS.map(([n, g]) => [n, Object.keys(THINGS).filter((k) => THINGS[k].group === g)])].map(([n, list]) => `<h3 class="sub">${t(n)}</h3><div class="lib icons">${list.map((k) => `<div class="tile" data-kind="${k}" data-tip="${esc(t(KINDS[k].name))}" aria-label="${esc(t(KINDS[k].name))}" role="button"><ra-icon icon="dev:${k}" style="color:${DEV_COL[k]}"></ra-icon></div>`).join("")}</div>`).join("")}`;
+    a.innerHTML = `<h2><ra-icon icon="mdi:lightbulb-group-outline"></ra-icon>${t("Devices")}</h2>${recent.length ? `<h3 class="sub">${t("Recently used")}</h3><div class="lib icons recent">${recent.map(recentTile).join("")}</div>` : ""}<p class="tip">${t(this.dragSay)}</p>${LIGHT_GROUPS.map(([title, list]) => `<h3 class="sub">${t(title)}</h3>${tiles(list)}`).join("")}${[["Devices", Object.keys(KINDS).filter((k) => !KINDS[k].thing && k !== "lock" && k !== "sensor")], ...THING_GROUPS.map(([n, g]) => [n, Object.keys(THINGS).filter((k) => THINGS[k].group === g)])].map(([n, list]) => `<h3 class="sub">${t(n)}</h3><div class="lib icons">${list.map((k) => `<div class="tile" data-kind="${k}" data-tip="${esc(t(KINDS[k].name))}" aria-label="${esc(t(KINDS[k].name))}" role="button"><ra-icon icon="dev:${k}" style="color:${DEV_COL[k]}"></ra-icon></div>`).join("")}</div>`).join("")}`;
     a.querySelectorAll(".tile").forEach((el) => this.dragNew(el, el.dataset.kind, true, el.dataset.name || KINDS[el.dataset.kind].name));
   }
   dragNew(el, kind, isDevice, label) {
     el.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "touch") return this.touchNew(el, e, kind, isDevice, label);
       e.preventDefault();
       const ghost = document.createElement("div"); ghost.className = "ghost"; ghost.textContent = t(label); ghost.style.display = "none"; this.root.querySelector(".ed").appendChild(ghost);
       const sx = e.clientX, sy = e.clientY; let moved = false;
@@ -1655,10 +1672,28 @@ export class AtelierEditor {
         window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", done); window.removeEventListener("pointercancel", done); ghost.remove();
         const r = this.planEl.getBoundingClientRect();
         if (moved && ev.clientX > r.left && ev.clientX < r.right && ev.clientY > r.top && ev.clientY < r.bottom && this.layout !== "three") this.addThing(kind, this.toPlan(ev.clientX, ev.clientY), isDevice);
-        else if (!moved) { const room = this.floor.rooms.find((x) => x.id === this.sel?.id) || this.floor.rooms.find((x) => !ROOM_TYPES[x.type]?.outdoor); this.addThing(kind, room ? centroid(room.pts) : this.toPlan(r.left + r.width / 2, r.top + r.height / 2), isDevice); }
+        else if (!moved) this.addInRoom(kind, isDevice);
       };
       window.addEventListener("pointermove", mv); window.addEventListener("pointerup", done); window.addEventListener("pointercancel", done);
     });
+  }
+  // a tapped piece goes into the room you are working in, else the first one
+  addInRoom(kind, isDevice) { const r = this.planEl.getBoundingClientRect(), room = this.floor.rooms.find((x) => x.id === this.sel?.id) || this.floor.rooms.find((x) => x.id === this._room) || this.floor.rooms.find((x) => !ROOM_TYPES[x.type]?.outdoor); this.addThing(kind, room ? centroid(room.pts) : this.toPlan(r.left + r.width / 2, r.top + r.height / 2), isDevice); }
+  // the same with a finger: a tap adds it, a movement scrolls the list, and held for a moment it can be dragged to its place
+  touchNew(el, e, kind, isDevice, label) {
+    el.oncontextmenu = (ev) => ev.preventDefault();
+    const sx = e.clientX, sy = e.clientY; let held = false, gone = false, ghost = null;
+    const put = (x, y) => { ghost.style.left = `${x}px`; ghost.style.top = `${y}px`; };
+    const tm = setTimeout(() => { held = true; ghost = document.createElement("div"); ghost.className = "ghost"; ghost.textContent = t(label); this.root.querySelector(".ed").appendChild(ghost); put(sx, sy - 34); navigator.vibrate?.(12); }, 260);
+    const stop = (ev) => { if (held && ev.cancelable) ev.preventDefault(); };
+    const mv = (ev) => { if (held) put(ev.clientX, ev.clientY - 34); else if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 8) { gone = true; clearTimeout(tm); } };
+    const done = (ev) => {
+      clearTimeout(tm); el.removeEventListener("touchmove", stop); window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", done); window.removeEventListener("pointercancel", done); ghost?.remove(); if (ev.type === "pointercancel" || gone) return;
+      const r = this.planEl.getBoundingClientRect(), y = ev.clientY - 34;
+      if (!held || Math.hypot(ev.clientX - sx, ev.clientY - sy) < 8) this.addInRoom(kind, isDevice);
+      else if (ev.clientX > r.left && ev.clientX < r.right && y > r.top && y < r.bottom && this.layout !== "three") this.addThing(kind, this.toPlan(ev.clientX, y), isDevice);
+    };
+    el.addEventListener("touchmove", stop, { passive: false }); window.addEventListener("pointermove", mv); window.addEventListener("pointerup", done); window.addEventListener("pointercancel", done);
   }
   // put Home Assistant's devices in their rooms (by area). auto: quietly, only when something new fits
   placeFromHA(auto = false) {

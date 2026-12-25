@@ -54,10 +54,14 @@ Press **Rooms** and tap one: it stands on its own like a model on a table. Press
 
 ### Live on a wall screen: Roost Aerie
 
-**Roost Aerie** is your living 3D home as one dashboard card. Tap a room to fly into it, press a lamp and turn the ring that opens round it, pick a light scene, or drag the sun from dawn to night. Where the dock sits, its shape, colours and size, and what a press does are all in the card's own editor.
+**Roost Aerie** is your living 3D home as one dashboard card. Tap a room to fly into it, press a lamp and turn the dial that opens round it, pick a light scene, or drag the sun from dawn to night. Where the dock sits, its shape, colours and size, and what a press does are all in the card's own editor.
 
 <p align="center"><img src="docs/media/aerie-day.jpg" width="49%" alt="Roost Aerie by day: the whole home with its garden, and the dock along the bottom"> <img src="docs/media/aerie-room.jpg" width="49%" alt="One room at night: the rest of the home in the shade, a ring round the lamp set to forty percent, and the room's devices and scenes on the dock"></p>
 <p align="center"><img src="docs/media/aerie-pixel.jpg" width="49%" alt="The same home as pixel art by day, on a floating island"> <img src="docs/media/aerie-pixel-night.jpg" width="49%" alt="The pixel art home at night under the stars, the lamps on"></p>
+
+**On a phone** the home turns to fill the tall screen, every room is in sight, and what you press opens at the bottom where your thumb is.
+
+<p align="center"><img src="docs/media/aerie-phone.jpg" width="100%" alt="Roost Aerie on a phone: the whole home, all rooms as tiles, one room with its devices, and a lamp set to forty percent"></p>
 
 ### On your dashboard
 

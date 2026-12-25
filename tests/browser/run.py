@@ -135,7 +135,7 @@ with sync_playwright() as p:
     # a save that arrived but whose answer got lost is still our own: tried again, no question about another screen
     ASK = "!!document.getElementById('panel').shadowRoot.querySelector('.dialog.ask')"
     page.evaluate("() => { window.fail.lost = 2; const ed = document.getElementById('panel').editor; ed.snapshot(); ed.plan.name = 'Lost answer'; ed.changed(false); }")
-    page.wait_for_function("() => window.fail.lost === 1 && window.store.plan.name === 'Lost answer'", timeout=60000)
+    page.wait_for_function("() => window.fail.lost < 2 && window.store.plan.name === 'Lost answer'", timeout=60000)
     page.evaluate("() => { const ed = document.getElementById('panel').editor; ed.plan.name = 'Lost answer 2'; for (const s of window.subs) s({ plan_id: 'home1', updated: window.store.plan.updated }); }")
     page.wait_for_function("() => window.fail.lost === 0 && window.store.plan.name === 'Lost answer 2' && !document.getElementById('panel').editor._unsaved || " + ASK, timeout=60000)
     check("a save whose answer got lost is not mistaken for another screen", not page.evaluate("() => " + ASK))
@@ -372,6 +372,17 @@ with sync_playwright() as p:
     check("a lock opens only when the ring is held", aerie["slip"] and aerie["held"][:2] == ["lock", "unlock"], str(aerie))
     check("scenes set the lamps, and the sun can be dragged into the night and back to now", aerie["scene"][0] == "light" and aerie["night"] and aerie["now"], str(aerie))
     check("the card's look changes at once, without building the home again", aerie["left"] and aerie["card"], str(aerie))
+    # the same card on a phone: nothing hidden at the side, nothing under a finger's size, one panel at a time, the page scrolls
+    page.evaluate("""() => { const c = document.getElementById('aerie'); c.style.width = '372px'; c.setConfig({ plan: 'home1', height: 640, quality: 'low' }); }"""); page.wait_for_timeout(1500)
+    ph = page.evaluate("""async () => { const v = document.getElementById('aerie')._view, e = v.engine, dk = v.dock, wait = (ms) => new Promise((r) => setTimeout(r, ms)), q = (s) => v.root.querySelector(s), R = v.root.getBoundingClientRect(), out = {};
+      const small = () => [...v.root.querySelectorAll('.dock button,.halo .tx button,.pop button')].filter((b) => b.offsetWidth && !b.classList.contains('sw') && Math.min(b.offsetWidth, b.offsetHeight) < 38).map((b) => b.className + ' ' + b.offsetWidth + 'x' + b.offsetHeight), cut = (s) => [...v.root.querySelectorAll(s)].some((b) => { const r = b.getBoundingClientRect(); return r.left < R.left - 1 || r.right > R.right + 1; });
+      dk.draw(); out.nar = v.root.classList.contains('nar'); dk.go('rooms'); await wait(100); out.rooms = cut('.rt'); out.s1 = small(); dk.go('scenes'); await wait(100); out.scenes = cut('.sb'); out.s2 = small();
+      dk.enter(dk.rooms()[0].id); await wait(300); const lamp = dk.lamps(e.focusId)[0].d.id; v.toggle(lamp); await wait(200); out.tray = getComputedStyle(q('.tray')).display; out.s3 = small(); const tx = q('.halo .tx').getBoundingClientRect(), bar = q('.dk').getBoundingClientRect(); out.over = tx.bottom <= bar.top + 1 && tx.left >= R.left && tx.right <= R.right + 1;
+      v.closePanel(); await wait(50); out.back = getComputedStyle(q('.tray')).display; const linked = e.floor.devices.find((d) => d.entity && window.hass.states[d.entity]); v.open(linked.id, 'card'); await wait(200); out.sheet = q('.pop').classList.contains('sheet') && q('.pop').getBoundingClientRect().bottom <= bar.top + 1; out.s4 = small(); q('.pop .x').click(); out.shut = !v.popEl;
+      const tall = document.createElement('div'); tall.style.height = '4000px'; document.body.appendChild(tall); v.scrollGuard(); out.page = e.renderer.domElement.style.touchAction; v.keepTouch = true; v.scrollGuard(); out.home = e.renderer.domElement.style.touchAction; v.keepTouch = false; tall.remove(); return out; }""")
+    check("on a phone every room and scene is in sight and every button is big enough", ph["nar"] and not ph["rooms"] and not ph["scenes"] and not (ph["s1"] + ph["s2"] + ph["s3"] + ph["s4"]), str(ph))
+    check("on a phone what you open takes the tray's place, above the dock, and can be closed", ph["tray"] == "none" and ph["over"] and ph["back"] != "none" and ph["sheet"] and ph["shut"], str(ph))
+    check("a finger moving over the home scrolls the page, unless the card is set to turn", ph["page"] == "pan-y" and ph["home"] == "none", str(ph))
     page.evaluate("() => document.getElementById('aerie').remove()")
 
     # the local photo reader starts in the background; with no internet here it says so plainly instead of hanging

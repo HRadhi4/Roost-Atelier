@@ -2,6 +2,30 @@
 
 Every version of Roost Atelier, newest first. Update from HACS, then restart Home Assistant.
 
+## 0.30.1 — 2026-12-25
+
+**Made for a phone**
+- **The home fills a tall screen:** it is turned and seen from the side that fits best, above the dock.
+- **All rooms and scenes in sight,** in rows instead of off the side.
+- **One panel at a time.** What you press opens at the bottom, in place of the list, and closes again with one tap.
+- **Every button is big enough for a finger,** and the buttons of things close together step aside.
+- **The page scrolls** when a finger moves up or down over the home; sideways turns the home, two fingers zoom. In the card's editor you can give every movement to the home instead.
+- A phone held sideways gets the dock at the side.
+
+**Roost Aerie looks like the rest of your Roost Cards**
+- The same colours, corners, type and glow: purple room tiles, coloured scene buttons with their picture, device tiles, brightness bar and pop-ups.
+- The ring is now a dial with marks round it, with minus, plus and an on/off button.
+- The colour tiles, dots and words for scenes are still there to choose.
+
+**The Atelier on a phone**
+- With a panel open, only the plan stays above it, so there is room to work. In settings and Try it you see the 3D home.
+- Pieces show their names. Tap one to add it, or hold it and drag it to its place; a swipe scrolls the list.
+- The first-time guide and the tool bar fit the screen.
+
+**Fixed**
+- The lawn was almost black until its real picture had loaded.
+- The entity lists in the Atelier showed their text cut at the top.
+
 ## 0.30.0 — 2026-12-25
 
 **Roost Aerie, a new dashboard card**

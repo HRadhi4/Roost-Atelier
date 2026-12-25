@@ -1758,10 +1758,19 @@ export class AtelierEngine {
     }
     return { pos, target, fov, room };
   }
+  // a tall picture (a phone): the home is turned and seen from a bit higher, whichever way fills the picture best, and set
+  // in the part above the dock
+  poseTall() {
+    const c = this.center(), b = this.bounds || { x0: 0, y0: 0, x1: 10, y1: 8 }, fov = 32, H = this.size?.[1] || 600, low = Math.min(0.4, (this.homePad || 0) / H); let best = null;
+    for (const el of [0.8, 0.95, 1.06]) for (const az of [0.55, 0.22, 0.95, 1.25, -0.22, -0.55, -0.95, -1.25]) {
+      const dir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)), q = this.fitDist(b, 2.4, c, dir, fov, 0.94, 0.9 * (1 - low)), cost = q * (1 + (el - 0.8) * 0.12 + Math.abs(az - 0.55) * 0.02); if (!best || cost < best.cost) best = { cost, q, dir }; }
+    const { q, dir } = best, up = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(dir.z, 0, -dir.x).normalize()), target = c.clone().addScaledVector(up, -q * Math.tan((fov * Math.PI) / 360) * low);
+    return { pos: target.clone().addScaledVector(dir, q), target, fov, room: null };
+  }
   frame(view, instant = false) {
     if (this.focusId) { this.focusId = null; this.over?.room(null); this.animate("over", (dt) => this.over.step(dt)); this.emit("focus", null); }
     this.view = view; this.walker?.stop(); this.controls.maxDistance = 80;
-    const { pos, target, fov, room } = this.pose(view, this.walkRoom);
+    const { pos, target, fov, room } = view === "3d" && this.camera.aspect < 0.95 ? this.poseTall() : this.pose(view, this.walkRoom);
     if (view === "walk" && room) { this.walkRoomId = room.id; this.kbActive = true; }
     this.controls.enabled = view !== "walk";
     this.controls.maxPolarAngle = view === "top" ? 0.15 : Math.PI * 0.47;

@@ -5,33 +5,37 @@ import { t } from "./i18n.js";
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const MODES = { off: ["Off", "mdi:power"], cool: ["Cool", "mdi:snowflake"], dry: ["Dry", "mdi:water-percent"], fan_only: ["Fan", "mdi:fan"], heat: ["Heat", "mdi:fire"], heat_cool: ["Auto", "mdi:autorenew"], auto: ["Auto", "mdi:autorenew"] };
 
+// Roost colours come in pairs, a deep one running into a light one: the deep one for a light one
+const DEEP = { "#F5A623": "#E07B00", "#38BDF8": "#2F6BFF", "#8B6CFF": "#6D4BFF", "#FF8F6B": "#F43F6B", "#34D399": "#059669", "#2BC4A8": "#0E9F8A", "#F9A8D4": "#DB2777", "#94A3B8": "#475569" };
+export const duo = (c) => DEEP[c] || `color-mix(in srgb,${c} 74%,#1B1040)`;
+
 export const CONTROLS_CSS = `
 .ctl{display:flex;flex-direction:column;gap:10px;font:500 13px Inter,-apple-system,'Segoe UI',Roboto,sans-serif;color:#EEF0FF}
 .ctl .hd{display:flex;align-items:center;gap:10px}
-.ctl .hd .ic{width:36px;height:36px;border-radius:12px;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 22%,transparent);color:var(--c);flex:none}
-.ctl .hd .ic ra-icon{--mdc-icon-size:20px}
-.ctl .hd b{display:block;font:600 14px Inter,-apple-system,'Segoe UI',Roboto,sans-serif;white-space:normal;overflow-wrap:anywhere}
+.ctl .hd .ic{width:44px;height:44px;border-radius:15px;display:grid;place-items:center;background:linear-gradient(135deg,var(--c0),var(--c));color:#fff;box-shadow:0 10px 20px -9px var(--c);flex:none}
+.ctl .hd .ic ra-icon{--mdc-icon-size:23px}
+.ctl .hd b{display:block;font:700 16px/1.2 "Space Grotesk",Inter,-apple-system,'Segoe UI',Roboto,sans-serif;white-space:normal;overflow-wrap:anywhere}
 .ctl .hd small{display:block;color:#9AA3D9;font-size:12px;margin-top:1px}
 .ctl .hd .tx{min-width:0;flex:1}
-.ctl button{all:unset;box-sizing:border-box;cursor:pointer;height:40px;min-width:40px;padding:0 12px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;gap:6px;background:rgba(255,255,255,.08);color:#EEF0FF;font:600 12px Inter,-apple-system,'Segoe UI',Roboto,sans-serif;transition:background .12s,transform .12s;-webkit-tap-highlight-color:transparent}
+.ctl button{all:unset;box-sizing:border-box;cursor:pointer;height:44px;min-width:44px;padding:0 12px;border-radius:15px;display:inline-flex;align-items:center;justify-content:center;gap:6px;background:#1D2244;color:#EEF0FF;font:600 12px Inter,-apple-system,'Segoe UI',Roboto,sans-serif;transition:background .12s,transform .12s;-webkit-tap-highlight-color:transparent}
 .ctl button:active{transform:scale(.94)}
-.ctl button.on{background:linear-gradient(135deg,var(--c),color-mix(in srgb,var(--c) 70%,#fff));color:#fff}
+.ctl button.on{background:linear-gradient(135deg,var(--c0),var(--c));color:#fff}
 .ctl button ra-icon{--mdc-icon-size:18px}
-.ctl .pw{width:40px;padding:0;flex:none}
+.ctl .pw{width:44px;padding:0;flex:none}
 .ctl .row{display:flex;gap:6px;align-items:center}
 .ctl .row>button{flex:1}
 .ctl .big{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .ctl .big b{font:600 26px "Space Grotesk",Inter,-apple-system,'Segoe UI',Roboto,sans-serif}
 .ctl .sl{display:flex;flex-direction:column;gap:4px}
 .ctl .sl span{display:flex;justify-content:space-between;color:#9AA3D9;font-size:12px}
-.ctl input[type=range]{width:100%;accent-color:var(--c);height:24px;margin:0}
+.ctl input[type=range]{width:100%;accent-color:var(--c);height:32px;margin:0}
 .ctl .chips{display:flex;flex-wrap:wrap;gap:6px}
-.ctl .chips button{flex:1 0 auto;height:36px}
-.ctl select{all:unset;box-sizing:border-box;height:36px;padding:0 10px;border-radius:12px;background:rgba(255,255,255,.08);width:100%}
+.ctl .chips button{flex:1 0 auto;height:42px}
+.ctl select{all:unset;box-sizing:border-box;height:42px;padding:0 12px;border-radius:15px;background:#1D2244;width:100%}
 .ctl .sws{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;justify-items:center}
-.ctl .sws button{width:28px;min-width:28px;height:28px;padding:0;border-radius:50%;background:var(--s);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
+.ctl .sws button{width:100%;min-width:0;height:40px;padding:0;border-radius:13px;background:var(--s);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
 .ctl .sws button.on{background:var(--s);box-shadow:0 0 0 2px rgba(18,22,44,1),0 0 0 4px #fff}
-.ctl .bw{position:relative;display:block}.ctl .bw .bri{height:44px;border-radius:14px}.ctl .bw b{position:absolute;inset-inline-start:14px;top:50%;transform:translateY(-50%);pointer-events:none;display:flex;align-items:center;gap:7px;font:600 14px "Space Grotesk",Inter,sans-serif;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.45)}.ctl .bw ra-icon{--mdc-icon-size:17px}
+.ctl .bw{position:relative;display:block}.ctl .bw .bri{height:48px;border-radius:16px}.ctl .bw b{position:absolute;inset-inline-start:14px;top:50%;transform:translateY(-50%);pointer-events:none;display:flex;align-items:center;gap:7px;font:600 14px "Space Grotesk",Inter,sans-serif;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.45)}.ctl .bw ra-icon{--mdc-icon-size:17px}
 .ctl .bw .bri::-webkit-slider-thumb{height:24px}
 .ctl .ring{display:flex;align-items:center;gap:14px}.ctl .ring svg{width:84px;height:84px;flex:none;transform:rotate(-90deg)}.ctl .ring .rt{position:relative;display:grid;place-items:center}.ctl .ring .rt>ra-icon,.ctl .ring .rt>b{position:absolute;--mdc-icon-size:30px;color:var(--c);font:600 19px "Space Grotesk",Inter,sans-serif}.ctl .ring circle{fill:none;stroke-width:6;stroke:rgba(255,255,255,.1)}.ctl .ring circle+circle{stroke:var(--c);stroke-linecap:round;transition:stroke-dashoffset .12s}
 .ctl .ring ul{all:unset;display:flex;flex-direction:column;gap:5px;min-width:0}.ctl .ring li{list-style:none;color:#B9C0E8;font-size:12.5px}.ctl .ring li b{display:block;color:#fff;font:600 15px "Space Grotesk",Inter,sans-serif}
@@ -39,7 +43,7 @@ export const CONTROLS_CSS = `
 .ctl .now{display:flex;gap:12px;align-items:center}.ctl .now img{width:52px;height:52px;border-radius:12px;object-fit:cover;flex:none;background:rgba(255,255,255,.08)}.ctl .now div{min-width:0;overflow-wrap:anywhere;color:#B9C0E8;font-size:12px}.ctl .now b{display:block;color:#fff;font:600 13.5px Inter,sans-serif}
 .ctl .bar2{height:8px;border-radius:4px;background:rgba(255,255,255,.1);overflow:hidden}.ctl .bar2 i{display:block;height:100%;border-radius:4px;background:var(--c)}
 .ctl.lost{opacity:.72}.ctl .off{display:flex;gap:8px;align-items:center;padding:9px 11px;border-radius:12px;background:rgba(255,122,89,.14);color:#FFB9A6;font-size:12.5px}
-.ctl .more{color:#9AA3D9;background:transparent;height:32px}
+.ctl .more{color:#9AA3D9;background:transparent;height:40px}
 `;
 
 // the whites and the colours offered for a lamp
@@ -67,7 +71,7 @@ export function isOn(st) { return !!st && !["off", "closed", "locked", "standby"
 // the HTML for one device. name: what to call it; c: its colour
 export function controlsHtml(hass, entity, name, c, { compact = false, where = "" } = {}) {
   const st = hass?.states[entity], dom = entity?.split(".")[0], a = st?.attributes || {}, on = isOn(st);
-  const lost = !st || ["unavailable", "unknown"].includes(st.state); let h = `<div class="ctl ${lost ? "lost" : ""}" data-e="${esc(entity)}" style="--c:${c}"><div class="hd"><span class="ic"><ra-icon icon="${esc(a.icon || icons[dom] || "mdi:circle")}"></ra-icon></span><span class="tx"><b>${esc(name || a.friendly_name || entity)}</b><small>${esc([where, stateWord(st, dom)].filter(Boolean).join(" · "))}</small></span>`;
+  const lost = !st || ["unavailable", "unknown"].includes(st.state); let h = `<div class="ctl ${lost ? "lost" : ""}" data-e="${esc(entity)}" style="--c:${c};--c0:${duo(c)}"><div class="hd"><span class="ic"><ra-icon icon="${esc(a.icon || icons[dom] || "mdi:circle")}"></ra-icon></span><span class="tx"><b>${esc(name || a.friendly_name || entity)}</b><small>${esc([where, stateWord(st, dom)].filter(Boolean).join(" · "))}</small></span>`;
   const pw = ["light", "switch", "fan", "climate", "media_player", "input_boolean"].includes(dom) ? `<button class="sw ${on ? "on" : ""}" role="switch" aria-checked="${on}" data-a="power" aria-label="${t("On or off")}" ${lost ? "disabled" : ""}></button>` : "";
   h += pw + `</div>`;
   if (!st || compact) return h + `</div>`;
